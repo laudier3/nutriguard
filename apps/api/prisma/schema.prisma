@@ -1,0 +1,1759 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearchPostgres", "relationJoins"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===================================================================
+// ENUMS
+// ===================================================================
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  SUPERVISOR
+  CONSULTANT
+  EMPLOYEE
+  CLIENT
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+enum CompanyStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+  TRIALING
+}
+
+enum CompanySegment {
+  RESTAURANT
+  BAKERY
+  BUTCHERY
+  SUPERMARKET
+  SNACK_BAR
+  FOOD_INDUSTRY
+  CATERING
+  HOTEL
+  HOSPITAL
+  SCHOOL
+  FOOD_TRUCK
+  OTHER
+}
+
+enum ClientType {
+  PF
+  PJ
+}
+
+enum ChecklistStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum QuestionType {
+  YES_NO
+  MULTIPLE_CHOICE
+  SINGLE_CHOICE
+  TEXT
+  NUMERIC
+  PHOTO
+  FILE
+  DATE
+  TIME
+  RATING
+  GPS
+  SIGNATURE
+}
+
+enum InspectionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NonConformitySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ActionPlanStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum DocumentType {
+  POP
+  MANUAL
+  RECORD
+  TECHNICAL_SHEET
+  TRAINING
+  OTHER
+}
+
+enum ReportStatus {
+  DRAFT
+  GENERATED
+  SIGNED
+  ARCHIVED
+}
+
+enum ReportType {
+  INSPECTION
+  AUDIT
+  MONTHLY
+  CUSTOM
+}
+
+enum TransactionType {
+  REVENUE
+  EXPENSE
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  PIX
+  CREDIT_CARD
+  BOLETO
+  CASH
+  TRANSFER
+  OTHER
+}
+
+enum RecurrenceType {
+  ONE_TIME
+  MONTHLY
+  YEARLY
+}
+
+enum LeadStage {
+  LEAD
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum ContractStatus {
+  DRAFT
+  SENT
+  SIGNED
+  EXPIRED
+  CANCELLED
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum SubscriptionPlan {
+  FREE
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  AUTHORIZED
+  IN_PROCESS
+  IN_MEDIATION
+  REJECTED
+  CANCELLED
+  REFUNDED
+  CHARGED_BACK
+}
+
+enum CouponType {
+  PERCENTAGE
+  FIXED
+}
+
+enum AffiliateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  REJECTED
+}
+
+enum NotificationChannel {
+  EMAIL
+  PUSH
+  WHATSAPP
+}
+
+// ===================================================================
+// CORE: AUTH & TENANCY
+// ===================================================================
+
+model Company {
+  id          String        @id @default(uuid())
+  name        String
+  slug        String        @unique
+  cnpj        String?
+  logo        String?
+  favicon     String?
+  phone       String?
+  email       String?
+  website     String?
+
+  // Address
+  street        String?
+  number        String?
+  complement    String?
+  neighborhood  String?
+  city          String?
+  state         String?
+  zipCode       String?
+
+  // Settings (JSON)
+  settings    Json          @default("{}")
+
+  // Plan & Status
+  status      CompanyStatus @default(TRIALING)
+  trialEndsAt DateTime?
+
+  // Audit
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  users           User[]
+  clients         Client[]
+  checklists      Checklist[]
+  inspections     Inspection[]
+  documents       Document[]
+  reports         Report[]
+  recipes         Recipe[]
+  labels          Label[]
+  suppliers       Supplier[]
+  inventoryItems  InventoryItem[]
+  transactions    Transaction[]
+  leads           Lead[]
+  contracts       Contract[]
+  courses         Course[]
+  subscriptions   Subscription[]
+  invoices        Invoice[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+  emailTemplates  EmailTemplate[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+model User {
+  id              String     @id @default(uuid())
+  email           String     @unique
+  name            String
+  passwordHash    String
+  avatar          String?
+  phone           String?
+  whatsapp        String?
+
+  // Role & Status
+  role            UserRole   @default(CLIENT)
+  status          UserStatus @default(PENDING_VERIFICATION)
+
+  // 2FA
+  twoFactorEnabled  Boolean  @default(false)
+  twoFactorSecret   String?
+
+  // Email Verification
+  emailVerified     Boolean  @default(false)
+  emailVerifyToken  String?
+  emailVerifyExpires DateTime?
+
+  // Password Reset
+  resetPasswordToken   String?
+  resetPasswordExpires DateTime?
+
+  // Company
+  companyId       String?
+  company         Company?   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  // Audit
+  lastLoginAt   DateTime?
+  lastLoginIp   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relations
+  refreshTokens     RefreshToken[]
+  sessions          Session[]
+  permissions       Permission[]
+  notifications     Notification[]
+  assignedInspections Inspection[]     @relation("Inspector")
+  conductedTrainings  Enrollment[]
+  createdDocuments    Document[]       @relation("DocumentCreator")
+  auditLogs          AuditLog[]
+  affiliate          Affiliate?
+  leads              Lead[]            @relation("LeadAssignee")
+
+  // Activity
+  checklistTemplates Checklist[]       @relation("ChecklistCreator")
+
+  @@index([email])
+  @@index([companyId])
+  @@index([role])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device    String?
+  ip        String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+
+  @@index([token])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String    @unique
+  device    String?
+  ip        String?
+  userAgent String?
+  location  String?
+  lastActiveAt DateTime @default(now())
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Permission {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      UserRole?
+  resource  String
+  action    String   // create, read, update, delete, manage
+  scope     String?  // own, company, all
+  granted   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, resource, action])
+  @@index([role, resource])
+  @@index([userId])
+}
+
+// ===================================================================
+// BUSINESS: CLIENTS
+// ===================================================================
+
+model Client {
+  id          String       @id @default(uuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  type        ClientType   @default(PJ)
+  cnpj        String?
+  cpf         String?
+  name        String
+  fantasyName String?
+  responsibleName String?
+
+  phone       String?
+  whatsapp    String?
+  email       String?
+
+  // Address
+  street        String?
+  number        String?
+  complement    String?
+  neighborhood  String?
+  city          String?
+  state         String?
+  zipCode       String?
+  lat           Float?
+  lng           Float?
+
+  segment     CompanySegment?
+  tags        String[]      @default([])
+  notes       String?
+  status      String        @default("active")
+
+  // Relations
+  contacts     ClientContact[]
+  files        ClientFile[]
+  inspections  Inspection[]
+  contracts    Contract[]
+  leads        Lead[]
+  transactions Transaction[]
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([companyId])
+  @@index([cnpj])
+  @@index([cpf])
+  @@index([name])
+  @@index([status])
+}
+
+model ClientContact {
+  id        String  @id @default(uuid())
+  clientId  String
+  client    Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String
+  role      String?
+  email     String?
+  phone     String?
+  whatsapp  String?
+  isPrimary Boolean @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+}
+
+model ClientFile {
+  id        String  @id @default(uuid())
+  clientId  String
+  client    Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String
+  type      String
+  url       String
+  size      Int?
+  mimeType  String?
+  createdAt DateTime @default(now())
+
+  @@index([clientId])
+}
+
+// ===================================================================
+// BUSINESS: CHECKLISTS
+// ===================================================================
+
+model Checklist {
+  id          String          @id @default(uuid())
+  companyId   String
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+  category    String?
+  version     Int             @default(1)
+  status      ChecklistStatus @default(DRAFT)
+
+  createdById String?
+  createdBy   User?           @relation("ChecklistCreator", fields: [createdById], references: [id])
+
+  // Relations
+  sections    ChecklistSection[]
+  inspections Inspection[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([status])
+  @@index([category])
+}
+
+model ChecklistSection {
+  id          String             @id @default(uuid())
+  checklistId String
+  checklist   Checklist          @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String?
+  order       Int                @default(0)
+  weight      Float              @default(0)
+
+  // Relations
+  questions   ChecklistQuestion[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([checklistId])
+}
+
+model ChecklistQuestion {
+  id          String          @id @default(uuid())
+  sectionId   String
+  section     ChecklistSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  text        String
+  description String?
+  type        QuestionType    @default(YES_NO)
+  weight      Float           @default(1)
+  required    Boolean         @default(true)
+  options     Json?           // For MULTIPLE_CHOICE / SINGLE_CHOICE
+  helpText    String?
+  reference   String?         // Legal reference / norm
+  minValue    Float?
+  maxValue    Float?
+  order       Int             @default(0)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([sectionId])
+}
+
+// ===================================================================
+// BUSINESS: INSPECTIONS (with answers, non-conformities, action plans)
+// ===================================================================
+
+model Inspection {
+  id              String          @id @default(uuid())
+  companyId       String
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId        String?
+  client          Client?         @relation(fields: [clientId], references: [id])
+  checklistId     String?
+  checklist       Checklist?      @relation(fields: [checklistId], references: [id])
+
+  title           String
+  description     String?
+  scheduledAt     DateTime?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  status          InspectionStatus @default(SCHEDULED)
+
+  // Scoring
+  score           Float?
+  totalWeight     Float           @default(0)
+  maxScore        Float?
+
+  // Location
+  lat             Float?
+  lng             Float?
+  locationAddress String?
+
+  // Relations
+  inspectorId     String?
+  inspector       User?           @relation("Inspector", fields: [inspectorId], references: [id])
+  answers         InspectionAnswer[]
+  nonConformities NonConformity[]
+  actionPlans     ActionPlan[]
+  attachments     InspectionAttachment[]
+  reports         Report[]
+
+  generalNotes    String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([inspectorId])
+}
+
+model InspectionAnswer {
+  id            String    @id @default(uuid())
+  inspectionId  String
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  questionId    String
+  sectionId     String?
+
+  // Answer data
+  value         String?   // Text, number, boolean as string
+  numericValue  Float?
+  booleanValue  Boolean?
+  notes         String?
+
+  // Attachments
+  photos        String[]  @default([])
+  videos        String[]  @default([])
+  files         String[]  @default([])
+
+  // Audit
+  answeredAt    DateTime?
+  answeredBy    String?   // User ID
+  gpsLat        Float?
+  gpsLng        Float?
+  timeSpent     Int?      // seconds
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([inspectionId, questionId])
+  @@index([inspectionId])
+}
+
+model NonConformity {
+  id              String                @id @default(uuid())
+  inspectionId    String
+  inspection      Inspection            @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  description     String
+  severity        NonConformitySeverity @default(MEDIUM)
+  category        String?
+  reference       String?               // Legal reference
+  deadline        DateTime?
+  responsibleId   String?
+  responsibleName String?
+  status          ActionPlanStatus      @default(PENDING)
+
+  // Relations
+  photos          String[]              @default([])
+  actionPlans     ActionPlan[]
+
+  resolvedAt      DateTime?
+  resolvedNotes   String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([inspectionId])
+  @@index([status])
+  @@index([severity])
+}
+
+model ActionPlan {
+  id              String           @id @default(uuid())
+  inspectionId    String
+  inspection      Inspection       @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  nonConformityId String?
+  nonConformity   NonConformity?   @relation(fields: [nonConformityId], references: [id])
+
+  description     String
+  responsibleId   String?
+  responsibleName String?
+  deadline        DateTime
+  status          ActionPlanStatus @default(PENDING)
+
+  completedAt     DateTime?
+  completedNotes  String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([inspectionId])
+  @@index([status])
+  @@index([deadline])
+}
+
+model InspectionAttachment {
+  id            String     @id @default(uuid())
+  inspectionId  String
+  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  name          String
+  type          String
+  url           String
+  size          Int?
+  mimeType      String?
+
+  createdAt     DateTime   @default(now())
+
+  @@index([inspectionId])
+}
+
+// ===================================================================
+// BUSINESS: DOCUMENTS
+// ===================================================================
+
+model Document {
+  id              String       @id @default(uuid())
+  companyId       String
+  company         Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  type            DocumentType @default(OTHER)
+  title           String
+  description     String?
+  version         Int          @default(1)
+  status          String       @default("draft")
+
+  validFrom       DateTime?
+  validUntil      DateTime?
+  reviewedAt      DateTime?
+
+  createdById     String?
+  createdBy       User?        @relation("DocumentCreator", fields: [createdById], references: [id])
+
+  // Labels/tags
+  tags            String[]     @default([])
+  category        String?
+
+  // Relations
+  versions        DocumentVersion[]
+  signatures      DocumentSignature[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([type])
+  @@index([status])
+}
+
+model DocumentVersion {
+  id          String   @id @default(uuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  version     Int
+  fileUrl     String
+  fileName    String
+  fileSize    Int?
+  changes     String?
+  createdById String?
+
+  createdAt   DateTime @default(now())
+
+  @@unique([documentId, version])
+  @@index([documentId])
+}
+
+model DocumentSignature {
+  id          String   @id @default(uuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  signerName  String
+  signerEmail String?
+  signerCpf   String?
+  signature   String?  // Base64 image or URL
+  signedAt    DateTime?
+  ipAddress   String?
+
+  createdAt   DateTime @default(now())
+
+  @@index([documentId])
+}
+
+// ===================================================================
+// BUSINESS: REPORTS
+// ===================================================================
+
+model Report {
+  id            String       @id @default(uuid())
+  companyId     String
+  company       Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  type          ReportType   @default(INSPECTION)
+  title         String
+  content       Json?        // Rich text content
+  template      String?
+
+  inspectionId  String?
+  inspection    Inspection?  @relation(fields: [inspectionId], references: [id])
+
+  // Generated files
+  pdfUrl        String?
+  qrCodeUrl     String?
+
+  // Signature
+  signedBy      String?
+  signedAt      DateTime?
+  signatureUrl  String?
+
+  status        ReportStatus @default(DRAFT)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([inspectionId])
+  @@index([status])
+  @@index([type])
+}
+
+// ===================================================================
+// BUSINESS: RECIPES
+// ===================================================================
+
+model Recipe {
+  id              String   @id @default(uuid())
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name            String
+  description     String?
+  category        String?
+
+  // Yield
+  portions          Int?
+  portionWeight     Float?   // grams
+  yieldPercent      Float?   // %
+
+  // Preparation
+  preparationMethod String?
+  prepTime          Int?     // minutes
+  notes             String?
+
+  // Costs (calculated)
+  totalCost         Float?
+  costPerPortion    Float?
+  costPerKg         Float?
+  salePrice         Float?
+  profitMargin      Float?
+
+  // Relations
+  ingredients       RecipeIngredient[]
+  nutritionalInfo   NutritionalInfo?
+  labels            Label[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([category])
+}
+
+model RecipeIngredient {
+  id          String  @id @default(uuid())
+  recipeId    String
+  recipe      Recipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  name        String
+  quantity    Float
+  unit        String    // g, kg, ml, l, un, etc.
+  unitCost    Float?
+  lossPercent Float?    @default(0)
+  totalCost   Float?
+
+  // Optional reference to inventory
+  productId   String?
+
+  order       Int     @default(0)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([recipeId])
+}
+
+model NutritionalInfo {
+  id          String @id @default(uuid())
+  recipeId    String @unique
+  recipe      Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  // Per 100g
+  calories    Float?
+  protein     Float?
+  totalFat    Float?
+  saturatedFat Float?
+  transFat    Float?
+  carbs       Float?
+  fiber       Float?
+  sugar       Float?
+  sodium      Float?
+
+  // Additional
+  calcium     Float?
+  iron        Float?
+  vitaminA    Float?
+  vitaminC    Float?
+
+  // Per portion (calculated)
+  portionCalories Float?
+  portionProtein  Float?
+  // ... etc per portion
+
+  source      String?   // "calculated", "laboratory", "taco", "manual"
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ===================================================================
+// BUSINESS: LABELS
+// ===================================================================
+
+model Label {
+  id            String   @id @default(uuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name          String
+  recipeId      String?
+  recipe        Recipe?  @relation(fields: [recipeId], references: [id])
+
+  // Product info
+  productName   String
+  brandName     String?
+  netWeight     Float?
+  netUnit       String?
+
+  // Regulatory (ANVISA RDC 429 / IN 75)
+  ingredients   Json?    // Ordered list of ingredients
+  allergens     String[] @default([])
+  warnings      String[] @default([])
+  storageInstructions String?
+  preparationInstructions String?
+
+  // Generated
+  generatedImageUrl String?
+  previewUrl     String?
+
+  // Barcode
+  barcode       String?
+
+  status        String   @default("draft")
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([recipeId])
+  @@index([status])
+}
+
+// ===================================================================
+// BUSINESS: SUPPLIERS
+// ===================================================================
+
+model Supplier {
+  id          String   @id @default(uuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name        String
+  cnpj        String?
+  cpf         String?
+
+  contactName String?
+  email       String?
+  phone       String?
+  whatsapp    String?
+
+  // Address
+  street       String?
+  number       String?
+  complement   String?
+  neighborhood String?
+  city         String?
+  state        String?
+  zipCode      String?
+
+  category    String?
+  rating      Float?   @default(0)
+  notes       String?
+  status      String   @default("active")
+
+  // Relations
+  certificates SupplierCertificate[]
+  evaluations  SupplierEvaluation[]
+  transactions Transaction[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([cnpj])
+  @@index([status])
+}
+
+model SupplierCertificate {
+  id          String   @id @default(uuid())
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  name        String
+  type        String?
+  fileUrl     String
+  issuedAt    DateTime?
+  validUntil  DateTime?
+  status      String   @default("active")
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([supplierId])
+  @@index([validUntil])
+}
+
+model SupplierEvaluation {
+  id          String   @id @default(uuid())
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  score       Float
+  criteria    Json?    // Criteria scores
+  notes       String?
+  evaluatedBy String?
+
+  createdAt   DateTime @default(now())
+
+  @@index([supplierId])
+}
+
+// ===================================================================
+// BUSINESS: INVENTORY
+// ===================================================================
+
+model InventoryItem {
+  id            String   @id @default(uuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name          String
+  sku           String?
+  category      String?
+  unit          String   @default("un")
+
+  currentStock  Float    @default(0)
+  minStock      Float?
+  maxStock      Float?
+
+  costPrice     Float?
+  salePrice     Float?
+
+  // Batch / Expiration
+  lotNumber     String?
+  expirationDate DateTime?
+  manufacturingDate DateTime?
+
+  // Location
+  location      String?
+
+  status        String   @default("active")
+
+  // Relations
+  movements     InventoryMovement[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([sku])
+  @@index([expirationDate])
+  @@index([category])
+}
+
+model InventoryMovement {
+  id          String   @id @default(uuid())
+  itemId      String
+  item        InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  type        String   // "in", "out", "adjustment", "transfer"
+  quantity    Float
+  reason      String?
+  referenceId String?  // Related document/inspection
+
+  unitCost    Float?
+  totalCost   Float?
+
+  createdById String?
+
+  createdAt   DateTime @default(now())
+
+  @@index([itemId])
+  @@index([createdAt])
+}
+
+// ===================================================================
+// BUSINESS: FINANCIAL
+// ===================================================================
+
+model Transaction {
+  id              String            @id @default(uuid())
+  companyId       String
+  company         Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  type            TransactionType
+  category        String?
+  description     String
+  amount          Float
+  dueDate         DateTime
+  paidAt          DateTime?
+
+  status          TransactionStatus @default(PENDING)
+  paymentMethod   PaymentMethod?
+
+  recurrence      RecurrenceType    @default(ONE_TIME)
+  recurrenceId    String?           // Group recurring transactions
+
+  // Relations
+  clientId        String?
+  client          Client?           @relation(fields: [clientId], references: [id])
+  supplierId      String?
+  supplier        Supplier?         @relation(fields: [supplierId], references: [id])
+
+  invoiceUrl      String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([type])
+  @@index([status])
+  @@index([dueDate])
+  @@index([category])
+}
+
+// ===================================================================
+// BUSINESS: CRM
+// ===================================================================
+
+model Lead {
+  id            String    @id @default(uuid())
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name          String
+  email         String?
+  phone         String?
+  whatsapp      String?
+  contactCompany String?
+
+  source        String?   // website, referral, social_media, event, etc.
+  stage         LeadStage @default(LEAD)
+  value         Float?
+
+  notes         String?
+  lastContactAt DateTime?
+  nextContactAt DateTime?
+
+  assignedToId  String?
+  assignedTo    User?     @relation("LeadAssignee", fields: [assignedToId], references: [id])
+
+  clientId      String?
+  convertedClient Client? @relation(fields: [clientId], references: [id])
+  convertedAt   DateTime?
+
+  // Relations
+  activities    LeadActivity[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([stage])
+  @@index([assignedToId])
+}
+
+model LeadActivity {
+  id        String   @id @default(uuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  type      String   // call, email, meeting, note, etc.
+  description String
+  date      DateTime @default(now())
+
+  createdById String?
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+}
+
+// ===================================================================
+// BUSINESS: CONTRACTS
+// ===================================================================
+
+model Contract {
+  id            String         @id @default(uuid())
+  companyId     String
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId      String
+  client        Client         @relation(fields: [clientId], references: [id])
+
+  title         String
+  number        String?
+  content       Json
+  value         Float?
+
+  startDate     DateTime
+  endDate       DateTime?
+
+  // Signatures
+  signedByCompany   Boolean  @default(false)
+  signedByCompanyAt DateTime?
+  signedByClient    Boolean  @default(false)
+  signedByClientAt  DateTime?
+  signedByClientIp  String?
+
+  // Electronic signature
+  signatureRequestId String?
+  signatureUrl       String?
+
+  // Renewal
+  autoRenew    Boolean        @default(false)
+  renewedFromId String?
+  renewedFrom  Contract?      @relation("ContractRenewal", fields: [renewedFromId], references: [id])
+  renewedTo    Contract[]     @relation("ContractRenewal")
+
+  status       ContractStatus @default(DRAFT)
+
+  notes        String?
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([status])
+  @@index([endDate])
+}
+
+// ===================================================================
+// BUSINESS: TRAINING
+// ===================================================================
+
+model Course {
+  id            String       @id @default(uuid())
+  companyId     String?
+  company       Company?     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  title         String
+  description   String?
+  category      String?
+  thumbnail     String?
+  duration      Int?         // Total minutes
+  instructorName String?
+
+  status        CourseStatus @default(DRAFT)
+  isPublic      Boolean      @default(false)
+
+  // Relations
+  modules       CourseModule[]
+  enrollments   Enrollment[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([status])
+  @@index([isPublic])
+}
+
+model CourseModule {
+  id          String   @id @default(uuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String?
+  videoUrl    String?
+  content     String?  // Rich text / HTML
+  duration    Int?     // minutes
+  order       Int      @default(0)
+
+  // Quiz
+  quizEnabled Boolean  @default(false)
+  quizData    Json?    // Questions and answers
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([courseId])
+}
+
+model Enrollment {
+  id            String   @id @default(uuid())
+  courseId      String
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+
+  progress      Float    @default(0)  // 0-100
+  completedAt   DateTime?
+
+  // Certificate
+  certificateUrl String?
+  certificateNumber String?
+
+  // Quiz results
+  quizScore     Float?
+  quizPassed    Boolean?
+
+  startedAt     DateTime @default(now())
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([courseId, userId])
+  @@index([courseId])
+  @@index([userId])
+  @@index([progress])
+}
+
+// ===================================================================
+// SUBSCRIPTIONS & PLANS
+// ===================================================================
+
+model Plan {
+  id              String           @id @default(uuid())
+  name            String
+  slug            String           @unique
+  plan            SubscriptionPlan
+  description     String?
+
+  // Pricing
+  monthlyPrice    Float?
+  yearlyPrice     Float?
+
+  // Features
+  features        Json
+  maxUsers        Int?
+  maxClients      Int?
+  maxStorage      Float?           // GB
+  maxChecklists   Int?
+  maxInspections  Int?
+
+  // Config
+  trialDays       Int              @default(7)
+  isPublic        Boolean          @default(true)
+  isActive        Boolean          @default(true)
+  order           Int              @default(0)
+  highlighted     Boolean          @default(false)
+
+  // Mercado Pago
+  mercadoPagoPlanId String?
+
+  // Relations
+  subscriptions   Subscription[]
+  coupons         Coupon[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([slug])
+  @@index([plan])
+  @@index([isActive])
+}
+
+model Subscription {
+  id                String             @id @default(uuid())
+  companyId         String
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  planId            String
+  plan              Plan               @relation(fields: [planId], references: [id])
+
+  status            SubscriptionStatus @default(TRIALING)
+  billingCycle      BillingCycle       @default(MONTHLY)
+
+  // Period
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  trialEndsAt        DateTime?
+
+  // Cancellation
+  cancelAtPeriodEnd  Boolean           @default(false)
+  cancelledAt        DateTime?
+  cancellationReason String?
+
+  // Mercado Pago
+  mercadoPagoSubscriptionId  String?
+  mercadoPagoPreapprovalId   String?
+  mercadoPagoCardToken       String?
+
+  // Coupon
+  couponId          String?
+  coupon            Coupon?            @relation(fields: [couponId], references: [id])
+
+  // Relations
+  payments             Payment[]
+  invoices             Invoice[]
+  affiliateConversions AffiliateConversion[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([companyId])
+  @@index([companyId])
+  @@index([planId])
+  @@index([status])
+  @@index([mercadoPagoSubscriptionId])
+}
+
+model Coupon {
+  id              String     @id @default(uuid())
+  code            String     @unique
+  type            CouponType
+  value           Float      // percentage or fixed amount
+  maxUses         Int?
+  currentUses     Int        @default(0)
+  minPlanId       String?
+  minPlan         Plan?      @relation(fields: [minPlanId], references: [id])
+  validFrom       DateTime?
+  validUntil      DateTime?
+  isActive        Boolean    @default(true)
+
+  // Relations
+  subscriptions   Subscription[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([code])
+  @@index([isActive])
+  @@index([validUntil])
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  subscriptionId    String
+  subscription      Subscription  @relation(fields: [subscriptionId], references: [id])
+
+  amount            Float
+  currency          String        @default("BRL")
+  paymentMethod     PaymentMethod
+
+  status            PaymentStatus @default(PENDING)
+  mercadoPagoPaymentId String?
+  mercadoPagoOrderId   String?
+
+  // Installments
+  installments      Int           @default(1)
+
+  paidAt            DateTime?
+  refundedAt        DateTime?
+  refundAmount      Float?
+
+  // Payment details
+  paymentDetails    Json?
+
+  // Invoice
+  invoiceId         String?
+  invoice           Invoice?      @relation(fields: [invoiceId], references: [id])
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([subscriptionId])
+  @@index([status])
+  @@index([mercadoPagoPaymentId])
+}
+
+model Invoice {
+  id                String        @id @default(uuid())
+  companyId         String
+  company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscriptionId    String?
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  number            String        @unique
+  amount            Float
+  dueDate           DateTime
+  paidAt            DateTime?
+
+  status            String        @default("pending")
+
+  pdfUrl            String?
+  xmlUrl            String?
+
+  // Tax
+  taxAmount         Float?
+  discountAmount    Float?
+
+  // Relations
+  payments          Payment[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([subscriptionId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+// ===================================================================
+// AFFILIATE PROGRAM
+// ===================================================================
+
+model Affiliate {
+  id              String          @id @default(uuid())
+  userId          String          @unique
+  user            User            @relation(fields: [userId], references: [id])
+  companyId       String?
+
+  code            String          @unique
+  link            String
+
+  commissionRate  Float           @default(10) // percentage
+  balance         Float           @default(0)
+  totalEarned     Float           @default(0)
+
+  status          AffiliateStatus @default(PENDING)
+
+  // Payment
+  pixKey          String?
+  bankName        String?
+  bankAgency      String?
+  bankAccount     String?
+
+  // Relations
+  clicks          AffiliateClick[]
+  conversions     AffiliateConversion[]
+  payouts         AffiliatePayout[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([code])
+  @@index([status])
+  @@index([userId])
+}
+
+model AffiliateClick {
+  id          String    @id @default(uuid())
+  affiliateId String
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id])
+
+  code        String
+  ip          String?
+  userAgent   String?
+  referrer    String?
+  source      String?
+  landedOn    String?
+
+  conversions  AffiliateConversion[]
+
+  createdAt   DateTime  @default(now())
+
+  @@index([affiliateId])
+  @@index([code])
+  @@index([createdAt])
+}
+
+model AffiliateConversion {
+  id              String    @id @default(uuid())
+  affiliateId     String
+  affiliate       Affiliate @relation(fields: [affiliateId], references: [id])
+  clickId         String
+  click           AffiliateClick @relation(fields: [clickId], references: [id])
+
+  subscriptionId  String
+  subscription    Subscription @relation(fields: [subscriptionId], references: [id])
+
+  amount          Float
+  commission      Float
+  commissionRate  Float
+
+  status          String    @default("pending")
+  payoutId        String?
+  payout          AffiliatePayout? @relation(fields: [payoutId], references: [id])
+
+  convertedAt     DateTime  @default(now())
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([affiliateId])
+  @@index([subscriptionId])
+  @@index([status])
+}
+
+model AffiliatePayout {
+  id          String     @id @default(uuid())
+  affiliateId String
+  affiliate   Affiliate  @relation(fields: [affiliateId], references: [id])
+
+  amount      Float
+  pixKey      String
+  status      PayoutStatus @default(PENDING)
+
+  paidAt      DateTime?
+  referenceId String?    // External payment reference
+  notes       String?
+
+  // Relations
+  conversions AffiliateConversion[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([affiliateId])
+  @@index([status])
+}
+
+// ===================================================================
+// NOTIFICATIONS
+// ===================================================================
+
+model Notification {
+  id          String              @id @default(uuid())
+  userId      String
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId   String?
+  company     Company?            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  type        String
+  title       String
+  body        String
+  channel     NotificationChannel @default(EMAIL)
+
+  // Status per channel
+  emailSent     Boolean  @default(false)
+  pushSent      Boolean  @default(false)
+  whatsappSent  Boolean  @default(false)
+
+  read        Boolean   @default(false)
+  readAt      DateTime?
+
+  metadata    Json?
+  actionUrl   String?
+
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([read])
+  @@index([createdAt])
+}
+
+model EmailTemplate {
+  id        String   @id @default(uuid())
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name      String
+  subject   String
+  htmlContent String
+  variables String[] @default([])
+  category  String   @default("notification")
+
+  isSystem  Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([name, companyId])
+}
+
+// ===================================================================
+// AUDIT & SYSTEM
+// ===================================================================
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  companyId   String?
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  action      String
+  resource    String
+  resourceId  String?
+
+  changes     Json?    // { before, after } diff
+  metadata    Json?
+
+  ipAddress   String?
+  userAgent   String?
+
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([companyId])
+  @@index([resource])
+  @@index([createdAt])
+  @@index([action])
+}
+
+model SystemConfig {
+  id          String  @id @default(uuid())
+  key         String  @unique
+  value       Json
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+}
+
+model BlogPost {
+  id          String   @id @default(uuid())
+  title       String
+  slug        String   @unique
+  excerpt     String?
+  content     String   // HTML/Markdown
+  coverImage  String?
+
+  author      String?
+  tags        String[] @default([])
+  category    String?
+
+  published   Boolean  @default(false)
+  publishedAt DateTime?
+
+  seoTitle       String?
+  seoDescription String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([slug])
+  @@index([published])
+  @@index([publishedAt])
+}
+
+model Banner {
+  id          String   @id @default(uuid())
+  title       String
+  subtitle    String?
+  imageUrl    String
+  linkUrl     String?
+
+  position    String   @default("home_hero")
+  isActive    Boolean  @default(true)
+
+  order       Int      @default(0)
+
+  startsAt    DateTime?
+  endsAt      DateTime?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([position])
+  @@index([isActive])
+}

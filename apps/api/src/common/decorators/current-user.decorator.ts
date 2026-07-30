@@ -1,0 +1,32 @@
+import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+
+export interface JwtPayload {
+  sub: string;
+  email: string;
+  role: string;
+  companyId: string | null;
+  permissions: string[];
+  iat?: number;
+  exp?: number;
+}
+
+export const CurrentUser = createParamDecorator(
+  (data: keyof JwtPayload | undefined, ctx: ExecutionContext): JwtPayload | any => {
+    const request = ctx.switchToHttp().getRequest();
+    const user = request.user as JwtPayload;
+
+    if (!user) {
+      return null;
+    }
+
+    return data ? user[data] : user;
+  },
+);
+
+export const CurrentCompanyId = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext): string | null => {
+    const request = ctx.switchToHttp().getRequest();
+    const user = request.user as JwtPayload;
+    return user?.companyId || null;
+  },
+);

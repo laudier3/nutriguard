@@ -1,0 +1,525 @@
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  Logger,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
+import * as speakeasy from 'speakeasy';
+import { v4 as uuid } from 'uuid';
+import { ConfigService } from '../../config/config.service';
+import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+import { JwtPayload } from '../../common/decorators/current-user.decorator';
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly jwtService: JwtService,
+    private readonly config: ConfigService,
+  ) {}
+
+  // ===================================================================
+  // REGISTRATION
+  // ===================================================================
+
+  async register(dto: RegisterDto) {
+    const { email, password, name, companyName } = dto;
+
+    // Check existing user
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      throw new ConflictException('Email já cadastrado');
+    }
+
+    // Hash password
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    // Generate verification token
+    const emailVerifyToken = crypto.randomBytes(32).toString('hex');
+    const emailVerifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h
+
+    // Create company if name provided
+    let companyId: string | null = null;
+    if (companyName) {
+      const slug = this.generateSlug(companyName);
+      const company = await this.prisma.company.create({
+        data: {
+          name: companyName,
+          slug,
+          status: 'TRIALING',
+          trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+        },
+      });
+      companyId = company.id;
+    }
+
+    // Create user
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        name,
+        passwordHash,
+        role: companyId ? 'ADMIN' : 'CLIENT',
+        companyId,
+        emailVerifyToken,
+        emailVerifyExpires,
+      },
+    });
+
+    // TODO: Send verification email
+    this.logger.log(`Verification token for ${email}: ${emailVerifyToken}`);
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      companyId: user.companyId,
+      message: 'Cadastro realizado com sucesso. Verifique seu email.',
+    };
+  }
+
+  // ===================================================================
+  // LOGIN
+  // ===================================================================
+
+  async login(dto: LoginDto, ip: string, userAgent: string) {
+    const { email, password } = dto;
+
+    // Find user
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Email ou senha inválidos');
+    }
+
+    // Check status
+    if (user.status === 'INACTIVE' || user.status === 'SUSPENDED') {
+      throw new UnauthorizedException('Conta inativa ou suspensa');
+    }
+
+    // Verify password
+    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Email ou senha inválidos');
+    }
+
+    // Check 2FA
+    if (user.twoFactorEnabled) {
+      // Return partial response - require 2FA verification
+      return {
+        requiresTwoFactor: true,
+        userId: user.id,
+        tempToken: this.jwtService.sign(
+          { sub: user.id, purpose: '2fa' },
+          { expiresIn: '5m' },
+        ),
+      };
+    }
+
+    return this.generateTokens(user, ip, userAgent);
+  }
+
+  // ===================================================================
+  // TOKEN GENERATION
+  // ===================================================================
+
+  private async generateTokens(user: any, ip: string, userAgent: string) {
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      companyId: user.companyId,
+      permissions: [],
+    };
+
+    // Generate tokens
+    const accessToken = this.jwtService.sign(payload);
+
+    const refreshTokenValue = uuid();
+    const refreshToken = await this.prisma.refreshToken.create({
+      data: {
+        token: refreshTokenValue,
+        userId: user.id,
+        device: this.parseDevice(userAgent),
+        ip,
+        userAgent,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+      },
+    });
+
+    // Create session
+    const session = await this.prisma.session.create({
+      data: {
+        userId: user.id,
+        token: accessToken,
+        device: this.parseDevice(userAgent),
+        ip,
+        userAgent,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    // Update last login
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date(), lastLoginIp: ip },
+    });
+
+    return {
+      accessToken,
+      refreshToken: refreshTokenValue,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        companyId: user.companyId,
+        avatar: user.avatar,
+        phone: user.phone,
+        emailVerified: user.emailVerified,
+        twoFactorEnabled: user.twoFactorEnabled,
+      },
+      session: {
+        id: session.id,
+        device: session.device,
+        ip: session.ip,
+        expiresAt: session.expiresAt,
+      },
+    };
+  }
+
+  // ===================================================================
+  // REFRESH TOKEN
+  // ===================================================================
+
+  async refreshToken(refreshTokenValue: string, ip: string, userAgent: string) {
+    // Find refresh token
+    const token = await this.prisma.refreshToken.findUnique({
+      where: { token: refreshTokenValue },
+      include: { user: true },
+    });
+
+    if (!token || token.revokedAt || token.expiresAt < new Date()) {
+      throw new UnauthorizedException('Refresh token inválido ou expirado');
+    }
+
+    // Revoke old refresh token
+    await this.prisma.refreshToken.update({
+      where: { id: token.id },
+      data: { revokedAt: new Date() },
+    });
+
+    // Revoke old session
+    await this.prisma.session.updateMany({
+      where: { userId: token.userId, token: { not: '' } },
+      data: { expiresAt: new Date() },
+    });
+
+    return this.generateTokens(token.user, ip, userAgent);
+  }
+
+  // ===================================================================
+  // LOGOUT
+  // ===================================================================
+
+  async logout(userId: string, refreshToken?: string) {
+    // Revoke specific refresh token
+    if (refreshToken) {
+      await this.prisma.refreshToken.updateMany({
+        where: { token: refreshToken, userId },
+        data: { revokedAt: new Date() },
+      });
+    }
+
+    // Expire all sessions
+    await this.prisma.session.updateMany({
+      where: { userId },
+      data: { expiresAt: new Date() },
+    });
+
+    return { message: 'Logout realizado com sucesso' };
+  }
+
+  // ===================================================================
+  // EMAIL VERIFICATION
+  // ===================================================================
+
+  async verifyEmail(dto: VerifyEmailDto) {
+    const { token } = dto;
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        emailVerifyToken: token,
+        emailVerifyExpires: { gt: new Date() },
+      },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Token inválido ou expirado');
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerified: true,
+        emailVerifyToken: null,
+        emailVerifyExpires: null,
+        status: 'ACTIVE',
+      },
+    });
+
+    return { message: 'Email verificado com sucesso' };
+  }
+
+  async resendVerification(email: string) {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado');
+    }
+
+    if (user.emailVerified) {
+      throw new BadRequestException('Email já verificado');
+    }
+
+    const emailVerifyToken = crypto.randomBytes(32).toString('hex');
+    const emailVerifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerifyToken, emailVerifyExpires },
+    });
+
+    // TODO: Send verification email
+    this.logger.log(`New verification token for ${email}: ${emailVerifyToken}`);
+
+    return { message: 'Email de verificação reenviado' };
+  }
+
+  // ===================================================================
+  // PASSWORD RECOVERY
+  // ===================================================================
+
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const { email } = dto;
+
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    // Always return success to prevent email enumeration
+    if (!user) {
+      return { message: 'Se o email existir, um link de recuperação foi enviado' };
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetExpires = new Date(Date.now() + 1 * 60 * 60 * 1000); // 1h
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        resetPasswordToken: resetToken,
+        resetPasswordExpires: resetExpires,
+      },
+    });
+
+    // TODO: Send password reset email
+    this.logger.log(`Password reset token for ${email}: ${resetToken}`);
+
+    return { message: 'Se o email existir, um link de recuperação foi enviado' };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const { token, password } = dto;
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        resetPasswordToken: token,
+        resetPasswordExpires: { gt: new Date() },
+      },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Token inválido ou expirado');
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+      },
+    });
+
+    // Revoke all sessions for security
+    await this.prisma.refreshToken.updateMany({
+      where: { userId: user.id },
+      data: { revokedAt: new Date() },
+    });
+
+    await this.prisma.session.deleteMany({
+      where: { userId: user.id },
+    });
+
+    return { message: 'Senha redefinida com sucesso' };
+  }
+
+  // ===================================================================
+  // TWO-FACTOR AUTHENTICATION
+  // ===================================================================
+
+  async enableTwoFactor(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado');
+    }
+
+    const secret = speakeasy.generateSecret({
+      name: `${this.config.get('twoFactorAppName')}:${user.email}`,
+    });
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { twoFactorSecret: secret.base32 },
+    });
+
+    return {
+      secret: secret.base32,
+      otpauthUrl: secret.otpauth_url,
+      qrCode: `otpauth://totp/${encodeURIComponent(this.config.get('twoFactorAppName'))}:${encodeURIComponent(user.email)}?secret=${secret.base32}&issuer=${encodeURIComponent(this.config.get('twoFactorAppName'))}`,
+    };
+  }
+
+  async verifyTwoFactor(userId: string, token: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user || !user.twoFactorSecret) {
+      throw new BadRequestException('2FA não configurado');
+    }
+
+    const verified = speakeasy.totp.verify({
+      secret: user.twoFactorSecret,
+      encoding: 'base32',
+      token,
+      window: 1,
+    });
+
+    if (!verified) {
+      throw new BadRequestException('Código 2FA inválido');
+    }
+
+    // Enable 2FA if not already enabled
+    if (!user.twoFactorEnabled) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { twoFactorEnabled: true },
+      });
+    }
+
+    return { message: '2FA verificado com sucesso' };
+  }
+
+  async disableTwoFactor(userId: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        twoFactorEnabled: false,
+        twoFactorSecret: null,
+      },
+    });
+
+    return { message: '2FA desabilitado com sucesso' };
+  }
+
+  async completeTwoFactorLogin(userId: string, twoFactorToken: string, ip: string, userAgent: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user || !user.twoFactorSecret) {
+      throw new BadRequestException('2FA não configurado');
+    }
+
+    const verified = speakeasy.totp.verify({
+      secret: user.twoFactorSecret,
+      encoding: 'base32',
+      token: twoFactorToken,
+      window: 1,
+    });
+
+    if (!verified) {
+      throw new BadRequestException('Código 2FA inválido');
+    }
+
+    return this.generateTokens(user, ip, userAgent);
+  }
+
+  // ===================================================================
+  // SESSION MANAGEMENT
+  // ===================================================================
+
+  async getSessions(userId: string) {
+    return this.prisma.session.findMany({
+      where: { userId, expiresAt: { gt: new Date() } },
+      orderBy: { lastActiveAt: 'desc' },
+      select: {
+        id: true,
+        device: true,
+        ip: true,
+        location: true,
+        lastActiveAt: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async revokeSession(userId: string, sessionId: string) {
+    await this.prisma.session.deleteMany({
+      where: { id: sessionId, userId },
+    });
+
+    return { message: 'Sessão encerrada com sucesso' };
+  }
+
+  // ===================================================================
+  // HELPERS
+  // ===================================================================
+
+  private generateSlug(name: string): string {
+    return name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+      + '-' + crypto.randomBytes(4).toString('hex');
+  }
+
+  private parseDevice(userAgent: string): string {
+    if (!userAgent) return 'Unknown';
+    if (userAgent.includes('Windows')) return 'Windows';
+    if (userAgent.includes('Mac')) return 'Mac';
+    if (userAgent.includes('Linux')) return 'Linux';
+    if (userAgent.includes('iPhone') || userAgent.includes('iPad')) return 'iOS';
+    if (userAgent.includes('Android')) return 'Android';
+    return 'Unknown';
+  }
+}

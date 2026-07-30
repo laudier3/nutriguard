@@ -1,0 +1,93 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+export interface AppConfig {
+  nodeEnv: string;
+  port: number;
+
+  // Database
+  databaseUrl: string;
+  redisUrl: string;
+
+  // JWT
+  jwtSecret: string;
+  jwtRefreshSecret: string;
+  jwtAccessExpiration: string;
+  jwtRefreshExpiration: string;
+
+  // S3
+  s3Endpoint: string;
+  s3AccessKey: string;
+  s3SecretKey: string;
+  s3Bucket: string;
+  s3Region: string;
+
+  // App
+  appUrl: string;
+  apiUrl: string;
+
+  // Email
+  resendApiKey: string;
+  mailFrom: string;
+
+  // Mercado Pago
+  mercadoPagoAccessToken: string;
+  mercadoPagoPublicKey: string;
+  mercadoPagoWebhookSecret: string;
+  mercadoPagoSandbox: boolean;
+
+  // 2FA
+  twoFactorAppName: string;
+}
+
+@Injectable()
+export class ConfigService {
+  private readonly logger = new Logger(ConfigService.name);
+  private _config: AppConfig;
+
+  constructor() {
+    this._config = this.loadConfig();
+    this.logger.log('Configuration loaded successfully');
+  }
+
+  private loadConfig(): AppConfig {
+    return {
+      nodeEnv: process.env.NODE_ENV || 'development',
+      port: parseInt(process.env.PORT || '3001', 10),
+
+      databaseUrl: process.env.DATABASE_URL || 'postgresql://nutriguard:nutriguard_dev@localhost:5432/nutriguard',
+      redisUrl: process.env.REDIS_URL || 'redis://:nutriguard_redis_dev@localhost:6379',
+
+      jwtSecret: process.env.JWT_SECRET || 'nutriguard-dev-jwt-secret-change-in-production',
+      jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'nutriguard-dev-refresh-secret-change-in-production',
+      jwtAccessExpiration: process.env.JWT_ACCESS_EXPIRATION || '15m',
+      jwtRefreshExpiration: process.env.JWT_REFRESH_EXPIRATION || '7d',
+
+      s3Endpoint: process.env.S3_ENDPOINT || 'http://localhost:9000',
+      s3AccessKey: process.env.S3_ACCESS_KEY || 'minioadmin',
+      s3SecretKey: process.env.S3_SECRET_KEY || 'minioadmin',
+      s3Bucket: process.env.S3_BUCKET || 'nutriguard',
+      s3Region: process.env.S3_REGION || 'us-east-1',
+
+      appUrl: process.env.APP_URL || 'http://localhost:3000',
+      apiUrl: process.env.API_URL || 'http://localhost:3001',
+
+      resendApiKey: process.env.RESEND_API_KEY || '',
+      mailFrom: process.env.MAIL_FROM || 'noreply@nutriguard.com.br',
+
+      mercadoPagoAccessToken: process.env.MERCADO_PAGO_ACCESS_TOKEN || '',
+      mercadoPagoPublicKey: process.env.MERCADO_PAGO_PUBLIC_KEY || '',
+      mercadoPagoWebhookSecret: process.env.MERCADO_PAGO_WEBHOOK_SECRET || '',
+      mercadoPagoSandbox: process.env.MERCADO_PAGO_SANDBOX !== 'false',
+
+      twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuard',
+    };
+  }
+
+  get config(): AppConfig {
+    return this._config;
+  }
+
+  get<T extends keyof AppConfig>(key: T): AppConfig[T] {
+    return this._config[key];
+  }
+}

@@ -1,0 +1,423 @@
+import {
+  Injectable, NotFoundException, BadRequestException, Logger,
+} from '@nestjs/common';
+import { PrismaClient, InspectionStatus } from '@prisma/client';
+import {
+  CreateInspectionDto, SubmitAnswersDto,
+  CreateNonConformityDto, UpdateNonConformityDto,
+  CreateActionPlanDto, UpdateActionPlanDto,
+} from './dto/inspection.dto';
+
+@Injectable()
+export class InspectionsService {
+  private readonly logger = new Logger(InspectionsService.name);
+
+  constructor(private readonly prisma: PrismaClient) {}
+
+  // ===================================================================
+  // INSPECTION CRUD
+  // ===================================================================
+
+  async findAll(companyId: string, query: {
+    search?: string;
+    status?: string;
+    clientId?: string;
+    checklistId?: string;
+    inspectorId?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const { search, status, clientId, checklistId, inspectorId, page = 1, limit = 20 } = query;
+
+    const where: any = { companyId };
+
+    if (search) {
+      where.title = { contains: search, mode: 'insensitive' };
+    }
+    if (status) where.status = status;
+    if (clientId) where.clientId = clientId;
+    if (checklistId) where.checklistId = checklistId;
+    if (inspectorId) where.inspectorId = inspectorId;
+
+    const [inspections, total] = await Promise.all([
+      this.prisma.inspection.findMany({
+        where,
+        include: {
+          client: { select: { id: true, name: true, segment: true } },
+          checklist: { select: { id: true, name: true } },
+          inspector: { select: { id: true, name: true } },
+          _count: { select: { nonConformities: true, answers: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.inspection.count({ where }),
+    ]);
+
+    return {
+      data: inspections,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  async findById(id: string, companyId: string) {
+    const inspection = await this.prisma.inspection.findFirst({
+      where: { id, companyId },
+      include: {
+        client: true,
+        checklist: {
+          include: {
+            sections: {
+              orderBy: { order: 'asc' },
+              include: {
+                questions: { orderBy: { order: 'asc' } },
+              },
+            },
+          },
+        },
+        inspector: { select: { id: true, name: true, email: true } },
+        answers: true,
+        nonConformities: { orderBy: { createdAt: 'desc' } },
+        actionPlans: { orderBy: { deadline: 'asc' } },
+        attachments: true,
+        reports: { select: { id: true, title: true, status: true, createdAt: true } },
+      },
+    });
+
+    if (!inspection) {
+      throw new NotFoundException('Inspeção não encontrada');
+    }
+
+    // Build answer map for frontend
+    const answerMap: Record<string, any> = {};
+    for (const answer of inspection.answers) {
+      answerMap[answer.questionId] = answer;
+    }
+
+    return { ...inspection, answerMap };
+  }
+
+  async create(companyId: string, inspectorId: string, dto: CreateInspectionDto) {
+    // Validate checklist if provided
+    if (dto.checklistId) {
+      const checklist = await this.prisma.checklist.findFirst({
+        where: { id: dto.checklistId, companyId },
+      });
+      if (!checklist) throw new BadRequestException('Checklist não encontrado');
+      if (checklist.status !== 'PUBLISHED') throw new BadRequestException('Checklist não está publicado');
+    }
+
+    // Validate client if provided
+    if (dto.clientId) {
+      const client = await this.prisma.client.findFirst({
+        where: { id: dto.clientId, companyId },
+      });
+      if (!client) throw new BadRequestException('Cliente não encontrado');
+    }
+
+    return this.prisma.inspection.create({
+      data: {
+        ...dto,
+        companyId,
+        inspectorId,
+        status: 'SCHEDULED',
+      },
+      include: {
+        client: { select: { id: true, name: true } },
+        checklist: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  async update(id: string, companyId: string, dto: Partial<CreateInspectionDto>) {
+    await this.findById(id, companyId);
+    return this.prisma.inspection.update({ where: { id }, data: dto });
+  }
+
+  async delete(id: string, companyId: string) {
+    const inspection = await this.findById(id, companyId);
+    if (inspection.status === 'IN_PROGRESS') {
+      throw new BadRequestException('Não é possível excluir uma inspeção em andamento');
+    }
+    await this.prisma.inspection.delete({ where: { id } });
+    return { message: 'Inspeção excluída' };
+  }
+
+  // ===================================================================
+  // WORKFLOW: start / complete / cancel
+  // ===================================================================
+
+  async start(id: string, companyId: string) {
+    const inspection = await this.findById(id, companyId);
+    if (inspection.status !== 'SCHEDULED') {
+      throw new BadRequestException('Inspeção só pode ser iniciada se estiver agendada');
+    }
+
+    return this.prisma.inspection.update({
+      where: { id },
+      data: { status: 'IN_PROGRESS', startedAt: new Date() },
+    });
+  }
+
+  async complete(id: string, companyId: string) {
+    const inspection = await this.findById(id, companyId);
+    if (inspection.status !== 'IN_PROGRESS') {
+      throw new BadRequestException('Inspeção só pode ser concluída se estiver em andamento');
+    }
+
+    // Calculate score
+    const answers = await this.prisma.inspectionAnswer.findMany({
+      where: { inspectionId: id },
+    });
+
+    let totalScore = 0;
+    let totalWeight = 0;
+
+    // Get weights from questions or checklist
+    if (inspection.checklist) {
+      for (const section of inspection.checklist.sections) {
+        for (const question of section.questions) {
+          totalWeight += question.weight;
+          const answer = answers.find((a) => a.questionId === question.id);
+          if (answer) {
+            if (answer.booleanValue === true) totalScore += question.weight;
+            else if (answer.numericValue !== null && question.maxValue !== null) {
+              // Weighted numeric: (value / max) * weight
+              totalScore += (answer.numericValue! / question.maxValue) * question.weight;
+            }
+          }
+        }
+      }
+    }
+
+    const score = totalWeight > 0 ? (totalScore / totalWeight) * 100 : null;
+
+    return this.prisma.inspection.update({
+      where: { id },
+      data: {
+        status: 'COMPLETED',
+        completedAt: new Date(),
+        score,
+        totalWeight,
+        maxScore: totalWeight,
+      },
+    });
+  }
+
+  async cancel(id: string, companyId: string) {
+    const inspection = await this.findById(id, companyId);
+    if (inspection.status === 'COMPLETED') {
+      throw new BadRequestException('Inspeção já concluída não pode ser cancelada');
+    }
+
+    return this.prisma.inspection.update({
+      where: { id },
+      data: { status: 'CANCELLED' },
+    });
+  }
+
+  // ===================================================================
+  // ANSWERS
+  // ===================================================================
+
+  async submitAnswers(id: string, companyId: string, userId: string, dto: SubmitAnswersDto) {
+    const inspection = await this.findById(id, companyId);
+    if (inspection.status !== 'IN_PROGRESS') {
+      throw new BadRequestException('Só é possível responder durante a inspeção');
+    }
+
+    // Upsert each answer
+    const results = await Promise.all(
+      dto.answers.map((ans) =>
+        this.prisma.inspectionAnswer.upsert({
+          where: {
+            inspectionId_questionId: {
+              inspectionId: id,
+              questionId: ans.questionId,
+            },
+          },
+          create: {
+            inspectionId: id,
+            questionId: ans.questionId,
+            sectionId: ans.sectionId,
+            value: ans.value,
+            numericValue: ans.numericValue,
+            booleanValue: ans.booleanValue,
+            notes: ans.notes,
+            photos: ans.photos || [],
+            gpsLat: ans.gpsLat,
+            gpsLng: ans.gpsLng,
+            answeredAt: new Date(),
+            answeredBy: userId,
+            timeSpent: 0,
+          },
+          update: {
+            value: ans.value,
+            numericValue: ans.numericValue,
+            booleanValue: ans.booleanValue,
+            notes: ans.notes,
+            photos: ans.photos || [],
+            gpsLat: ans.gpsLat,
+            gpsLng: ans.gpsLng,
+            answeredAt: new Date(),
+          },
+        }),
+      ),
+    );
+
+    return results;
+  }
+
+  // ===================================================================
+  // NON-CONFORMITIES
+  // ===================================================================
+
+  async addNonConformity(inspectionId: string, companyId: string, dto: CreateNonConformityDto) {
+    await this.findById(inspectionId, companyId);
+
+    return this.prisma.nonConformity.create({
+      data: {
+        ...dto,
+        inspectionId,
+      },
+    });
+  }
+
+  async updateNonConformity(
+    inspectionId: string, ncId: string, companyId: string, dto: UpdateNonConformityDto,
+  ) {
+    await this.findById(inspectionId, companyId);
+    return this.prisma.nonConformity.updateMany({
+      where: { id: ncId, inspectionId },
+      data: {
+        ...dto,
+        ...(dto.status === 'COMPLETED' && { resolvedAt: new Date() }),
+      },
+    });
+  }
+
+  async deleteNonConformity(inspectionId: string, ncId: string, companyId: string) {
+    await this.findById(inspectionId, companyId);
+    await this.prisma.nonConformity.deleteMany({ where: { id: ncId, inspectionId } });
+    return { message: 'Não conformidade removida' };
+  }
+
+  // ===================================================================
+  // ACTION PLANS
+  // ===================================================================
+
+  async addActionPlan(inspectionId: string, companyId: string, dto: CreateActionPlanDto) {
+    await this.findById(inspectionId, companyId);
+
+    // If linked to a non-conformity, update its status
+    if (dto.nonConformityId) {
+      await this.prisma.nonConformity.updateMany({
+        where: { id: dto.nonConformityId, inspectionId },
+        data: { status: 'IN_PROGRESS' },
+      });
+    }
+
+    return this.prisma.actionPlan.create({
+      data: {
+        ...dto,
+        inspectionId,
+        deadline: new Date(dto.deadline),
+      },
+    });
+  }
+
+  async updateActionPlan(
+    inspectionId: string, apId: string, companyId: string, dto: UpdateActionPlanDto,
+  ) {
+    await this.findById(inspectionId, companyId);
+
+    const updateData: any = { ...dto };
+    if (dto.deadline) updateData.deadline = new Date(dto.deadline);
+    if (dto.status === 'COMPLETED') updateData.completedAt = new Date();
+
+    return this.prisma.actionPlan.updateMany({
+      where: { id: apId, inspectionId },
+      data: updateData,
+    });
+  }
+
+  async deleteActionPlan(inspectionId: string, apId: string, companyId: string) {
+    await this.findById(inspectionId, companyId);
+    await this.prisma.actionPlan.deleteMany({ where: { id: apId, inspectionId } });
+    return { message: 'Plano de ação removido' };
+  }
+
+  // ===================================================================
+  // ATTACHMENTS
+  // ===================================================================
+
+  async addAttachment(inspectionId: string, companyId: string, file: {
+    name: string;
+    type: string;
+    url: string;
+    size?: number;
+    mimeType?: string;
+  }) {
+    await this.findById(inspectionId, companyId);
+    return this.prisma.inspectionAttachment.create({
+      data: { ...file, inspectionId },
+    });
+  }
+
+  async deleteAttachment(inspectionId: string, attachmentId: string, companyId: string) {
+    await this.findById(inspectionId, companyId);
+    await this.prisma.inspectionAttachment.deleteMany({
+      where: { id: attachmentId, inspectionId },
+    });
+    return { message: 'Anexo removido' };
+  }
+
+  // ===================================================================
+  // STATS
+  // ===================================================================
+
+  async getStats(companyId: string) {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const [
+      total,
+      thisMonth,
+      completed,
+      pending,
+      avgScore,
+      topNonConformities,
+    ] = await Promise.all([
+      this.prisma.inspection.count({ where: { companyId } }),
+      this.prisma.inspection.count({
+        where: { companyId, createdAt: { gte: monthStart } },
+      }),
+      this.prisma.inspection.count({ where: { companyId, status: 'COMPLETED' } }),
+      this.prisma.inspection.count({
+        where: { companyId, status: { in: ['SCHEDULED', 'IN_PROGRESS'] } },
+      }),
+      this.prisma.inspection.aggregate({
+        where: { companyId, status: 'COMPLETED', score: { not: null } },
+        _avg: { score: true },
+      }),
+      this.prisma.nonConformity.groupBy({
+        by: ['category'],
+        where: { inspection: { companyId } },
+        _count: true,
+        orderBy: { _count: { category: 'desc' } },
+        take: 5,
+      }),
+    ]);
+
+    return {
+      total,
+      thisMonth,
+      completed,
+      pending,
+      completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+      avgScore: avgScore._avg.score ? Math.round(avgScore._avg.score * 10) / 10 : null,
+      topNonConformities,
+    };
+  }
+}

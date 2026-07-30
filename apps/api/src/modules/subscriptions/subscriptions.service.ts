@@ -1,0 +1,193 @@
+import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+
+@Injectable()
+export class SubscriptionsService {
+  private readonly logger = new Logger(SubscriptionsService.name);
+  constructor(private readonly prisma: PrismaClient) {}
+
+  // ===================================================================
+  // PLANS (Admin)
+  // ===================================================================
+
+  async getPlans() {
+    return this.prisma.plan.findMany({ where: { isActive: true, isPublic: true }, orderBy: { order: 'asc' } });
+  }
+
+  async getPlanById(id: string) {
+    const plan = await this.prisma.plan.findUnique({ where: { id } });
+    if (!plan) throw new NotFoundException('Plano não encontrado');
+    return plan;
+  }
+
+  async createPlan(data: any) {
+    return this.prisma.plan.create({ data });
+  }
+
+  async updatePlan(id: string, data: any) {
+    await this.getPlanById(id);
+    return this.prisma.plan.update({ where: { id }, data });
+  }
+
+  // ===================================================================
+  // SUBSCRIPTIONS
+  // ===================================================================
+
+  async getCurrentSubscription(companyId: string) {
+    const sub = await this.prisma.subscription.findUnique({
+      where: { companyId },
+      include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 5 } },
+    });
+    return sub;
+  }
+
+  async createSubscription(companyId: string, data: { planId: string; billingCycle: string; couponCode?: string }) {
+    const plan = await this.getPlanById(data.planId);
+
+    // Check existing subscription
+    const existing = await this.prisma.subscription.findUnique({ where: { companyId } });
+    if (existing) throw new BadRequestException('Empresa já possui assinatura');
+
+    // Validate coupon
+    let couponId: string | null = null;
+    if (data.couponCode) {
+      const coupon = await this.prisma.coupon.findUnique({ where: { code: data.couponCode } });
+      if (!coupon || !coupon.isActive) throw new BadRequestException('Cupom inválido');
+      if (coupon.maxUses && coupon.currentUses >= coupon.maxUses) throw new BadRequestException('Cupom esgotado');
+      if (coupon.validUntil && new Date(coupon.validUntil) < new Date()) throw new BadRequestException('Cupom expirado');
+      couponId = coupon.id;
+    }
+
+    const trialEndsAt = plan.trialDays > 0 ? new Date(Date.now() + plan.trialDays * 86400000) : null;
+    const periodEnd = new Date();
+    periodEnd.setMonth(periodEnd.getMonth() + 1);
+
+    const subscription = await this.prisma.subscription.create({
+      data: {
+        companyId,
+        planId: data.planId,
+        billingCycle: data.billingCycle as any || 'MONTHLY',
+        status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: periodEnd,
+        trialEndsAt,
+        couponId,
+      },
+      include: { plan: true },
+    });
+
+    // Increment coupon usage
+    if (couponId) {
+      await this.prisma.coupon.update({ where: { id: couponId }, data: { currentUses: { increment: 1 } } });
+    }
+
+    // Update company status
+    await this.prisma.company.update({ where: { id: companyId }, data: { status: trialEndsAt ? 'TRIALING' : 'ACTIVE', trialEndsAt } });
+
+    return subscription;
+  }
+
+  async cancelSubscription(companyId: string, reason?: string) {
+    const sub = await this.getCurrentSubscription(companyId);
+    if (!sub) throw new NotFoundException('Assinatura não encontrada');
+
+    return this.prisma.subscription.update({
+      where: { companyId },
+      data: {
+        cancelAtPeriodEnd: true,
+        cancellationReason: reason,
+        status: sub.status === 'TRIALING' ? 'CANCELLED' : sub.status,
+        cancelledAt: sub.status === 'TRIALING' ? new Date() : undefined,
+      },
+    });
+  }
+
+  async reactivateSubscription(companyId: string) {
+    const sub = await this.prisma.subscription.findUnique({ where: { companyId } });
+    if (!sub) throw new NotFoundException('Assinatura não encontrada');
+
+    return this.prisma.subscription.update({
+      where: { companyId },
+      data: { cancelAtPeriodEnd: false, status: 'ACTIVE', cancellationReason: null },
+    });
+  }
+
+  async upgradePlan(companyId: string, newPlanId: string) {
+    const sub = await this.getCurrentSubscription(companyId);
+    if (!sub) throw new NotFoundException('Assinatura não encontrada');
+
+    const newPlan = await this.getPlanById(newPlanId);
+    const oldPlan = await this.getPlanById(sub.planId);
+
+    // Calculate prorated amount
+    const oldPrice = sub.billingCycle === 'YEARLY' ? (oldPlan.yearlyPrice || oldPlan.monthlyPrice || 0) : (oldPlan.monthlyPrice || 0);
+    const newPrice = sub.billingCycle === 'YEARLY' ? (newPlan.yearlyPrice || newPlan.monthlyPrice || 0) : (newPlan.monthlyPrice || 0);
+
+    await this.prisma.subscription.update({ where: { companyId }, data: { planId: newPlanId } });
+    await this.prisma.company.update({ where: { id: companyId }, data: { planId: newPlanId } });
+
+    return { message: 'Plano atualizado com sucesso', previousPlan: oldPlan.name, newPlan: newPlan.name };
+  }
+
+  // ===================================================================
+  // COUPONS
+  // ===================================================================
+
+  async validateCoupon(code: string, planId?: string) {
+    const coupon = await this.prisma.coupon.findUnique({ where: { code } });
+    if (!coupon || !coupon.isActive) throw new BadRequestException('Cupom inválido ou inativo');
+    if (coupon.maxUses && coupon.currentUses >= coupon.maxUses) throw new BadRequestException('Cupom esgotado');
+    if (coupon.validUntil && new Date(coupon.validUntil) < new Date()) throw new BadRequestException('Cupom expirado');
+    if (coupon.validFrom && new Date(coupon.validFrom) > new Date()) throw new BadRequestException('Cupom ainda não válido');
+
+    let discountAmount = 0;
+    if (planId) {
+      const plan = await this.getPlanById(planId);
+      const basePrice = plan.monthlyPrice || 0;
+      discountAmount = coupon.type === 'PERCENTAGE' ? (basePrice * coupon.value) / 100 : Math.min(coupon.value, basePrice);
+    }
+
+    return {
+      valid: true,
+      code: coupon.code,
+      type: coupon.type,
+      value: coupon.value,
+      discountAmount,
+      message: coupon.type === 'PERCENTAGE' ? `${coupon.value}% de desconto` : `R$ ${coupon.value.toFixed(2)} de desconto`,
+    };
+  }
+
+  async createCoupon(data: any) {
+    return this.prisma.coupon.create({ data });
+  }
+
+  // ===================================================================
+  // INVOICES
+  // ===================================================================
+
+  async getInvoices(companyId: string) {
+    const invoices = await this.prisma.invoice.findMany({
+      where: { companyId },
+      orderBy: { dueDate: 'desc' },
+      include: { payments: { select: { id: true, status: true, amount: true } } },
+    });
+    return invoices;
+  }
+
+  async getInvoiceById(id: string, companyId: string) {
+    const invoice = await this.prisma.invoice.findFirst({ where: { id, companyId }, include: { payments: true } });
+    if (!invoice) throw new NotFoundException('Fatura não encontrada');
+    return invoice;
+  }
+
+  async generateInvoice(companyId: string, subscriptionId: string, amount: number, dueDate: Date) {
+    const number = `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
+
+    return this.prisma.invoice.create({
+      data: {
+        companyId, subscriptionId, number, amount, dueDate,
+        taxAmount: amount * 0.05,
+      },
+    });
+  }
+}

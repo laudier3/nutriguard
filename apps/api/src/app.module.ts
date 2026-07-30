@@ -1,0 +1,53 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from './config/config.module';
+import { DatabaseModule } from './database/database.module';
+import { HealthModule } from './health/health.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { UsersModule } from './modules/users/users.module';
+import { CompaniesModule } from './modules/companies/companies.module';
+import { ClientsModule } from './modules/clients/clients.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { ChecklistsModule } from './modules/checklists/checklists.module';
+import { InspectionsModule } from './modules/inspections/inspections.module';
+import { DocumentsModule } from './modules/documents/documents.module';
+import { ReportsModule } from './modules/reports/reports.module';
+import { UploadModule } from './modules/upload/upload.module';
+import { RecipesModule } from './modules/recipes/recipes.module';
+import { SuppliersModule } from './modules/suppliers/suppliers.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
+import { FinancialModule } from './modules/financial/financial.module';
+import { CrmModule } from './modules/crm/crm.module';
+import { ContractsModule } from './modules/contracts/contracts.module';
+import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
+import { PaymentsModule } from './modules/payments/payments.module';
+import { TrainingModule } from './modules/training/training.module';
+import { AffiliatesModule } from './modules/affiliates/affiliates.module';
+
+@Module({
+  imports: [
+    ConfigModule,
+    DatabaseModule,
+    HealthModule,
+    AuthModule,
+    UsersModule,
+    CompaniesModule,
+    ClientsModule,
+    NotificationsModule,
+    ChecklistsModule,
+    InspectionsModule,
+    DocumentsModule,
+    ReportsModule,
+    UploadModule,
+    RecipesModule,
+    SuppliersModule,
+    InventoryModule,
+    FinancialModule,
+    CrmModule,
+    ContractsModule,
+    SubscriptionsModule,
+    PaymentsModule,
+    TrainingModule,
+    AffiliatesModule,
+  ],
+})
+export class AppModule {}
