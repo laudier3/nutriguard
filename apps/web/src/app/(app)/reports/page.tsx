@@ -50,18 +50,37 @@ export default function ReportsPage() {
   const handleDownload = async (e: React.MouseEvent, report: any) => {
     e.stopPropagation();
     setDownloadingId(report.id);
+
+    const doDownload = async (url: string) => {
+      // Fetch PDF as blob and trigger browser download
+      const response = await fetch(url);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = `relatorio-${report.title?.replace(/\s+/g, '-') || report.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    };
+
     try {
       const { data } = await reportsApi.getPdfUrl(report.id);
       if (data.url) {
-        window.open(data.url, '_blank');
+        await doDownload(data.url);
+      } else {
+        throw new Error('URL não disponível');
       }
-    } catch (err: any) {
-      // Try to generate first, then download
+    } catch {
+      // Tenta gerar o PDF primeiro e depois baixar
       try {
         await reportsApi.generatePdf(report.id);
         const { data: newData } = await reportsApi.getPdfUrl(report.id);
         if (newData.url) {
-          window.open(newData.url, '_blank');
+          await doDownload(newData.url);
+        } else {
+          throw new Error('URL não disponível');
         }
       } catch (genErr: any) {
         alert('Erro ao gerar PDF: ' + (genErr?.response?.data?.message || genErr?.message));
