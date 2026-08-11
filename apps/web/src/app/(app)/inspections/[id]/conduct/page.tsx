@@ -1,112 +1,166 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter, useParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft, Camera, MapPin, CheckCircle2, XCircle,
   AlertTriangle, ChevronRight, ChevronLeft, Clock,
-  PenLine, Star, Image, Navigation,
+  Star, Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/error-state';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { useInspection, useCompleteInspection } from '@/hooks/use-inspections';
+import { inspectionsApi } from '@/lib/api-services';
 
-// Mock checklist sections for conducting the inspection
-const mockSections = [
-  {
-    id: 's1', title: 'Higiene Pessoal', order: 0,
-    questions: [
-      { id: 'q1', text: 'Funcionários usam uniformes limpos?', type: 'YES_NO', weight: 3, required: true, answered: null },
-      { id: 'q2', text: 'Lavatório possui sabonete e papel toalha?', type: 'YES_NO', weight: 3, required: true, answered: null },
-      { id: 'q3', text: 'Registro fotográfico da área de lavagem', type: 'PHOTO', weight: 2, required: false, answered: null, photos: [] as string[] },
-    ],
-  },
-  {
-    id: 's2', title: 'Controle de Temperatura', order: 1,
-    questions: [
-      { id: 'q4', text: 'Temperatura do freezer (°C)', type: 'NUMERIC', weight: 5, required: true, answered: null, value: '' },
-      { id: 'q5', text: 'Temperatura da geladeira (°C)', type: 'NUMERIC', weight: 5, required: true, answered: null, value: '' },
-    ],
-  },
-  {
-    id: 's3', title: 'Estrutura Física', order: 2,
-    questions: [
-      { id: 'q6', text: 'Pisos e paredes em bom estado de conservação?', type: 'YES_NO', weight: 2, required: true, answered: null },
-      { id: 'q7', text: 'Avalie a iluminação do ambiente (0-5)', type: 'RATING', weight: 3, required: true, answered: null, rating: 0 },
-      { id: 'q8', text: 'Observações sobre a estrutura', type: 'TEXT', weight: 1, required: false, answered: null, value: '' },
-    ],
-  },
-];
-
-interface Question {
-  id: string;
-  text: string;
-  type: string;
-  weight: number;
-  required: boolean;
-  answered: boolean | null;
-  photos?: string[];
-  value?: string;
-  rating?: number;
+interface QuestionState {
+  questionId: string;
+  value: any;
+  answered: boolean;
 }
 
 export default function InspectionConductPage() {
+  const router = useRouter();
+  const { id } = useParams<{ id: string }>();
+  const { data: insp, isLoading, error, refetch } = useInspection(id);
+  const completeInspection = useCompleteInspection();
+
   const [currentSection, setCurrentSection] = useState(0);
-  const [sections, setSections] = useState(mockSections);
-  const [showNonConformityModal, setShowNonConformityModal] = useState(false);
-  const [currentQuestionNC, setCurrentQuestionNC] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, QuestionState>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [answersInitialized, setAnswersInitialized] = useState(false);
 
+  // Init answers from loaded inspection data
+  useEffect(() => {
+    if (!insp || answersInitialized) return;
+    const map: Record<string, QuestionState> = {};
+    const answerMap = (insp as any).answerMap || {};
+    const sections = insp.checklist?.sections || [];
+
+    for (const section of sections) {
+      for (const question of section.questions || []) {
+        const existing = answerMap[question.id];
+        map[question.id] = {
+          questionId: question.id,
+          value: existing?.value ?? (question.type === 'RATING' ? 0 : question.type === 'PHOTO' ? [] : ''),
+          answered: !!existing,
+        };
+      }
+    }
+    setAnswers(map);
+    setAnswersInitialized(true);
+  }, [insp, answersInitialized]);
+
+  const sections = insp?.checklist?.sections || [];
   const section = sections[currentSection];
-  const progress = sections.reduce((sum, s) => {
-    const answered = s.questions.filter((q) => q.answered !== null).length;
-    return sum + answered;
-  }, 0);
-  const totalQuestions = sections.reduce((sum, s) => sum + s.questions.length, 0);
+  const totalQuestions = sections.reduce((sum: number, s: any) => sum + (s.questions?.length || 0), 0);
+  const answeredCount = Object.values(answers).filter((a) => a.answered).length;
 
-  const answerQuestion = (sectionId: string, questionId: string, value: any) => {
-    setSections(sections.map((s) => {
-      if (s.id !== sectionId) return s;
-      return {
-        ...s,
-        questions: s.questions.map((q) => {
-          if (q.id !== questionId) return q;
-          if (q.type === 'PHOTO') {
-            return { ...q, photos: [...(q.photos || []), value], answered: true };
-          }
-          if (q.type === 'RATING') {
-            return { ...q, rating: value, answered: true };
-          }
-          return { ...q, value, answered: value !== null && value !== '' };
-        }),
-      };
+  const answerQuestion = (sectionId: string, question: any, value: any) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [question.id]: {
+        questionId: question.id,
+        value: question.type === 'PHOTO'
+          ? [...((prev[question.id]?.value) || []), value]
+          : value,
+        answered: true,
+      },
     }));
   };
 
-  const addNonConformity = (questionId: string) => {
-    setCurrentQuestionNC(questionId);
-    setShowNonConformityModal(true);
+  // Submit answers for current section
+  const submitAnswers = async () => {
+    if (!section) return;
+    const sectionAnswers = section.questions
+      .map((q: any) => answers[q.id])
+      .filter(Boolean)
+      .filter((a: QuestionState) => a.answered)
+      .map((a: QuestionState) => ({
+        questionId: a.questionId,
+        value: a.value,
+      }));
+
+    if (sectionAnswers.length === 0) return;
+    try {
+      await inspectionsApi.submitAnswers(id, { answers: sectionAnswers });
+    } catch {
+      // silent — retry later
+    }
   };
 
-  const renderQuestionInput = (question: Question) => {
+  const goToSection = async (idx: number) => {
+    await submitAnswers();
+    setCurrentSection(idx);
+  };
+
+  const handleFinish = async () => {
+    // Check required questions
+    const missing: string[] = [];
+    for (const sec of sections) {
+      for (const q of sec.questions || []) {
+        if (q.required && !answers[q.id]?.answered) {
+          missing.push(`"${q.text}"`);
+        }
+      }
+    }
+    if (missing.length > 0) {
+      toast.error(`${missing.length} pergunta(s) obrigatória(s) não respondida(s)`);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      // Submit all remaining answers
+      const allAnswers = Object.values(answers)
+        .filter((a) => a.answered)
+        .map((a) => ({
+          questionId: a.questionId,
+          value: a.value,
+        }));
+      if (allAnswers.length > 0) {
+        await inspectionsApi.submitAnswers(id, { answers: allAnswers });
+      }
+      await completeInspection.mutateAsync(id);
+      toast.success('Inspeção concluída!');
+      router.push(`/inspections/${id}/report`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao finalizar inspeção');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const renderQuestionInput = (question: any) => {
+    const state = answers[question.id];
+    const value = state?.value;
+
     switch (question.type) {
       case 'YES_NO':
         return (
           <div className="flex gap-3">
             <button
-              onClick={() => answerQuestion(section!.id, question.id, 'yes')}
+              onClick={() => answerQuestion(section!.id, question, 'yes')}
               className={cn(
                 'flex-1 flex items-center justify-center gap-2 py-4 rounded-xl border-2 font-medium transition-all',
-                question.value === 'yes' ? 'border-success bg-success/10 text-success' : 'border-border hover:border-success/30',
+                value === 'yes'
+                  ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600'
+                  : 'border-border hover:border-emerald-500/30',
               )}
             >
               <CheckCircle2 className="h-5 w-5" /> Sim / Conforme
             </button>
             <button
-              onClick={() => answerQuestion(section!.id, question.id, 'no')}
+              onClick={() => answerQuestion(section!.id, question, 'no')}
               className={cn(
                 'flex-1 flex items-center justify-center gap-2 py-4 rounded-xl border-2 font-medium transition-all',
-                question.value === 'no' ? 'border-destructive bg-destructive/10 text-destructive' : 'border-border hover:border-destructive/30',
+                value === 'no'
+                  ? 'border-destructive bg-destructive/10 text-destructive'
+                  : 'border-border hover:border-destructive/30',
               )}
             >
               <XCircle className="h-5 w-5" /> Não / Não Conforme
@@ -116,16 +170,14 @@ export default function InspectionConductPage() {
 
       case 'NUMERIC':
         return (
-          <div>
-            <input
-              type="number"
-              step="0.1"
-              value={question.value || ''}
-              onChange={(e) => answerQuestion(section!.id, question.id, e.target.value)}
-              placeholder="Digite o valor..."
-              className="w-full text-center text-2xl font-bold py-6 rounded-xl border-2 border-border bg-background focus:border-primary focus:outline-none transition-all"
-            />
-          </div>
+          <input
+            type="number"
+            step="0.1"
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
+            placeholder="Digite o valor..."
+            className="w-full text-center text-2xl font-bold py-6 rounded-xl border-2 border-border bg-background focus:border-primary focus:outline-none transition-all"
+          />
         );
 
       case 'RATING':
@@ -134,83 +186,121 @@ export default function InspectionConductPage() {
             {[1, 2, 3, 4, 5].map((star) => (
               <button
                 key={star}
-                onClick={() => answerQuestion(section!.id, question.id, star)}
+                onClick={() => answerQuestion(section!.id, question, star)}
                 className={cn(
                   'p-4 rounded-xl border-2 transition-all',
-                  (question.rating || 0) >= star
+                  (value || 0) >= star
                     ? 'border-amber-500 bg-amber-500/10 text-amber-500'
                     : 'border-border hover:border-amber-500/30',
                 )}
               >
-                <Star className={cn('h-8 w-8', (question.rating || 0) >= star ? 'fill-amber-500' : '')} />
+                <Star className={cn('h-8 w-8', (value || 0) >= star ? 'fill-amber-500' : '')} />
               </button>
             ))}
-          </div>
-        );
-
-      case 'PHOTO':
-        return (
-          <div>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              {(question.photos || []).map((photo, i) => (
-                <div key={i} className="aspect-square rounded-xl bg-muted flex items-center justify-center">
-                  <Image className="h-10 w-10 text-muted-foreground" />
-                </div>
-              ))}
-              <button
-                onClick={() => answerQuestion(section!.id, question.id, `photo_${Date.now()}`)}
-                className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-primary flex flex-col items-center justify-center gap-2 transition-all"
-              >
-                <Camera className="h-8 w-8 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground">Tirar Foto</span>
-              </button>
-            </div>
           </div>
         );
 
       case 'TEXT':
         return (
           <textarea
-            value={question.value || ''}
-            onChange={(e) => answerQuestion(section!.id, question.id, e.target.value)}
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
             placeholder="Digite sua observação..."
             rows={4}
             className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all resize-none"
           />
         );
 
+      case 'PHOTO':
+        return (
+          <div className="grid grid-cols-2 gap-3">
+            {(Array.isArray(value) ? value : []).map((photo: string, i: number) => (
+              <div key={i} className="aspect-square rounded-xl bg-muted flex items-center justify-center">
+                <Camera className="h-10 w-10 text-muted-foreground" />
+              </div>
+            ))}
+            <button
+              onClick={() => answerQuestion(section!.id, question, `photo_${Date.now()}`)}
+              className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-primary flex flex-col items-center justify-center gap-2 transition-all"
+            >
+              <Camera className="h-8 w-8 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">Tirar Foto</span>
+            </button>
+          </div>
+        );
+
       default:
-        return <p className="text-muted-foreground">Tipo de pergunta não suportado</p>;
+        return <p className="text-sm text-muted-foreground text-center py-4">Tipo: {question.type}</p>;
     }
   };
 
+  // ── Loading / Error ──────────────────────────────────────────────────
+  if (isLoading) return <ConductSkeleton />;
+  if (error) return <ErrorState title="Erro ao carregar inspeção" message={(error as any)?.message} onRetry={() => refetch()} />;
+  if (!insp) return <ErrorState title="Inspeção não encontrada" />;
+  if (!insp.checklist) {
+    return (
+      <div className="max-w-lg mx-auto py-20 text-center space-y-4">
+        <AlertTriangle className="h-12 w-12 text-amber-500 mx-auto" />
+        <h3 className="text-lg font-bold text-foreground">Sem checklist vinculado</h3>
+        <p className="text-sm text-muted-foreground">
+          Esta inspeção não possui um checklist. Vincule um checklist para conduzir a inspeção.
+        </p>
+        <Button variant="gradient" onClick={() => router.push(`/inspections/${id}`)}>
+          Voltar para inspeção
+        </Button>
+      </div>
+    );
+  }
+
+  if (sections.length === 0) {
+    return (
+      <div className="max-w-lg mx-auto py-20 text-center space-y-4">
+        <AlertTriangle className="h-12 w-12 text-amber-500 mx-auto" />
+        <h3 className="text-lg font-bold text-foreground">Checklist vazio</h3>
+        <p className="text-sm text-muted-foreground">
+          O checklist &quot;{insp.checklist.name}&quot; não possui seções ou perguntas.
+        </p>
+        <Button variant="gradient" onClick={() => router.push(`/inspections/${id}`)}>
+          Voltar para inspeção
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-lg mx-auto space-y-6 pb-24">
-      {/* Mobile header */}
+      {/* Header */}
       <div className="flex items-center justify-between sticky top-0 bg-background/80 backdrop-blur z-10 py-3">
-        <Button variant="ghost" size="icon"><ArrowLeft className="h-5 w-5" /></Button>
+        <Button variant="ghost" size="icon" onClick={() => router.push(`/inspections/${id}`)}>
+          <ArrowLeft className="h-5 w-5" />
+        </Button>
         <div className="text-center">
-          <p className="text-sm font-semibold text-foreground">Inspeção em Andamento</p>
+          <p className="text-sm font-semibold text-foreground">
+            {insp.checklist?.name || 'Inspeção em Andamento'}
+          </p>
           <div className="flex items-center gap-2 mt-1">
             <div className="h-1.5 w-32 bg-muted rounded-full overflow-hidden">
               <div
-                className="h-full bg-primary rounded-full transition-all"
-                style={{ width: `${totalQuestions > 0 ? (progress / totalQuestions) * 100 : 0}%` }}
+                className="h-full bg-primary rounded-full transition-all duration-300"
+                style={{ width: `${totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0}%` }}
               />
             </div>
-            <span className="text-xs text-muted-foreground">{progress}/{totalQuestions}</span>
+            <span className="text-xs text-muted-foreground">{answeredCount}/{totalQuestions}</span>
           </div>
         </div>
-        <Button variant="ghost" size="icon"><Navigation className="h-5 w-5" /></Button>
+        <div className="w-10" />
       </div>
 
       {/* Section title */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold text-foreground">{section?.title}</h2>
-        <span className="text-sm text-muted-foreground">
-          Seção {currentSection + 1} de {sections.length}
-        </span>
-      </div>
+      {section && (
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-foreground">{section.title}</h2>
+          <span className="text-sm text-muted-foreground">
+            Seção {currentSection + 1} de {sections.length}
+          </span>
+        </div>
+      )}
 
       {/* Questions */}
       <AnimatePresence mode="wait">
@@ -221,53 +311,46 @@ export default function InspectionConductPage() {
           exit={{ opacity: 0, x: -30 }}
           className="space-y-6"
         >
-          {section?.questions.map((question, qIdx) => (
-            <Card key={question.id} className={cn(question.answered && 'border-l-4 border-l-success')}>
-              <CardContent className="p-4 space-y-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 flex-1">
-                      <span className="text-xs font-bold text-muted-foreground mt-1">{qIdx + 1}.</span>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{question.text}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          {question.required && (
-                            <span className="text-xs text-amber-500 flex items-center gap-0.5">
-                              <AlertTriangle className="h-3 w-3" /> Obrigatório
-                            </span>
-                          )}
-                          <span className="text-xs text-muted-foreground">Peso: {question.weight}</span>
+          {section?.questions?.map((question: any, qIdx: number) => {
+            const state = answers[question.id];
+            const isAnswered = state?.answered;
+            return (
+              <Card key={question.id} className={cn(isAnswered && 'border-l-4 border-l-emerald-500')}>
+                <CardContent className="p-4 space-y-4">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 flex-1 min-w-0">
+                        <span className="text-xs font-bold text-muted-foreground mt-1">{qIdx + 1}.</span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{question.text}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            {question.required && (
+                              <span className="text-xs text-amber-500 flex items-center gap-0.5">
+                                <AlertTriangle className="h-3 w-3" /> Obrigatório
+                              </span>
+                            )}
+                            <span className="text-xs text-muted-foreground">Peso: {question.weight}</span>
+                            {question.reference && (
+                              <span className="text-xs text-muted-foreground truncate">Ref: {question.reference}</span>
+                            )}
+                          </div>
                         </div>
                       </div>
+                      {isAnswered && <CheckCircle2 className="h-5 w-5 text-emerald-500 flex-shrink-0" />}
                     </div>
-                    {question.answered && (
-                      <CheckCircle2 className="h-5 w-5 text-success flex-shrink-0" />
-                    )}
                   </div>
-                </div>
 
-                {/* Question input */}
-                {renderQuestionInput(question)}
+                  {/* Question input */}
+                  {renderQuestionInput(question)}
 
-                {/* Non-conformity button */}
-                {(question.type === 'YES_NO' && question.value === 'no') && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-destructive border-destructive/20 hover:bg-destructive/10"
-                    onClick={() => addNonConformity(question.id)}
-                  >
-                    <AlertTriangle className="h-4 w-4 mr-1" /> Registrar Não Conformidade
-                  </Button>
-                )}
-
-                {/* GPS */}
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <MapPin className="h-3 w-3" /> Localização registrada: -23.5505, -46.6333
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                  {/* Help text */}
+                  {question.helpText && (
+                    <p className="text-xs text-muted-foreground italic">{question.helpText}</p>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
         </motion.div>
       </AnimatePresence>
 
@@ -278,22 +361,49 @@ export default function InspectionConductPage() {
             variant="outline"
             className="flex-1"
             disabled={currentSection === 0}
-            onClick={() => setCurrentSection(currentSection - 1)}
+            onClick={() => goToSection(currentSection - 1)}
           >
             <ChevronLeft className="h-4 w-4 mr-1" /> Anterior
           </Button>
 
           {currentSection < sections.length - 1 ? (
-            <Button variant="gradient" className="flex-1" onClick={() => setCurrentSection(currentSection + 1)}>
+            <Button variant="gradient" className="flex-1" onClick={() => goToSection(currentSection + 1)}>
               Próxima <ChevronRight className="h-4 w-4 ml-1" />
             </Button>
           ) : (
-            <Button variant="gradient" className="flex-1" onClick={() => toast.success('Inspeção concluída!')}>
+            <Button
+              variant="gradient"
+              className="flex-1"
+              onClick={handleFinish}
+              loading={submitting || completeInspection.isPending}
+            >
               <CheckCircle2 className="h-4 w-4 mr-1" /> Finalizar Inspeção
             </Button>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ConductSkeleton() {
+  return (
+    <div className="max-w-lg mx-auto space-y-6 pt-4">
+      <div className="flex items-center justify-between">
+        <Skeleton variant="circular" className="w-10 h-10" />
+        <div className="space-y-2">
+          <Skeleton variant="text" className="w-40 h-5 mx-auto" />
+          <Skeleton variant="text" className="w-24 h-3 mx-auto" />
+        </div>
+        <div className="w-10" />
+      </div>
+      <Skeleton variant="text" className="w-48 h-6" />
+      {Array.from({ length: 3 }).map((_, i) => (
+        <Card key={i}><CardContent className="p-6 space-y-3">
+          <Skeleton variant="text" className="w-3/4 h-4" />
+          <Skeleton variant="text" className="w-full h-16" />
+        </CardContent></Card>
+      ))}
     </div>
   );
 }

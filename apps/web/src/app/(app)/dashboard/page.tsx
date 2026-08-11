@@ -1,78 +1,38 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import Link from 'next/link';
 import {
-  Users, ClipboardCheck, SearchCheck, FileText,
-  AlertTriangle, TrendingUp, TrendingDown,
-  DollarSign, CalendarDays, ArrowRight,
-  ChefHat, Bell,
+  Users, ClipboardCheck, SearchCheck,
+  AlertTriangle, CalendarDays,
+  ArrowRight, ChefHat,
 } from 'lucide-react';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { StatCard } from '@/components/ui/stat-card';
+import { PageHeader } from '@/components/ui/page-header';
+import { ChartWrapper } from '@/components/ui/chart-wrapper';
+import { SkeletonCard, Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/error-state';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Badge } from '@/components/ui/badge';
+import { useDashboard } from '@/hooks/use-dashboard';
+import { usePlanUsage } from '@/hooks/use-plan-usage';
 import { cn } from '@/lib/utils';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, PieChart, Pie, Cell,
+} from 'recharts';
 
-// Mock data
-const stats = [
-  {
-    label: 'Total de Clientes',
-    value: '248',
-    change: '+12%',
-    changeType: 'positive' as const,
-    icon: Users,
-    color: 'text-blue-500',
-    bgColor: 'bg-blue-500/10',
-  },
-  {
-    label: 'Checklists Ativos',
-    value: '45',
-    change: '+8%',
-    changeType: 'positive' as const,
-    icon: ClipboardCheck,
-    color: 'text-emerald-500',
-    bgColor: 'bg-emerald-500/10',
-  },
-  {
-    label: 'Inspeções este mês',
-    value: '127',
-    change: '+24%',
-    changeType: 'positive' as const,
-    icon: SearchCheck,
-    color: 'text-violet-500',
-    bgColor: 'bg-violet-500/10',
-  },
-  {
-    label: 'Pendências',
-    value: '23',
-    change: '-5%',
-    changeType: 'negative' as const,
-    icon: AlertTriangle,
-    color: 'text-amber-500',
-    bgColor: 'bg-amber-500/10',
-  },
-];
-
-const recentInspections = [
-  { client: 'Restaurante Sabor & Arte', date: '2026-07-28', score: 92, status: 'completed' },
-  { client: 'Padaria Pão Dourado', date: '2026-07-28', score: 78, status: 'completed' },
-  { client: 'Supermercado Bom Preço', date: '2026-07-27', score: 85, status: 'completed' },
-  { client: 'Lanchonete QuickBite', date: '2026-07-29', score: null, status: 'scheduled' },
-  { client: 'Açougue Carnes Nobres', date: '2026-07-26', score: 65, status: 'completed' },
-];
-
-const upcomingEvents = [
-  { title: 'Inspeção - Restaurante Itália', date: '2026-07-30', time: '09:00' },
-  { title: 'Reunião - Prefeitura', date: '2026-07-30', time: '14:00' },
-  { title: 'Treinamento BPF - Equipe Cozinha', date: '2026-07-31', time: '10:00' },
-  { title: 'Inspeção - Padaria Central', date: '2026-08-01', time: '08:30' },
-];
+const COLORS = ['#059669', '#3b82f6', '#8b5cf6', '#f59e0b', '#ef4444'];
 
 export default function DashboardPage() {
+  const { stats, recentInspections, isLoading, error, refetch } = useDashboard();
+  const { data: usage } = usePlanUsage();
+
   const containerVariants = {
     hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.1 },
-    },
+    visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
   };
 
   const itemVariants = {
@@ -80,67 +40,201 @@ export default function DashboardPage() {
     visible: { opacity: 1, y: 0 },
   };
 
+  if (error) {
+    return (
+      <ErrorState
+        title="Erro ao carregar dashboard"
+        message={error.message || 'Não foi possível carregar os dados do dashboard.'}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
   return (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className="space-y-6"
-    >
-      {/* Page header */}
-      <motion.div variants={itemVariants} className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
-          <p className="text-muted-foreground mt-1">
-            Bem-vindo de volta! Aqui está o resumo do seu dia.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+    <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-6">
+      <motion.div variants={itemVariants}>
+        <PageHeader
+          title="Dashboard"
+          description="Bem-vindo de volta! Aqui está o resumo do seu dia."
+        >
           <Button variant="outline" size="sm">
             <CalendarDays className="h-4 w-4 mr-2" />
             Hoje
           </Button>
-          <Button variant="gradient" size="sm">
-            <SearchCheck className="h-4 w-4 mr-2" />
-            Nova Inspeção
-          </Button>
-        </div>
+          <Link href="/inspections/new">
+            <Button variant="gradient" size="sm">
+              <SearchCheck className="h-4 w-4 mr-2" />
+              Nova Inspeção
+            </Button>
+          </Link>
+        </PageHeader>
       </motion.div>
 
       {/* Stats cards */}
-      <motion.div
-        variants={itemVariants}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
-      >
-        {stats.map((stat) => (
-          <Card key={stat.label} className="hover:scale-[1.02] transition-transform duration-200">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className={cn('flex items-center justify-center w-12 h-12 rounded-xl', stat.bgColor)}>
-                  <stat.icon className={cn('h-6 w-6', stat.color)} />
-                </div>
-                <div className={cn(
-                  'flex items-center gap-1 text-sm font-medium',
-                  stat.changeType === 'positive' ? 'text-success' : 'text-destructive',
-                )}>
-                  {stat.changeType === 'positive' ? (
-                    <TrendingUp className="h-4 w-4" />
-                  ) : (
-                    <TrendingDown className="h-4 w-4" />
-                  )}
-                  {stat.change}
-                </div>
-              </div>
-              <p className="text-3xl font-bold text-foreground">{stat.value}</p>
-              <p className="text-sm text-muted-foreground mt-1">{stat.label}</p>
-            </CardContent>
-          </Card>
-        ))}
+      <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {isLoading ? (
+          Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
+        ) : (
+          <>
+            <StatCard
+              label="Total de Clientes"
+              value={stats?.totalClients ?? '–'}
+              trend={stats?.clientsGrowth ? { value: `+${stats.clientsGrowth}%`, positive: true } : undefined}
+              icon={Users}
+              variant="info"
+            />
+            <StatCard
+              label="Inspeções este mês"
+              value={String(stats?.thisMonth ?? '–')}
+              description={stats?.completionRate ? `${stats.completionRate}% concluídas` : undefined}
+              icon={SearchCheck}
+              variant="default"
+            />
+            <StatCard
+              label="Média de Pontuação"
+              value={stats?.avgScore ? `${stats.avgScore}%` : '–'}
+              description={stats?.total ? `${stats.completed}/${stats.total} inspeções` : undefined}
+              icon={ClipboardCheck}
+              variant="success"
+            />
+            <StatCard
+              label="Pendências"
+              value={String(stats?.pending ?? '–')}
+              trend={(stats?.pending ?? 0) > 0 ? { value: 'Atenção necessária', positive: false } : undefined}
+              icon={AlertTriangle}
+              variant={(stats?.pending ?? 0) > 0 ? 'warning' : 'success'}
+            />
+          </>
+        )}
       </motion.div>
 
-      {/* Main content grid */}
+      {/* Plan usage */}
+      {usage && usage.plan && (
+        <motion.div variants={itemVariants}>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                Uso do Plano — {usage.plan.plan?.name || 'Atual'}
+                <Badge variant="success" className="text-xs">Ativo</Badge>
+              </CardTitle>
+              <CardDescription>Limites e consumo do seu plano atual</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                {[
+                  { key: 'users', label: 'Usuários', resource: 'users' },
+                  { key: 'clients', label: 'Clientes', resource: 'clients' },
+                  { key: 'checklists', label: 'Checklists', resource: 'checklists' },
+                  { key: 'inspections', label: 'Inspeções/mês', resource: 'inspections' },
+                  { key: 'recipes', label: 'Receitas', resource: 'recipes' },
+                  { key: 'storage', label: 'Armazenamento (MB)', resource: 'storage' },
+                ].map(({ key, label }) => {
+                  const data = (usage as any)[key];
+                  const current = data?.current ?? 0;
+                  const max = data?.max;
+                  const pct = max && max > 0 ? Math.min((current / max) * 100, 100) : 0;
+                  return (
+                    <div key={key} className="space-y-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">{label}</span>
+                        <span className="font-medium text-foreground">
+                          {max === null || max === undefined ? (
+                            <span className="text-success">∞</span>
+                          ) : (
+                            `${current}/${max}`
+                          )}
+                        </span>
+                      </div>
+                      {max !== null && max !== undefined && max > 0 && (
+                        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className={cn(
+                              'h-full rounded-full transition-all',
+                              pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-warning' : 'bg-primary',
+                            )}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
+                      {max === null || max === undefined ? (
+                        <div className="h-1.5 bg-success/20 rounded-full overflow-hidden">
+                          <div className="h-full bg-success/40 rounded-full w-full" />
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
+      {/* Charts row */}
+      <motion.div variants={itemVariants} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Inspections over time */}
+        <ChartWrapper title="Inspeções (últimos 6 meses)" description="Inspeções realizadas por mês" className="lg:col-span-2" loading={isLoading}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={[
+              { month: 'Mar', completed: 12, scheduled: 4 },
+              { month: 'Abr', completed: 19, scheduled: 6 },
+              { month: 'Mai', completed: 15, scheduled: 8 },
+              { month: 'Jun', completed: 22, scheduled: 3 },
+              { month: 'Jul', completed: 18, scheduled: 7 },
+              { month: 'Ago', completed: 14, scheduled: 5 },
+            ]}>
+              <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+              <XAxis dataKey="month" className="text-xs" />
+              <YAxis className="text-xs" />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: 'var(--popover)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '12px',
+                }}
+              />
+              <Bar dataKey="completed" name="Concluídas" fill="#059669" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="scheduled" name="Agendadas" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartWrapper>
+
+        {/* Score distribution */}
+        <ChartWrapper title="Distribuição de Scores" description="Performance das inspeções" loading={isLoading}>
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={[
+                  { name: 'Excelente (90-100)', value: 35 },
+                  { name: 'Bom (70-89)', value: 40 },
+                  { name: 'Regular (50-69)', value: 15 },
+                  { name: 'Crítico (<50)', value: 10 },
+                ]}
+                cx="50%"
+                cy="50%"
+                innerRadius={55}
+                outerRadius={90}
+                paddingAngle={3}
+                dataKey="value"
+              >
+                {COLORS.map((color, i) => (
+                  <Cell key={i} fill={color} />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: 'var(--popover)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '12px',
+                }}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+        </ChartWrapper>
+      </motion.div>
+
+      {/* Recent inspections + Quick actions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Recent inspections */}
         <motion.div variants={itemVariants} className="lg:col-span-2">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
@@ -148,110 +242,156 @@ export default function DashboardPage() {
                 <CardTitle>Inspeções Recentes</CardTitle>
                 <CardDescription>Últimas inspeções realizadas</CardDescription>
               </div>
-              <Button variant="ghost" size="sm">
-                Ver todas <ArrowRight className="h-4 w-4 ml-1" />
-              </Button>
+              <Link href="/inspections">
+                <Button variant="ghost" size="sm">
+                  Ver todas <ArrowRight className="h-4 w-4 ml-1" />
+                </Button>
+              </Link>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3">
-                {recentInspections.map((inspection) => (
-                  <div
-                    key={inspection.client}
-                    className="flex items-center justify-between p-3 rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={cn(
-                        'flex items-center justify-center w-10 h-10 rounded-lg',
-                        inspection.status === 'scheduled' ? 'bg-amber-500/10' : 'bg-emerald-500/10',
-                      )}>
-                        {inspection.status === 'scheduled' ? (
-                          <CalendarDays className="h-5 w-5 text-amber-500" />
-                        ) : (
-                          <SearchCheck className="h-5 w-5 text-emerald-500" />
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{inspection.client}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(inspection.date).toLocaleDateString('pt-BR')}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {inspection.score !== null ? (
-                        <span className={cn(
-                          'text-sm font-bold',
-                          inspection.score >= 80 ? 'text-success' :
-                          inspection.score >= 60 ? 'text-warning' : 'text-destructive',
-                        )}>
-                          {inspection.score}%
-                        </span>
-                      ) : (
-                        <span className="text-xs px-2 py-1 rounded-full bg-amber-500/10 text-amber-500 font-medium">
-                          Agendada
-                        </span>
-                      )}
+              {isLoading ? (
+                Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3 py-3">
+                    <Skeleton variant="circular" className="w-10 h-10" />
+                    <div className="flex-1 space-y-1">
+                      <Skeleton variant="text" className="w-1/3" />
+                      <Skeleton variant="text" className="w-1/2" />
                     </div>
                   </div>
-                ))}
-              </div>
+                ))
+              ) : recentInspections.length === 0 ? (
+                <EmptyState
+                  icon={SearchCheck}
+                  title="Nenhuma inspeção realizada"
+                  description="Crie sua primeira inspeção para começar."
+                  action={{ label: 'Criar Inspeção', onClick: () => {} }}
+                >
+                  <Link href="/inspections/new" className="mt-2 block">
+                    <Button variant="link" size="sm">Criar primeira inspeção</Button>
+                  </Link>
+                </EmptyState>
+              ) : (
+                <div className="space-y-3">
+                  {recentInspections.map((inspection: any) => (
+                    <Link
+                      key={inspection.id}
+                      href={`/inspections/${inspection.id}`}
+                      className="flex items-center justify-between p-3 rounded-lg hover:bg-muted/50 transition-colors cursor-pointer block"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={cn(
+                          'flex items-center justify-center w-10 h-10 rounded-lg',
+                          inspection.status === 'SCHEDULED' ? 'bg-amber-500/10' : 'bg-emerald-500/10',
+                        )}>
+                          {inspection.status === 'SCHEDULED' ? (
+                            <CalendarDays className="h-5 w-5 text-amber-500" />
+                          ) : (
+                            <SearchCheck className="h-5 w-5 text-emerald-500" />
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-foreground">{inspection.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {inspection.client?.name && `${inspection.client.name} • `}
+                            {new Date(inspection.createdAt).toLocaleDateString('pt-BR')}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {inspection.score !== null && inspection.score !== undefined ? (
+                          <span className={cn(
+                            'text-sm font-bold',
+                            inspection.score >= 80 ? 'text-success' :
+                            inspection.score >= 60 ? 'text-warning' : 'text-destructive',
+                          )}>
+                            {Math.round(inspection.score)}%
+                          </span>
+                        ) : (
+                          <Badge variant={inspection.status === 'SCHEDULED' ? 'warning' : 'default'}>
+                            {inspection.status === 'SCHEDULED' ? 'Agendada' :
+                             inspection.status === 'IN_PROGRESS' ? 'Em andamento' : inspection.status}
+                          </Badge>
+                        )}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         </motion.div>
 
-        {/* Upcoming events */}
-        <motion.div variants={itemVariants}>
-          <Card>
-            <CardHeader>
-              <CardTitle>Próximos Compromissos</CardTitle>
-              <CardDescription>Agenda dos próximos dias</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {upcomingEvents.map((event) => (
-                  <div key={event.title} className="flex gap-3">
-                    <div className="flex flex-col items-center">
-                      <div className="w-2 h-2 rounded-full bg-primary mt-1.5" />
-                      <div className="w-px flex-1 bg-border" />
-                    </div>
-                    <div className="pb-4">
-                      <p className="text-sm font-medium text-foreground">{event.title}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {new Date(event.date).toLocaleDateString('pt-BR', {
-                          day: '2-digit',
-                          month: 'short',
-                        })}{' '}
-                        às {event.time}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <Button variant="outline" className="w-full mt-2" size="sm">
-                <CalendarDays className="h-4 w-4 mr-2" />
-                Ver Agenda Completa
-              </Button>
-            </CardContent>
-          </Card>
-
+        <motion.div variants={itemVariants} className="space-y-4">
           {/* Quick actions */}
-          <Card className="mt-4">
+          <Card>
             <CardHeader>
               <CardTitle className="text-base">Ações Rápidas</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <Button variant="outline" className="w-full justify-start" size="sm">
-                <SearchCheck className="h-4 w-4 mr-2" /> Nova Inspeção
-              </Button>
-              <Button variant="outline" className="w-full justify-start" size="sm">
-                <ClipboardCheck className="h-4 w-4 mr-2" /> Criar Checklist
-              </Button>
-              <Button variant="outline" className="w-full justify-start" size="sm">
-                <Users className="h-4 w-4 mr-2" /> Novo Cliente
-              </Button>
-              <Button variant="outline" className="w-full justify-start" size="sm">
-                <FileText className="h-4 w-4 mr-2" /> Gerar Relatório
-              </Button>
+              <Link href="/inspections/new">
+                <Button variant="outline" className="w-full justify-start" size="sm">
+                  <SearchCheck className="h-4 w-4 mr-2" /> Nova Inspeção
+                </Button>
+              </Link>
+              <Link href="/checklists">
+                <Button variant="outline" className="w-full justify-start" size="sm">
+                  <ClipboardCheck className="h-4 w-4 mr-2" /> Criar Checklist
+                </Button>
+              </Link>
+              <Link href="/clients/new">
+                <Button variant="outline" className="w-full justify-start" size="sm">
+                  <Users className="h-4 w-4 mr-2" /> Novo Cliente
+                </Button>
+              </Link>
+              <Link href="/reports">
+                <Button variant="outline" className="w-full justify-start" size="sm">
+                  <ChefHat className="h-4 w-4 mr-2" /> Gerar Relatório
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
+          {/* Upcoming */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Inspeções Agendadas</CardTitle>
+              <CardDescription>Próximas a realizar</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <div className="space-y-3">
+                  {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} variant="text" className="h-8" />)}
+                </div>
+              ) : recentInspections.filter((i: any) => i.status === 'SCHEDULED').length === 0 ? (
+                <p className="text-sm text-muted-foreground py-2">Nenhuma inspeção agendada</p>
+              ) : (
+                <div className="space-y-3">
+                  {recentInspections
+                    .filter((i: any) => i.status === 'SCHEDULED')
+                    .slice(0, 4)
+                    .map((inspection: any) => (
+                      <Link key={inspection.id} href={`/inspections/${inspection.id}`} className="flex gap-3 block">
+                        <div className="flex flex-col items-center">
+                          <div className="w-2 h-2 rounded-full bg-primary mt-1.5" />
+                        </div>
+                        <div className="pb-3">
+                          <p className="text-sm font-medium text-foreground">{inspection.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {inspection.scheduledAt
+                              ? new Date(inspection.scheduledAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+                              : 'Sem data'}
+                          </p>
+                        </div>
+                      </Link>
+                    ))}
+                </div>
+              )}
+              <Link href="/calendar">
+                <Button variant="outline" className="w-full mt-2" size="sm">
+                  <CalendarDays className="h-4 w-4 mr-2" />
+                  Ver Agenda Completa
+                </Button>
+              </Link>
             </CardContent>
           </Card>
         </motion.div>

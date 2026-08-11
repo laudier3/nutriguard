@@ -9,8 +9,14 @@ export class DocumentsService {
   async findAll(companyId: string, query: {
     search?: string; type?: string; status?: string; category?: string; page?: number; limit?: number;
   }) {
-    const { search, type, status, category, page = 1, limit = 20 } = query;
-    const where: any = { companyId };
+    const search = query.search as string;
+    const type = query.type as string;
+    const status = query.status as string;
+    const category = query.category as string;
+    const page = parseInt(query.page as any) || 1;
+    const limit = parseInt(query.limit as any) || 20;
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
     if (search) {
       where.OR = [
         { title: { contains: search, mode: 'insensitive' } },
@@ -44,7 +50,7 @@ export class DocumentsService {
 
   async findById(id: string, companyId: string) {
     const doc = await this.prisma.document.findFirst({
-      where: { id, companyId },
+      where: companyId ? { id, companyId } : { id },
       include: {
         createdBy: { select: { id: true, name: true } },
         versions: { orderBy: { version: 'desc' } },

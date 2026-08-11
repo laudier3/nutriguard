@@ -65,6 +65,23 @@ export class JwtAuthGuard {
       payload.role = user.role;
       payload.companyId = user.companyId;
 
+      // Refresh plan info from DB (plan may have changed since token was issued)
+      if (user.companyId) {
+        const subscription = await this.prisma.subscription.findUnique({
+          where: { companyId: user.companyId },
+          include: { plan: { select: { id: true, name: true, slug: true, plan: true, features: true } } },
+        });
+        if (subscription?.plan) {
+          payload.plan = {
+            id: subscription.plan.id,
+            name: subscription.plan.name,
+            slug: subscription.plan.slug,
+            plan: subscription.plan.plan,
+            features: subscription.plan.features,
+          };
+        }
+      }
+
       request.user = payload;
       return true;
     } catch (error) {

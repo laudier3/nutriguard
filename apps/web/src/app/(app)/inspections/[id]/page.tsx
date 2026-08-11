@@ -1,63 +1,105 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft, Play, FileText, Edit, Trash2, CheckCircle2,
-  Clock, MapPin, Building2, User, AlertTriangle,
-  CalendarDays, TrendingUp, ExternalLink,
+  ArrowLeft, Play, Edit, Trash2, Clock,
+  MapPin, Building2, User, AlertTriangle,
+  CalendarDays, Save, Eye, FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
-import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/error-state';
+import { cn, formatDate } from '@/lib/utils';
+import { useInspection, useUpdateInspection, useDeleteInspection, useStartInspection } from '@/hooks/use-inspections';
+import { useChecklists } from '@/hooks/use-checklists';
+import { toast } from 'sonner';
 
-const mockInspection = {
-  id: '1',
-  title: 'Inspeção Sanitária - Restaurante Sabor & Arte',
-  status: 'COMPLETED', score: 92, totalWeight: 60, maxScore: 60,
-  generalNotes: 'Estabelecimento bem organizado. Pequenas melhorias na área de armazenamento.',
-  scheduledAt: '2026-07-28T09:00:00',
-  startedAt: '2026-07-28T09:15:00',
-  completedAt: '2026-07-28T11:30:00',
-  locationAddress: 'Rua das Flores, 123 - Centro, São Paulo/SP',
-  client: { id: 'c1', name: 'Restaurante Sabor & Arte', segment: 'RESTAURANT' },
-  inspector: { name: 'João Silva', email: 'joao@nutriguard.com.br' },
-  checklist: { name: 'Checklist BPF - Restaurantes', sectionsCount: 8, questionsCount: 52 },
-  nonConformities: [
-    {
-      id: 'nc1', description: 'Temperatura da geladeira de laticínios acima do recomendado (9°C)',
-      severity: 'HIGH', category: 'Temperatura', status: 'PENDING',
-      deadline: '2026-08-04', photos: [],
-    },
-    {
-      id: 'nc2', description: 'Ausência de registro de limpeza do exaustor',
-      severity: 'MEDIUM', category: 'Documentação', status: 'PENDING',
-      deadline: '2026-08-10', photos: [],
-    },
-    {
-      id: 'nc3', description: 'Ralo sem tampa de proteção na área de cocção',
-      severity: 'LOW', category: 'Estrutura', status: 'COMPLETED',
-      deadline: '2026-07-30', photos: [],
-      resolvedAt: '2026-07-29', resolvedNotes: 'Tampa instalada e verificada.',
-    },
-  ],
-  actionPlans: [
-    { id: 'ap1', description: 'Regularizar temperatura da geladeira de laticínios', responsibleName: 'Maria Silva', deadline: '2026-08-04', status: 'PENDING' },
-    { id: 'ap2', description: 'Implementar registro diário de limpeza do exaustor', responsibleName: 'João Chef', deadline: '2026-08-10', status: 'IN_PROGRESS' },
-  ],
+const statusLabels: Record<string, string> = {
+  DRAFT: 'Rascunho', SCHEDULED: 'Agendada', IN_PROGRESS: 'Em andamento',
+  COMPLETED: 'Concluída', CANCELLED: 'Cancelada',
+};
+
+const statusVariants: Record<string, 'default' | 'success' | 'warning' | 'secondary'> = {
+  DRAFT: 'default', SCHEDULED: 'default', IN_PROGRESS: 'warning',
+  COMPLETED: 'success', CANCELLED: 'secondary',
 };
 
 const severityStyles: Record<string, { color: string; bg: string; label: string }> = {
   CRITICAL: { color: 'text-red-500', bg: 'bg-red-500/10', label: 'Crítica' },
   HIGH: { color: 'text-amber-500', bg: 'bg-amber-500/10', label: 'Alta' },
   MEDIUM: { color: 'text-blue-500', bg: 'bg-blue-500/10', label: 'Média' },
-  LOW: { color: 'text-success', bg: 'bg-success/10', label: 'Baixa' },
+  LOW: { color: 'text-green-500', bg: 'bg-green-500/10', label: 'Baixa' },
 };
 
 export default function InspectionDetailPage() {
   const router = useRouter();
-  const params = useParams();
-  const insp = mockInspection;
+  const { id } = useParams<{ id: string }>();
+  const { data: insp, isLoading, error, refetch } = useInspection(id);
+  const updateInspection = useUpdateInspection();
+  const deleteInspection = useDeleteInspection();
+  const startInspection = useStartInspection();
+
+  const { data: checklistsData } = useChecklists({ limit: 50, status: 'PUBLISHED' });
+  const availableChecklists = checklistsData?.data || [];
+
+  const [editing, setEditing] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [form, setForm] = useState({ title: '', scheduledAt: '', locationAddress: '', generalNotes: '', checklistId: '' });
+
+  const enterEdit = () => {
+    if (!insp) return;
+    setForm({
+      title: insp.title || '',
+      scheduledAt: insp.scheduledAt ? insp.scheduledAt.split('T')[0] : '',
+      locationAddress: insp.locationAddress || '',
+      generalNotes: insp.generalNotes || '',
+      checklistId: insp.checklistId || '',
+    });
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    if (!form.title.trim()) { toast.error('Título é obrigatório'); return; }
+    await updateInspection.mutateAsync({
+      id,
+      title: form.title.trim(),
+      scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : undefined,
+      locationAddress: form.locationAddress || undefined,
+      generalNotes: form.generalNotes || undefined,
+      checklistId: form.checklistId || undefined,
+    });
+    setEditing(false);
+    refetch();
+  };
+
+  const handleDelete = async () => {
+    await deleteInspection.mutateAsync(id);
+    router.push('/inspections');
+  };
+
+  const handleStart = () => {
+    startInspection.mutate(id, {
+      onSuccess: () => router.push(`/inspections/${id}/conduct`),
+    });
+  };
+
+  // ── Loading / Error ──────────────────────────────────────────────────
+  if (isLoading) return <DetailSkeleton />;
+  if (error && !isLoading) return <ErrorState title="Erro ao carregar inspeção" message={(error as any)?.message} onRetry={() => refetch()} />;
+  if (!insp) return <ErrorState title="Inspeção não encontrada" message="A inspeção solicitada não existe." />;
+
+  const isDraft = insp.status === 'DRAFT' || insp.status === 'SCHEDULED';
+  const isInProgress = insp.status === 'IN_PROGRESS';
+  const isCompleted = insp.status === 'COMPLETED';
+  const isCancelled = insp.status === 'CANCELLED';
+  const nonConformities = insp.nonConformities || [];
+  const actionPlans = insp.actionPlans || [];
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto space-y-6">
@@ -66,104 +108,243 @@ export default function InspectionDetailPage() {
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">{insp.title}</h1>
-            <p className="text-sm text-muted-foreground">{insp.client.name} · {insp.checklist.name}</p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-foreground">{insp.title}</h1>
+              <Badge variant={statusVariants[insp.status] || 'default'}>{statusLabels[insp.status] || insp.status}</Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {insp.client?.name && `${insp.client.name} · `}
+              {insp.checklist?.name || 'Checklist não definido'}
+            </p>
           </div>
         </div>
+
         <div className="flex items-center gap-2">
-          {insp.status === 'SCHEDULED' && (
-            <Button variant="gradient" size="sm" onClick={() => router.push(`/inspections/${params.id}/conduct`)}>
-              <Play className="h-4 w-4 mr-1" /> Iniciar
+          {isDraft && (
+            <Button variant="gradient" size="sm" onClick={handleStart} loading={startInspection.isPending}>
+              <Play className="h-4 w-4 mr-1.5" /> Iniciar
             </Button>
           )}
-          <Button variant="outline" size="sm"><FileText className="h-4 w-4 mr-1" /> Relatório</Button>
-          <Button variant="outline" size="sm"><Edit className="h-4 w-4 mr-1" /> Editar</Button>
+          {isInProgress && (
+            <Button variant="gradient" size="sm" onClick={() => router.push(`/inspections/${id}/conduct`)}>
+              <Eye className="h-4 w-4 mr-1.5" /> Continuar
+            </Button>
+          )}
+          {isCompleted && (
+            <Button variant="outline" size="sm" onClick={() => router.push(`/inspections/${id}/report`)}>
+              <FileText className="h-4 w-4 mr-1.5" /> Relatório
+            </Button>
+          )}
+          {editing ? (
+            <>
+              <Button variant="gradient" size="sm" onClick={handleSave} loading={updateInspection.isPending}>
+                <Save className="h-4 w-4 mr-1.5" /> Salvar
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>Cancelar</Button>
+            </>
+          ) : (
+            <Button variant="outline" size="sm" onClick={enterEdit}>
+              <Edit className="h-4 w-4 mr-1.5" /> Editar
+            </Button>
+          )}
+          {!isInProgress && (
+            <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => setShowDelete(true)}>
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Score card */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="md:col-span-1">
-          <CardContent className="p-6 text-center">
-            <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-primary/10 mb-4">
-              <span className={cn('text-4xl font-extrabold', insp.score! >= 80 ? 'text-success' : insp.score! >= 60 ? 'text-warning' : 'text-destructive')}>
-                {insp.score}%
-              </span>
-            </div>
-            <p className="text-sm font-medium text-foreground">Score Final</p>
-            <p className="text-xs text-muted-foreground mt-1">{insp.totalWeight} pontos</p>
-          </CardContent>
-        </Card>
-
-        {[
-          { label: 'Início', value: new Date(insp.startedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), icon: Clock },
-          { label: 'Duração', value: '2h 15min', icon: TrendingUp },
-          { label: 'Não Conformidades', value: insp.nonConformities.length.toString(), icon: AlertTriangle },
-        ].map(({ label, value, icon: Icon }) => (
-          <Card key={label}>
-            <CardContent className="p-4 text-center">
-              <Icon className="h-5 w-5 text-muted-foreground mx-auto mb-2" />
-              <p className="text-xl font-bold text-foreground">{value}</p>
-              <p className="text-xs text-muted-foreground">{label}</p>
+      {/* Score / Info cards */}
+      {isCompleted && insp.score != null && (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Card className="md:col-span-1">
+            <CardContent className="p-6 text-center">
+              <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-primary/10 mb-4">
+                <span className={cn('text-4xl font-extrabold',
+                  insp.score >= 80 ? 'text-green-500' : insp.score >= 60 ? 'text-amber-500' : 'text-red-500',
+                )}>{Math.round(insp.score)}%</span>
+              </div>
+              <p className="text-sm font-medium text-foreground">Score Final</p>
             </CardContent>
           </Card>
-        ))}
-      </div>
-
-      {/* Non-conformities */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-500" /> Não Conformidades</CardTitle>
-            <CardDescription>{insp.nonConformities.length} encontradas nesta inspeção</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {insp.nonConformities.map((nc) => (
-            <div key={nc.id} className="flex items-start justify-between p-4 rounded-lg bg-muted/30">
-              <div className="flex items-start gap-3 flex-1">
-                <div className={cn('px-2 py-1 rounded text-xs font-bold', severityStyles[nc.severity].bg, severityStyles[nc.severity].color)}>
-                  {severityStyles[nc.severity].label}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-foreground">{nc.description}</p>
-                  <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-                    <span>Categoria: {nc.category}</span>
-                    <span>Prazo: {new Date(nc.deadline).toLocaleDateString('pt-BR')}</span>
-                  </div>
-                </div>
-              </div>
-              <span className={cn('text-xs px-2 py-1 rounded-full font-medium', nc.status === 'COMPLETED' ? 'bg-success/10 text-success' : 'bg-amber-500/10 text-amber-500')}>
-                {nc.status === 'COMPLETED' ? 'Resolvida' : 'Pendente'}
-              </span>
-            </div>
+          {[
+            { label: 'Início', value: insp.startedAt ? formatDate(insp.startedAt) : '—', icon: Clock },
+            { label: 'Concluída', value: insp.completedAt ? formatDate(insp.completedAt) : '—', icon: CalendarDays },
+            { label: 'Não Conformidades', value: nonConformities.length, icon: AlertTriangle },
+          ].map(({ label, value, icon: Icon }) => (
+            <Card key={label}>
+              <CardContent className="p-4 text-center">
+                <Icon className="h-5 w-5 text-muted-foreground mx-auto mb-2" />
+                <p className="text-xl font-bold text-foreground">{value}</p>
+                <p className="text-xs text-muted-foreground">{label}</p>
+              </CardContent>
+            </Card>
           ))}
-        </CardContent>
-      </Card>
+        </div>
+      )}
 
-      {/* Action Plans */}
+      {/* Edit form or View */}
       <Card>
         <CardHeader>
-          <CardTitle>Planos de Ação</CardTitle>
-          <CardDescription>Ações corretivas registradas</CardDescription>
+          <CardTitle>{editing ? 'Editar Inspeção' : 'Detalhes'}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          {insp.actionPlans.map((ap) => (
-            <div key={ap.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-              <div>
-                <p className="text-sm font-medium text-foreground">{ap.description}</p>
-                <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                  <span>Responsável: {ap.responsibleName}</span>
-                  <span>Prazo: {new Date(ap.deadline).toLocaleDateString('pt-BR')}</span>
-                </div>
+        <CardContent className="p-4 md:p-6">
+          {editing ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2 space-y-2">
+                <label className="text-sm font-medium">Título *</label>
+                <Input value={form.title} onChange={(e) => setForm(p => ({ ...p, title: e.target.value }))} />
               </div>
-              <span className={cn('text-xs px-2 py-1 rounded-full', ap.status === 'COMPLETED' ? 'bg-success/10 text-success' : ap.status === 'IN_PROGRESS' ? 'bg-blue-500/10 text-blue-500' : 'bg-amber-500/10 text-amber-500')}>
-                {ap.status === 'COMPLETED' ? 'Concluído' : ap.status === 'IN_PROGRESS' ? 'Em Andamento' : 'Pendente'}
-              </span>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Checklist</label>
+                <select
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={form.checklistId}
+                  onChange={(e) => setForm(p => ({ ...p, checklistId: e.target.value }))}
+                >
+                  <option value="">Nenhum (sem checklist)</option>
+                  {availableChecklists.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{c.version ? ` (v${c.version})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Data Agendada</label>
+                <Input type="date" value={form.scheduledAt} onChange={(e) => setForm(p => ({ ...p, scheduledAt: e.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Local</label>
+                <Input value={form.locationAddress} onChange={(e) => setForm(p => ({ ...p, locationAddress: e.target.value }))} placeholder="Endereço" />
+              </div>
+              <div className="sm:col-span-2 space-y-2">
+                <label className="text-sm font-medium">Observações</label>
+                <textarea
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm resize-none min-h-[80px]"
+                  value={form.generalNotes}
+                  onChange={(e) => setForm(p => ({ ...p, generalNotes: e.target.value }))}
+                  placeholder="Notas gerais da inspeção..."
+                />
+              </div>
             </div>
-          ))}
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { label: 'Cliente', value: insp.client?.name, icon: Building2 },
+                { label: 'Inspetor', value: insp.inspector?.name, icon: User },
+                { label: 'Agendada', value: insp.scheduledAt ? formatDate(insp.scheduledAt) : '—', icon: CalendarDays },
+                { label: 'Local', value: insp.locationAddress, icon: MapPin },
+                { label: 'Checklist', value: insp.checklist?.name, icon: FileText },
+                { label: 'Iniciada', value: insp.startedAt ? formatDate(insp.startedAt) : '—', icon: Play },
+              ].map(({ label, value, icon: Icon }) => (
+                <div key={label} className="flex items-center gap-3 p-3 rounded-lg border border-border">
+                  <Icon className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">{label}</p>
+                    <p className="text-sm font-medium text-foreground truncate">{value || '—'}</p>
+                  </div>
+                </div>
+              ))}
+              {insp.generalNotes && (
+                <div className="sm:col-span-2 p-3 rounded-lg bg-muted/30">
+                  <p className="text-xs text-muted-foreground mb-1">Observações</p>
+                  <p className="text-sm text-foreground whitespace-pre-wrap">{insp.generalNotes}</p>
+                </div>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      {/* Non-conformities */}
+      {nonConformities.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-500" />Não Conformidades</CardTitle>
+            <CardDescription>{nonConformities.length} encontradas</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {nonConformities.map((nc: any) => (
+              <div key={nc.id} className="flex items-start justify-between p-4 rounded-lg bg-muted/30">
+                <div className="flex items-start gap-3 flex-1 min-w-0">
+                  <div className={cn('px-2 py-1 rounded text-xs font-bold flex-shrink-0', severityStyles[nc.severity]?.bg, severityStyles[nc.severity]?.color)}>
+                    {severityStyles[nc.severity]?.label || nc.severity}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">{nc.description}</p>
+                    <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
+                      {nc.category && <span>Categoria: {nc.category}</span>}
+                      {nc.deadline && <span>Prazo: {formatDate(nc.deadline)}</span>}
+                    </div>
+                  </div>
+                </div>
+                <Badge variant={nc.status === 'COMPLETED' ? 'success' : 'warning'} className="flex-shrink-0">
+                  {nc.status === 'COMPLETED' ? 'Resolvida' : 'Pendente'}
+                </Badge>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Action Plans */}
+      {actionPlans.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>Planos de Ação</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            {actionPlans.map((ap: any) => (
+              <div key={ap.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground truncate">{ap.description}</p>
+                  <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                    {ap.responsibleName && <span>Responsável: {ap.responsibleName}</span>}
+                    {ap.deadline && <span>Prazo: {formatDate(ap.deadline)}</span>}
+                  </div>
+                </div>
+                <Badge variant={ap.status === 'COMPLETED' ? 'success' : ap.status === 'IN_PROGRESS' ? 'default' : 'warning'}>
+                  {ap.status === 'COMPLETED' ? 'Concluído' : ap.status === 'IN_PROGRESS' ? 'Em Andamento' : 'Pendente'}
+                </Badge>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Delete confirmation */}
+      <ConfirmDialog
+        open={showDelete}
+        onOpenChange={setShowDelete}
+        title="Excluir Inspeção"
+        description={`Tem certeza que deseja excluir "${insp.title}"? Esta ação não pode ser desfeita.`}
+        variant="destructive"
+        confirmLabel="Excluir"
+        onConfirm={handleDelete}
+        loading={deleteInspection.isPending}
+      />
     </motion.div>
+  );
+}
+
+// ── Skeleton ──────────────────────────────────────────────────────────────
+function DetailSkeleton() {
+  return (
+    <div className="max-w-5xl mx-auto space-y-6">
+      <div className="flex items-center gap-4">
+        <Skeleton variant="text" className="w-10 h-10 rounded-lg" />
+        <div className="space-y-2">
+          <Skeleton variant="text" className="w-64 h-7" />
+          <Skeleton variant="text" className="w-48 h-4" />
+        </div>
+      </div>
+      <Card><CardContent className="p-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} variant="text" className="h-16" />
+          ))}
+        </div>
+      </CardContent></Card>
+    </div>
   );
 }

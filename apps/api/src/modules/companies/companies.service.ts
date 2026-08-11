@@ -19,6 +19,7 @@ export class CompaniesService {
 
   async updateProfile(companyId: string, data: {
     name?: string;
+    fantasyName?: string;
     phone?: string;
     email?: string;
     website?: string;

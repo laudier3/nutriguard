@@ -1,0 +1,611 @@
+import { api } from './api';
+
+/**
+ * API service layer for the NutriGuard web app.
+ *
+ * All services use the shared axios instance from ./api (baseURL `/api/v1`),
+ * which handles auth headers and token refresh automatically.
+ *
+ * DTOs are intentionally typed as `any` to keep this file simple — the
+ * payload shapes mirror the backend NestJS controllers.
+ */
+
+// ---------------------------------------------------------------------------
+// Clients
+// ---------------------------------------------------------------------------
+export const clientsApi = {
+  getAll: (params?: any) => api.get('/clients', { params }),
+
+  getById: (id: string) => api.get(`/clients/${id}`),
+
+  create: (data: any) => api.post('/clients', data),
+
+  update: (id: string, data: any) => api.patch(`/clients/${id}`, data),
+
+  delete: (id: string) => api.delete(`/clients/${id}`),
+
+  getStats: () => api.get('/clients/stats'),
+
+  getHistory: (id: string, params?: any) =>
+    api.get(`/clients/${id}/history`, { params }),
+
+  addContact: (id: string, data: any) =>
+    api.post(`/clients/${id}/contacts`, data),
+
+  updateContact: (id: string, contactId: string, data: any) =>
+    api.patch(`/clients/${id}/contacts/${contactId}`, data),
+
+  deleteContact: (id: string, contactId: string) =>
+    api.delete(`/clients/${id}/contacts/${contactId}`),
+
+  getFiles: (id: string, params?: any) =>
+    api.get(`/clients/${id}/files`, { params }),
+
+  addFile: (id: string, data: any) => api.post(`/clients/${id}/files`, data),
+
+  deleteFile: (id: string, fileId: string) =>
+    api.delete(`/clients/${id}/files/${fileId}`),
+
+  getChecklists: (id: string) =>
+    api.get(`/clients/${id}/checklists`),
+
+  assignChecklist: (id: string, checklistId: string) =>
+    api.post(`/clients/${id}/checklists`, { checklistId }),
+
+  removeChecklist: (id: string, checklistId: string) =>
+    api.delete(`/clients/${id}/checklists/${checklistId}`),
+};
+
+// ---------------------------------------------------------------------------
+// Checklists
+// ---------------------------------------------------------------------------
+export const checklistsApi = {
+  getAll: (params?: any) => api.get('/checklists', { params }),
+
+  getById: (id: string) => api.get(`/checklists/${id}`),
+
+  create: (data: any) => api.post('/checklists', data),
+
+  update: (id: string, data: any) => api.patch(`/checklists/${id}`, data),
+
+  delete: (id: string) => api.delete(`/checklists/${id}`),
+
+  duplicate: (id: string) => api.post(`/checklists/${id}/duplicate`),
+
+  publish: (id: string) => api.post(`/checklists/${id}/publish`),
+
+  archive: (id: string) => api.post(`/checklists/${id}/archive`),
+
+  addSection: (id: string, data: any) =>
+    api.post(`/checklists/${id}/sections`, data),
+
+  updateSection: (id: string, sectionId: string, data: any) =>
+    api.patch(`/checklists/${id}/sections/${sectionId}`, data),
+
+  deleteSection: (id: string, sectionId: string) =>
+    api.delete(`/checklists/${id}/sections/${sectionId}`),
+
+  reorderSections: (id: string, data: any) =>
+    api.patch(`/checklists/${id}/sections/reorder`, data),
+
+  addQuestion: (id: string, sectionId: string, data: any) =>
+    api.post(`/checklists/${id}/sections/${sectionId}/questions`, data),
+
+  updateQuestion: (
+    id: string,
+    sectionId: string,
+    questionId: string,
+    data: any,
+  ) =>
+    api.patch(
+      `/checklists/${id}/sections/${sectionId}/questions/${questionId}`,
+      data,
+    ),
+
+  deleteQuestion: (id: string, sectionId: string, questionId: string) =>
+    api.delete(`/checklists/${id}/sections/${sectionId}/questions/${questionId}`),
+
+  reorderQuestions: (id: string, sectionId: string, data: any) =>
+    api.patch(
+      `/checklists/${id}/sections/${sectionId}/questions/reorder`,
+      data,
+    ),
+};
+
+// ---------------------------------------------------------------------------
+// Inspections
+// ---------------------------------------------------------------------------
+export const inspectionsApi = {
+  getAll: (params?: any) => api.get('/inspections', { params }),
+
+  getById: (id: string) => api.get(`/inspections/${id}`),
+
+  create: (data: any) => api.post('/inspections', data),
+
+  update: (id: string, data: any) => api.patch(`/inspections/${id}`, data),
+
+  delete: (id: string) => api.delete(`/inspections/${id}`),
+
+  start: (id: string) => api.post(`/inspections/${id}/start`),
+
+  complete: (id: string) => api.post(`/inspections/${id}/complete`),
+
+  cancel: (id: string) => api.post(`/inspections/${id}/cancel`),
+
+  submitAnswers: (id: string, data: any) =>
+    api.post(`/inspections/${id}/answers`, data),
+
+  addNonConformity: (id: string, data: any) =>
+    api.post(`/inspections/${id}/non-conformities`, data),
+
+  updateNonConformity: (id: string, ncId: string, data: any) =>
+    api.patch(`/inspections/${id}/non-conformities/${ncId}`, data),
+
+  deleteNonConformity: (id: string, ncId: string) =>
+    api.delete(`/inspections/${id}/non-conformities/${ncId}`),
+
+  addActionPlan: (id: string, data: any) =>
+    api.post(`/inspections/${id}/action-plans`, data),
+
+  updateActionPlan: (id: string, apId: string, data: any) =>
+    api.patch(`/inspections/${id}/action-plans/${apId}`, data),
+
+  deleteActionPlan: (id: string, apId: string) =>
+    api.delete(`/inspections/${id}/action-plans/${apId}`),
+
+  addAttachment: (id: string, data: any) =>
+    api.post(`/inspections/${id}/attachments`, data),
+
+  deleteAttachment: (id: string, attachmentId: string) =>
+    api.delete(`/inspections/${id}/attachments/${attachmentId}`),
+
+  getStats: (params?: any) => api.get('/inspections/stats', { params }),
+};
+
+// ---------------------------------------------------------------------------
+// Documents
+// ---------------------------------------------------------------------------
+export const documentsApi = {
+  getAll: (params?: any) => api.get('/documents', { params }),
+
+  getById: (id: string) => api.get(`/documents/${id}`),
+
+  create: (data: any) => api.post('/documents', data),
+
+  update: (id: string, data: any) => api.patch(`/documents/${id}`, data),
+
+  delete: (id: string) => api.delete(`/documents/${id}`),
+
+  getExpiringSoon: (params?: any) =>
+    api.get('/documents/expiring-soon', { params }),
+
+  getVersions: (id: string, params?: any) =>
+    api.get(`/documents/${id}/versions`, { params }),
+
+  getVersion: (id: string, versionId: string) =>
+    api.get(`/documents/${id}/versions/${versionId}`),
+
+  addVersion: (id: string, data: any) =>
+    api.post(`/documents/${id}/versions`, data),
+
+  getSignatures: (id: string) => api.get(`/documents/${id}/signatures`),
+
+  sign: (id: string, data?: any) => api.post(`/documents/${id}/sign`, data),
+
+  share: (id: string) => api.post(`/documents/${id}/share`),
+};
+
+// ---------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------
+export const reportsApi = {
+  getAll: (params?: any) => api.get('/reports', { params }),
+
+  getById: (id: string) => api.get(`/reports/${id}`),
+
+  create: (data: any) => api.post('/reports', data),
+
+  update: (id: string, data: any) => api.patch(`/reports/${id}`, data),
+
+  delete: (id: string) => api.delete(`/reports/${id}`),
+
+  generatePdf: (id: string, data?: any) =>
+    api.post(`/reports/${id}/generate-pdf`, data),
+
+  getPdfUrl: (id: string) => api.get(`/reports/${id}/pdf`),
+
+  sign: (id: string, data?: any) => api.post(`/reports/${id}/sign`, data),
+
+  share: (id: string) => api.post(`/reports/${id}/share`),
+
+  // Public endpoint — no auth required
+  validateReport: (id: string) => api.get(`/reports/validate/${id}`),
+};
+
+// ---------------------------------------------------------------------------
+// Recipes
+// ---------------------------------------------------------------------------
+export const recipesApi = {
+  getAll: (params?: any) => api.get('/recipes', { params }),
+
+  getById: (id: string) => api.get(`/recipes/${id}`),
+
+  create: (data: any) => api.post('/recipes', data),
+
+  update: (id: string, data: any) => api.patch(`/recipes/${id}`, data),
+
+  delete: (id: string) => api.delete(`/recipes/${id}`),
+
+  addIngredient: (id: string, data: any) =>
+    api.post(`/recipes/${id}/ingredients`, data),
+
+  updateIngredient: (id: string, ingredientId: string, data: any) =>
+    api.patch(`/recipes/${id}/ingredients/${ingredientId}`, data),
+
+  deleteIngredient: (id: string, ingredientId: string) =>
+    api.delete(`/recipes/${id}/ingredients/${ingredientId}`),
+
+  calculateCost: (id: string, data?: any) =>
+    api.post(`/recipes/${id}/calculate-cost`, data),
+
+  calculateNutritional: (id: string, data?: any) =>
+    api.post(`/recipes/${id}/calculate-nutritional`, data),
+};
+
+// ---------------------------------------------------------------------------
+// Labels (nutritional labeling)
+// ---------------------------------------------------------------------------
+export const labelsApi = {
+  getAll: (params?: any) => api.get('/labels', { params }),
+
+  getById: (id: string) => api.get(`/labels/${id}`),
+
+  create: (data: any) => api.post('/labels', data),
+
+  update: (id: string, data: any) => api.patch(`/labels/${id}`, data),
+
+  delete: (id: string) => api.delete(`/labels/${id}`),
+};
+
+// ---------------------------------------------------------------------------
+// Suppliers
+// ---------------------------------------------------------------------------
+export const suppliersApi = {
+  getAll: (params?: any) => api.get('/suppliers', { params }),
+
+  getById: (id: string) => api.get(`/suppliers/${id}`),
+
+  create: (data: any) => api.post('/suppliers', data),
+
+  update: (id: string, data: any) => api.patch(`/suppliers/${id}`, data),
+
+  delete: (id: string) => api.delete(`/suppliers/${id}`),
+
+  addCertificate: (id: string, data: any) =>
+    api.post(`/suppliers/${id}/certificates`, data),
+
+  addEvaluation: (id: string, data: any) =>
+    api.post(`/suppliers/${id}/evaluations`, data),
+
+  /** Consulta CNPJ na Brasil API via backend */
+  cnpjLookup: (cnpj: string) =>
+    api.get(`/suppliers/cnpj-lookup/${cnpj.replace(/\D/g, '')}`),
+};
+
+// ---------------------------------------------------------------------------
+// Inventory
+// ---------------------------------------------------------------------------
+export const inventoryApi = {
+  getAll: (params?: any) => api.get('/inventory', { params }),
+
+  getById: (id: string) => api.get(`/inventory/${id}`),
+
+  create: (data: any) => api.post('/inventory', data),
+
+  update: (id: string, data: any) => api.patch(`/inventory/${id}`, data),
+
+  delete: (id: string) => api.delete(`/inventory/${id}`),
+
+  getAlerts: (params?: any) => api.get('/inventory/alerts', { params }),
+
+  addMovement: (id: string, data: any) =>
+    api.post(`/inventory/${id}/movements`, data),
+};
+
+// ---------------------------------------------------------------------------
+// Financial
+// ---------------------------------------------------------------------------
+export const financialApi = {
+  getAll: (params?: any) => api.get('/financial', { params }),
+
+  getById: (id: string) => api.get(`/financial/${id}`),
+
+  create: (data: any) => api.post('/financial', data),
+
+  update: (id: string, data: any) => api.patch(`/financial/${id}`, data),
+
+  delete: (id: string) => api.delete(`/financial/${id}`),
+
+  getCashFlow: (params?: any) => api.get('/financial/cash-flow', { params }),
+
+  getCategories: (params?: any) =>
+    api.get('/financial/categories', { params }),
+};
+
+// ---------------------------------------------------------------------------
+// CRM
+// ---------------------------------------------------------------------------
+export const crmApi = {
+  getFunnel: (params?: any) => api.get('/crm/funnel', { params }),
+
+  getLeads: (params?: any) => api.get('/crm/leads', { params }),
+
+  getLeadById: (id: string) => api.get(`/crm/leads/${id}`),
+
+  createLead: (data: any) => api.post('/crm/leads', data),
+
+  updateLead: (id: string, data: any) => api.patch(`/crm/leads/${id}`, data),
+
+  deleteLead: (id: string) => api.delete(`/crm/leads/${id}`),
+
+  updateStage: (id: string, data: any) =>
+    api.patch(`/crm/leads/${id}/stage`, data),
+
+  addActivity: (id: string, data: any) =>
+    api.post(`/crm/leads/${id}/activities`, data),
+};
+
+// ---------------------------------------------------------------------------
+// Contracts
+// ---------------------------------------------------------------------------
+export const contractsApi = {
+  getAll: (params?: any) => api.get('/contracts', { params }),
+
+  getById: (id: string) => api.get(`/contracts/${id}`),
+
+  create: (data: any) => api.post('/contracts', data),
+
+  update: (id: string, data: any) => api.patch(`/contracts/${id}`, data),
+
+  delete: (id: string) => api.delete(`/contracts/${id}`),
+
+  sign: (id: string, data?: any) => api.post(`/contracts/${id}/sign`, data),
+
+  renew: (id: string, data?: any) => api.post(`/contracts/${id}/renew`, data),
+};
+
+// ---------------------------------------------------------------------------
+// Training
+// ---------------------------------------------------------------------------
+export const trainingApi = {
+  getCourses: (params?: any) => api.get('/training/courses', { params }),
+
+  getCourseById: (id: string) => api.get(`/training/courses/${id}`),
+
+  createCourse: (data: any) => api.post('/training/courses', data),
+
+  updateCourse: (id: string, data: any) =>
+    api.patch(`/training/courses/${id}`, data),
+
+  deleteCourse: (id: string) => api.delete(`/training/courses/${id}`),
+
+  publishCourse: (id: string) => api.post(`/training/courses/${id}/publish`),
+
+  addModule: (courseId: string, data: any) =>
+    api.post(`/training/courses/${courseId}/modules`, data),
+
+  updateModule: (courseId: string, moduleId: string, data: any) =>
+    api.patch(`/training/courses/${courseId}/modules/${moduleId}`, data),
+
+  deleteModule: (courseId: string, moduleId: string) =>
+    api.delete(`/training/courses/${courseId}/modules/${moduleId}`),
+
+  enroll: (courseId: string, data?: any) =>
+    api.post(`/training/courses/${courseId}/enroll`, data),
+
+  getEnrollments: (params?: any) => api.get('/training/enrollments', { params }),
+
+  updateProgress: (enrollmentId: string, data: any) =>
+    api.patch(`/training/enrollments/${enrollmentId}/progress`, data),
+
+  submitQuiz: (moduleId: string, data: any) =>
+    api.post(`/training/modules/${moduleId}/quiz/submit`, data),
+
+  getCertificates: (params?: any) =>
+    api.get('/training/certificates', { params }),
+};
+
+// ---------------------------------------------------------------------------
+// Subscriptions
+// ---------------------------------------------------------------------------
+export const subscriptionsApi = {
+  // Public endpoints — no auth required
+  getPlans: (params?: any) => api.get('/subscriptions/plans', { params }),
+
+  getPlanById: (id: string) => api.get(`/subscriptions/plans/${id}`),
+
+  validateCoupon: (data: any) =>
+    api.post('/subscriptions/validate-coupon', data),
+
+  getCurrent: () => api.get('/subscriptions/current'),
+
+  create: (data: any) => api.post('/subscriptions', data),
+
+  cancel: (data?: any) => api.post('/subscriptions/cancel', data),
+
+  reactivate: (data?: any) => api.post('/subscriptions/reactivate', data),
+
+  upgrade: (data: any) => api.patch('/subscriptions/upgrade', data),
+
+  getInvoices: (params?: any) => api.get('/subscriptions/invoices', { params }),
+
+  getInvoiceById: (id: string) => api.get(`/subscriptions/invoices/${id}`),
+
+  getUsage: () => api.get('/subscriptions/usage'),
+};
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+export const paymentsApi = {
+  // Public endpoint — no auth required
+  getMethods: () => api.get('/payments/methods'),
+
+  createCheckout: (data: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY'; couponCode?: string }) =>
+    api.post('/payments/create-checkout', data),
+
+  createPreference: (data: any) => api.post('/payments/create-preference', data),
+
+  getStatus: (paymentId: string) => api.get(`/payments/status/${paymentId}`),
+
+  getHistory: (params?: any) => api.get('/payments/history', { params }),
+};
+
+// ---------------------------------------------------------------------------
+// Affiliates
+// ---------------------------------------------------------------------------
+export const affiliatesApi = {
+  // Public endpoint — no auth required
+  click: (code: string) => api.get(`/affiliates/click/${code}`),
+
+  apply: (data: any) => api.post('/affiliates/apply', data),
+
+  getDashboard: () => api.get('/affiliates/dashboard'),
+
+  getCommissions: (params?: any) =>
+    api.get('/affiliates/commissions', { params }),
+
+  withdraw: (data: any) => api.post('/affiliates/withdraw', data),
+
+  getPayouts: (params?: any) => api.get('/affiliates/payouts', { params }),
+
+  // Admin endpoints
+  adminGetApplications: (params?: any) =>
+    api.get('/affiliates/admin/applications', { params }),
+
+  adminApprove: (id: string) => api.post(`/affiliates/admin/approve/${id}`),
+
+  adminReject: (id: string) => api.post(`/affiliates/admin/reject/${id}`),
+
+  adminProcessPayout: (id: string, data?: any) =>
+    api.post(`/affiliates/admin/payouts/${id}/process`, data),
+};
+
+// ---------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------
+export const usersApi = {
+  getAll: (params?: any) => api.get('/users', { params }),
+
+  getById: (id: string) => api.get(`/users/${id}`),
+
+  create: (data: any) => api.post('/users', data),
+
+  update: (id: string, data: any) => api.patch(`/users/${id}`, data),
+
+  delete: (id: string) => api.delete(`/users/${id}`),
+};
+
+// ---------------------------------------------------------------------------
+// Companies
+// ---------------------------------------------------------------------------
+export const companiesApi = {
+  getProfile: () => api.get('/companies/profile'),
+
+  updateProfile: (data: any) => api.patch('/companies/profile', data),
+
+  getSettings: () => api.get('/companies/settings'),
+
+  updateSettings: (data: any) => api.patch('/companies/settings', data),
+
+  updateLogo: (logo: string) => api.patch('/companies/logo', { logo }),
+};
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+export const notificationsApi = {
+  getAll: (params?: any) => api.get('/notifications', { params }),
+
+  getUnreadCount: () => api.get('/notifications/unread-count'),
+
+  markRead: (id: string) => api.patch(`/notifications/${id}/read`),
+
+  markAllRead: () => api.patch('/notifications/read-all'),
+
+  delete: (id: string) => api.delete(`/notifications/${id}`),
+};
+
+// ---------------------------------------------------------------------------
+// Upload
+// Backend endpoints consume multipart/form-data (`file` / `files` fields).
+// ---------------------------------------------------------------------------
+export const uploadApi = {
+  uploadFile: (file: File | Blob, folder?: string) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (folder) formData.append('folder', folder);
+    return api.post('/upload/file', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+
+  uploadFiles: (files: Array<File | Blob>, folder?: string) => {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file));
+    if (folder) formData.append('folder', folder);
+    return api.post('/upload/files', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+
+  deleteFile: (key: string) =>
+    api.delete(`/upload/file/${encodeURIComponent(key)}`),
+
+  getSignedUrl: (data: { key: string; expiresIn?: number }) =>
+    api.post('/upload/signed-url', data),
+
+  getUploadUrl: (data: { key: string; contentType: string }) =>
+    api.post('/upload/upload-url', data),
+};
+
+// ---------------------------------------------------------------------------
+// Admin (SUPER_ADMIN only)
+// ---------------------------------------------------------------------------
+export const adminApi = {
+  getDashboard: () => api.get('/admin/dashboard'),
+
+  getUsers: (params?: any) => api.get('/admin/users', { params }),
+
+  getCompanies: (params?: any) => api.get('/admin/companies', { params }),
+
+  getSubscriptions: (params?: any) => api.get('/admin/subscriptions', { params }),
+
+  getPayments: (params?: any) => api.get('/admin/payments', { params }),
+};
+
+// ---------------------------------------------------------------------------
+// Aggregated export for convenience
+// ---------------------------------------------------------------------------
+export const apiServices = {
+  clients: clientsApi,
+  checklists: checklistsApi,
+  inspections: inspectionsApi,
+  documents: documentsApi,
+  reports: reportsApi,
+  recipes: recipesApi,
+  suppliers: suppliersApi,
+  inventory: inventoryApi,
+  financial: financialApi,
+  crm: crmApi,
+  contracts: contractsApi,
+  training: trainingApi,
+  subscriptions: subscriptionsApi,
+  payments: paymentsApi,
+  affiliates: affiliatesApi,
+  users: usersApi,
+  companies: companiesApi,
+  notifications: notificationsApi,
+  upload: uploadApi,
+  admin: adminApi,
+};

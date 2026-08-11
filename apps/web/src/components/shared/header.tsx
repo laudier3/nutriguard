@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import {
   Search, Sun, Moon, Bell, LogOut, User, Settings,
-  ChevronDown, Command,
+  ChevronDown, Command, Menu,
 } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
-import { cn, getInitials } from '@/lib/utils';
+import { useMobileSidebar } from '@/stores/mobile-sidebar-store';
+import { cn, getInitials, getFileViewUrl } from '@/lib/utils';
 
 export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -22,10 +23,20 @@ export function Header() {
     router.push('/login');
   };
 
+  const { toggle } = useMobileSidebar();
+
   return (
-    <header className="sticky top-0 z-20 flex items-center justify-between h-16 px-6 border-b border-border bg-background/80 backdrop-blur-xl">
-      {/* Left: Search */}
-      <div className="flex items-center gap-4 flex-1 max-w-xl">
+    <header className="sticky top-0 z-20 flex items-center justify-between h-16 px-4 md:px-6 border-b border-border bg-background/80 backdrop-blur-xl">
+      {/* Left: Hamburger + Search */}
+      <div className="flex items-center gap-3 flex-1 max-w-xl">
+        {/* Hamburger — mobile only */}
+        <button
+          onClick={toggle}
+          className="lg:hidden flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200 flex-shrink-0"
+          aria-label="Abrir menu"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
         <button
           onClick={() => setSearchOpen(true)}
           className={cn(
@@ -66,8 +77,12 @@ export function Header() {
             onClick={() => setUserMenuOpen(!userMenuOpen)}
             className="flex items-center gap-2 rounded-lg p-1.5 hover:bg-accent transition-all duration-200"
           >
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg gradient-brand text-white text-xs font-bold">
-              {user ? getInitials(user.name) : 'U'}
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg gradient-brand text-white text-xs font-bold overflow-hidden">
+              {user?.avatar ? (
+                <img src={getFileViewUrl(user.avatar)!} alt={user.name} className="w-full h-full object-cover" />
+              ) : (
+                user ? getInitials(user.name) : 'U'
+              )}
             </div>
             <div className="hidden md:block text-left">
               <p className="text-sm font-medium text-foreground leading-tight">

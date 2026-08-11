@@ -1,307 +1,304 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { StripeService } from './stripe.service';
 import { ConfigService } from '../../config/config.service';
-import { SubscriptionsService } from '../subscriptions/subscriptions.service';
-import * as crypto from 'crypto';
-
-// Mercado Pago SDK mock interface (in production: import mercadopago from 'mercadopago')
-interface MercadoPagoPreference {
-  id: string;
-  init_point: string;
-  sandbox_init_point: string;
-}
-
-interface MercadoPagoPayment {
-  id: number;
-  status: string;
-  status_detail: string;
-  transaction_amount: number;
-  payment_method_id: string;
-  date_created: string;
-  date_approved: string | null;
-  qr_code?: string;
-  qr_code_base64?: string;
-  barcode?: string;
-  external_reference?: string;
-}
 
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
-  private readonly accessToken: string;
-  private readonly isSandbox: boolean;
 
   constructor(
     private readonly prisma: PrismaClient,
+    private readonly stripeService: StripeService,
     private readonly config: ConfigService,
-    private readonly subscriptionsService: SubscriptionsService,
+  ) {}
+
+  // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
+  private cw(companyId: string | null): { companyId?: string } {
+    return companyId ? { companyId } : {};
+  }
+
+
+  async createCheckoutSession(
+    companyId: string,
+    data: {
+      planId: string;
+      billingCycle: 'MONTHLY' | 'YEARLY';
+      couponCode?: string;
+    },
   ) {
-    this.accessToken = this.config.get('mercadoPagoAccessToken');
-    this.isSandbox = this.config.get('mercadoPagoSandbox');
-  }
+    if (!companyId) throw new BadRequestException('Usuário não possui empresa vinculada. Crie uma empresa antes de assinar um plano.');
 
-  // ===================================================================
-  // PREFERENCE CREATION (Checkout)
-  // ===================================================================
+    const plan = await this.prisma.plan.findUnique({ where: { id: data.planId } });
+    if (!plan || !plan.isActive) throw new NotFoundException('Plano não encontrado ou inativo');
 
-  async createPreference(companyId: string, data: {
-    planId: string; billingCycle: string; paymentMethod: string;
-    couponCode?: string; externalReference?: string;
-  }) {
-    const plan = await this.subscriptionsService.getPlanById(data.planId);
-    const amount = data.billingCycle === 'YEARLY' ? (plan.yearlyPrice || plan.monthlyPrice || 0) : (plan.monthlyPrice || 0);
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      include: { users: { take: 1, select: { email: true } } },
+    });
+    if (!company) throw new NotFoundException('Empresa não encontrada');
 
-    // Validate coupon
-    let discountAmount = 0;
+    const userEmail = company.users[0]?.email || company.email || '';
+    const appUrl = this.config.get('appUrl');
+
+    let coupon: any = null;
     if (data.couponCode) {
-      const result = await this.subscriptionsService.validateCoupon(data.couponCode, data.planId);
-      discountAmount = result.discountAmount;
+      coupon = await this.prisma.coupon.findUnique({ where: { code: data.couponCode } });
+      if (!coupon || !coupon.isActive) throw new BadRequestException('Cupom inválido ou expirado');
+      if (coupon.validUntil && new Date(coupon.validUntil) < new Date()) throw new BadRequestException('Cupom expirado');
+      if (coupon.maxUses && coupon.currentUses >= coupon.maxUses) throw new BadRequestException('Cupom esgotado');
     }
 
-    const finalAmount = amount - discountAmount;
+    let finalMonthly = plan.monthlyPrice || 0;
+    let finalYearly = plan.yearlyPrice || 0;
 
-    // Create Mercado Pago preference
-    // In production: use mercadopago SDK
-    const preference = await this.createMercadoPagoPreference({
-      title: `NutriGuard - Plano ${plan.name}`,
-      quantity: 1,
-      unitPrice: finalAmount,
-      paymentMethod: data.paymentMethod,
-      externalReference: data.externalReference || companyId,
+    if (coupon) {
+      if (coupon.type === 'PERCENTAGE') {
+        finalMonthly = finalMonthly * (1 - coupon.value / 100);
+        finalYearly = finalYearly * (1 - coupon.value / 100);
+      } else {
+        finalMonthly = Math.max(0, finalMonthly - coupon.value);
+        finalYearly = Math.max(0, finalYearly - coupon.value);
+      }
+    }
+
+    let session;
+    try {
+      session = await this.stripeService.createCheckoutSession({
+        planName: plan.name,
+        planSlug: plan.slug,
+        stripePriceId: plan.stripePriceId,
+        monthlyPrice: finalMonthly,
+        yearlyPrice: finalYearly,
+        billingCycle: data.billingCycle,
+        companyId,
+        companyName: company.name,
+        userEmail,
+        successUrl: `${appUrl}/subscriptions?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${appUrl}/subscriptions?checkout=cancelled`,
+        trialDays: plan.trialDays,
+        couponCode: coupon?.stripeCouponId || undefined,
+      });
+
+      await this.prisma.payment.create({
+        data: {
+          amount: data.billingCycle === 'YEARLY' ? finalYearly : finalMonthly,
+          currency: 'BRL',
+          paymentMethod: 'CREDIT_CARD',
+          status: 'PENDING',
+          stripeSessionId: session.sessionId,
+          paymentDetails: { planId: data.planId, planName: plan.name, billingCycle: data.billingCycle, couponCode: data.couponCode },
+        },
+      });
+
+      if (coupon) {
+        await this.prisma.coupon.update({ where: { id: coupon.id }, data: { currentUses: { increment: 1 } } });
+      }
+
+      return { sessionId: session.sessionId, url: session.url };
+    } catch (err: any) {
+      this.logger.error('Stripe checkout failed:', err?.message || err, err?.stack);
+      throw err;
+    }
+  }
+
+  async handleWebhook(payload: Buffer, signature: string) {
+    let event;
+    try {
+      event = await this.stripeService.constructWebhookEvent(payload, signature);
+    } catch {
+      throw new BadRequestException('Invalid signature');
+    }
+
+    this.logger.log(`Stripe webhook: ${event.type}`);
+
+    switch (event.type) {
+      case 'checkout.session.completed':
+        await this.handleCheckoutCompleted(event.data.object);
+        break;
+      case 'invoice.paid':
+        await this.handleInvoicePaid(event.data.object);
+        break;
+      case 'customer.subscription.updated':
+        await this.handleSubscriptionUpdated(event.data.object);
+        break;
+      case 'customer.subscription.deleted':
+        await this.handleSubscriptionDeleted(event.data.object);
+        break;
+    }
+    return { received: true };
+  }
+
+  private async handleCheckoutCompleted(session: any) {
+    const { companyId, planSlug } = session.metadata || {};
+    if (!companyId) return;
+
+    await this.prisma.payment.updateMany({
+      where: { stripeSessionId: session.id },
+      data: { status: 'APPROVED', stripePaymentIntentId: session.payment_intent },
     });
 
-    // Create subscription in our system
-    const subscription = await this.subscriptionsService.createSubscription(companyId, {
-      planId: data.planId,
-      billingCycle: data.billingCycle,
-      couponCode: data.couponCode,
-    });
+    const existingSub = await this.prisma.subscription.findFirst({ where: { companyId } });
+    if (existingSub) return;
 
-    // Store payment intent
-    const payment = await this.prisma.payment.create({
+    const plan = await this.prisma.plan.findUnique({ where: { slug: planSlug } });
+    if (!plan) return;
+
+    const now = new Date();
+    const trialEnd = plan.trialDays > 0 ? new Date(now.getTime() + plan.trialDays * 86400000) : undefined;
+
+    const sub = await this.prisma.subscription.create({
       data: {
-        subscriptionId: subscription.id,
-        amount: finalAmount,
-        currency: 'BRL',
-        paymentMethod: data.paymentMethod as any,
-        mercadoPagoPaymentId: preference.id,
-        status: 'PENDING',
-        installments: 1,
-        paymentDetails: preference,
+        companyId,
+        planId: plan.id,
+        status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
+        billingCycle: session.metadata?.billingCycle || 'MONTHLY',
+        currentPeriodStart: now,
+        currentPeriodEnd: new Date(now.getTime() + 30 * 86400000),
+        trialEndsAt: trialEnd,
+        stripeSubscriptionId: session.subscription,
+        stripeCustomerId: session.customer,
       },
-    });
-
-    return {
-      preferenceId: preference.id,
-      initPoint: this.isSandbox ? preference.sandbox_init_point : preference.init_point,
-      paymentId: payment.id,
-      subscriptionId: subscription.id,
-      amount: finalAmount,
-      discountAmount,
-      paymentMethod: data.paymentMethod,
-    };
-  }
-
-  // ===================================================================
-  // MERCADO PAGO API HELPERS
-  // ===================================================================
-
-  private async createMercadoPagoPreference(params: {
-    title: string; quantity: number; unitPrice: number;
-    paymentMethod: string; externalReference: string;
-  }): Promise<MercadoPagoPreference> {
-    // In production: mercadopago.preferences.create({...})
-    this.logger.log(`Creating MercadoPago preference: ${params.title} - R$${params.unitPrice}`);
-
-    // Mock response for development
-    const mockPreferenceId = `pref_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    return {
-      id: mockPreferenceId,
-      init_point: `https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=${mockPreferenceId}`,
-      sandbox_init_point: `https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=${mockPreferenceId}`,
-    };
-  }
-
-  async getPaymentMethods() {
-    // In production: mercadopago.paymentMethods.get()
-    return [
-      { id: 'pix', name: 'PIX', type: 'bank_transfer' },
-      { id: 'credit_card', name: 'Cartão de Crédito', type: 'credit_card' },
-      { id: 'boleto', name: 'Boleto Bancário', type: 'ticket' },
-    ];
-  }
-
-  async getPaymentStatus(paymentId: string) {
-    // In production: mercadopago.payment.get(paymentId)
-    const payment = await this.prisma.payment.findUnique({
-      where: { id: paymentId },
-      include: { subscription: { select: { companyId: true } } },
-    });
-
-    if (!payment) throw new BadRequestException('Pagamento não encontrado');
-
-    // Simulate status check
-    return {
-      id: payment.id,
-      status: payment.status,
-      amount: payment.amount,
-      paymentMethod: payment.paymentMethod,
-      // PIX details (simulated)
-      qrCode: payment.paymentMethod === 'PIX' ? '00020126580014br.gov.bcb.pix...' : null,
-      qrCodeBase64: payment.paymentMethod === 'PIX' ? 'base64encodedqrcode...' : null,
-      barcode: payment.paymentMethod === 'BOLETO' ? '34191.79001 01043...' : null,
-      externalReference: payment.mercadoPagoPaymentId,
-    };
-  }
-
-  // ===================================================================
-  // WEBHOOK PROCESSING
-  // ===================================================================
-
-  async processWebhook(body: any, signature: string, dataId?: string) {
-    // Verify webhook signature
-    if (!this.verifyWebhookSignature(body, signature)) {
-      this.logger.warn('Invalid webhook signature');
-      throw new BadRequestException('Assinatura inválida');
-    }
-
-    const eventType = body.type || body.action;
-
-    this.logger.log(`Webhook received: ${eventType} - Data ID: ${dataId}`);
-
-    switch (eventType) {
-      case 'payment':
-        return this.handlePaymentWebhook(body.data?.id || dataId);
-      case 'subscription_preapproval':
-        return this.handleSubscriptionWebhook(body.data?.id || dataId);
-      case 'subscription_authorized_payment':
-        return this.handleAuthorizedPayment(body.data?.id || dataId);
-      default:
-        this.logger.log(`Unhandled webhook event: ${eventType}`);
-        return { received: true, eventType };
-    }
-  }
-
-  private verifyWebhookSignature(body: any, signature: string): boolean {
-    if (this.isSandbox) return true; // Skip verification in sandbox
-
-    const webhookSecret = this.config.get('mercadoPagoWebhookSecret');
-    if (!webhookSecret) return true;
-
-    // In production: verify HMAC signature
-    // const hash = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(body)).digest('hex');
-    // return hash === signature;
-
-    return true;
-  }
-
-  private async handlePaymentWebhook(paymentId: string) {
-    this.logger.log(`Processing payment webhook: ${paymentId}`);
-
-    // In production: fetch payment details from MercadoPago
-    // const mpPayment = await mercadopago.payment.get(paymentId);
-
-    // Find our payment record
-    const payment = await this.prisma.payment.findFirst({
-      where: { mercadoPagoPaymentId: paymentId },
-      include: { subscription: true },
-    });
-
-    if (!payment) {
-      this.logger.warn(`Payment ${paymentId} not found in our system`);
-      return { processed: false, reason: 'Payment not found' };
-    }
-
-    // Simulate MercadoPago response status
-    const mpStatus = this.simulatePaymentStatus();
-
-    // Update payment status
-    const newStatus = this.mapMercadoPagoStatus(mpStatus);
-    await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: { status: newStatus, paidAt: newStatus === 'APPROVED' ? new Date() : null },
-    });
-
-    // If payment approved, activate subscription
-    if (newStatus === 'APPROVED') {
-      await this.activateSubscription(payment.subscription.companyId, payment.subscriptionId);
-    }
-
-    // Generate invoice on approval
-    if (newStatus === 'APPROVED') {
-      await this.subscriptionsService.generateInvoice(
-        payment.subscription.companyId,
-        payment.subscriptionId,
-        payment.amount,
-        new Date(),
-      );
-    }
-
-    return { processed: true, paymentId: payment.id, status: newStatus };
-  }
-
-  private async handleSubscriptionWebhook(preapprovalId: string) {
-    this.logger.log(`Processing subscription webhook: ${preapprovalId}`);
-
-    // In production: fetch preapproval from MercadoPago
-    // const preapproval = await mercadopago.preapproval.get(preapprovalId);
-
-    return { processed: true, preapprovalId };
-  }
-
-  private async handleAuthorizedPayment(authorizedPaymentId: string) {
-    this.logger.log(`Processing authorized payment: ${authorizedPaymentId}`);
-    return { processed: true, authorizedPaymentId };
-  }
-
-  private async activateSubscription(companyId: string, subscriptionId: string) {
-    await this.prisma.subscription.update({
-      where: { id: subscriptionId },
-      data: { status: 'ACTIVE', mercadoPagoSubscriptionId: subscriptionId },
     });
 
     await this.prisma.company.update({
       where: { id: companyId },
-      data: { status: 'ACTIVE', trialEndsAt: null },
+      data: { status: 'TRIALING', trialEndsAt: trialEnd },
     });
 
-    this.logger.log(`Subscription ${subscriptionId} activated for company ${companyId}`);
+    await this.prisma.payment.updateMany({
+      where: { stripeSessionId: session.id },
+      data: { subscriptionId: sub.id },
+    });
+
+    await this.generateInvoice(companyId, plan, sub.id);
   }
 
-  // ===================================================================
-  // HELPERS
-  // ===================================================================
+  private async handleInvoicePaid(invoice: any) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { stripeSubscriptionId: invoice.subscription },
+    });
+    if (!sub) return;
 
-  private simulatePaymentStatus(): string {
-    // Simulate: 80% approved, 10% pending, 10% rejected
-    const rand = Math.random();
-    if (rand < 0.8) return 'approved';
-    if (rand < 0.9) return 'pending';
-    return 'rejected';
-  }
+    await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'ACTIVE' } });
 
-  private mapMercadoPagoStatus(mpStatus: string): any {
-    const statusMap: Record<string, string> = {
-      approved: 'APPROVED',
-      authorized: 'AUTHORIZED',
-      in_process: 'IN_PROCESS',
-      in_mediation: 'IN_MEDIATION',
-      rejected: 'REJECTED',
-      cancelled: 'CANCELLED',
-      refunded: 'REFUNDED',
-      charged_back: 'CHARGED_BACK',
-      pending: 'PENDING',
-    };
-    return statusMap[mpStatus] || 'PENDING';
-  }
+    const pdfUrl = invoice.hosted_invoice_url || invoice.invoice_pdf || null;
+    const invoiceNumber = invoice.number || `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
+    const amountCents = invoice.amount_paid || invoice.total || 0;
+    const amount = amountCents / 100;
 
-  async getPaymentHistory(companyId: string) {
-    const subscription = await this.prisma.subscription.findUnique({ where: { companyId } });
-    if (!subscription) return [];
-
-    return this.prisma.payment.findMany({
-      where: { subscriptionId: subscription.id },
+    // Try to find an existing invoice for this subscription that lacks a PDF URL
+    // (created by handleCheckoutCompleted before the webhook fires)
+    const existingWithoutPdf = await this.prisma.invoice.findFirst({
+      where: { subscriptionId: sub.id, pdfUrl: null, status: 'PAID' },
       orderBy: { createdAt: 'desc' },
     });
+
+    if (existingWithoutPdf) {
+      await this.prisma.invoice.update({
+        where: { id: existingWithoutPdf.id },
+        data: { pdfUrl, number: invoiceNumber },
+      });
+      this.logger.log(`Updated invoice ${existingWithoutPdf.id} with Stripe PDF URL`);
+    } else {
+      // New renewal invoice — create fresh
+      await this.prisma.invoice.create({
+        data: {
+          companyId: sub.companyId,
+          subscriptionId: sub.id,
+          number: invoiceNumber,
+          amount,
+          taxAmount: invoice.tax ? invoice.tax / 100 : amount * 0.05,
+          status: 'PAID',
+          dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : new Date(),
+          paidAt: new Date(),
+          pdfUrl,
+        },
+      });
+      this.logger.log(`Created renewal invoice ${invoiceNumber}`);
+    }
+  }
+
+  private async handleSubscriptionUpdated(subscription: any) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { stripeSubscriptionId: subscription.id },
+    });
+    if (!sub) return;
+
+    const statusMap: Record<string, string> = {
+      active: 'ACTIVE', past_due: 'PAST_DUE', canceled: 'CANCELLED', unpaid: 'CANCELLED', trialing: 'TRIALING',
+    };
+
+    await this.prisma.subscription.update({
+      where: { id: sub.id },
+      data: {
+        status: (statusMap[subscription.status] || sub.status) as any,
+        currentPeriodStart: subscription.current_period_start ? new Date(subscription.current_period_start * 1000) : undefined,
+        currentPeriodEnd: subscription.current_period_end ? new Date(subscription.current_period_end * 1000) : undefined,
+        cancelAtPeriodEnd: subscription.cancel_at_period_end || false,
+        cancelledAt: subscription.canceled_at ? new Date(subscription.canceled_at * 1000) : undefined,
+      },
+    });
+  }
+
+  private async handleSubscriptionDeleted(subscription: any) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { stripeSubscriptionId: subscription.id },
+    });
+    if (sub) {
+      await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+    }
+  }
+
+  private async generateInvoice(companyId: string, plan: any, subscriptionId: string) {
+    const year = new Date().getFullYear();
+    const count = await this.prisma.invoice.count();
+    const number = `INV-${year}-${String(count + 1).padStart(5, '0')}`;
+    const amount = plan.monthlyPrice || 0;
+    const taxAmount = amount * 0.05;
+
+    return this.prisma.invoice.create({
+      data: {
+        companyId,
+        subscriptionId,
+        number,
+        amount,
+        taxAmount,
+        status: 'PAID',
+        dueDate: new Date(Date.now() + 30 * 86400000),
+        paidAt: new Date(),
+      },
+    });
+  }
+
+  async getPaymentMethods() {
+    return [
+      { id: 'credit_card', name: 'Cartão de Crédito', description: 'Visa, Mastercard, Elo, Amex', icon: 'credit-card' },
+      { id: 'pix', name: 'PIX', description: 'Pagamento instantâneo', icon: 'pix' },
+      { id: 'boleto', name: 'Boleto', description: 'Vencimento em até 3 dias úteis', icon: 'barcode' },
+    ];
+  }
+
+  async getPaymentStatus(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!payment) throw new NotFoundException('Pagamento não encontrado');
+    return payment;
+  }
+
+  async getHistory(companyId: string, params?: { page?: number; limit?: number }) {
+    const page = params?.page || 1;
+    const limit = params?.limit || 10;
+    const skip = (page - 1) * limit;
+
+    if (!companyId) return { data: [], meta: { page, limit, total: 0, totalPages: 0 } };
+    const subscription = await this.prisma.subscription.findFirst({ where: { companyId } });
+    if (!subscription) return { data: [], meta: { page, limit, total: 0, totalPages: 0 } };
+
+    const [payments, total] = await Promise.all([
+      this.prisma.payment.findMany({ where: { subscriptionId: subscription.id }, orderBy: { createdAt: 'desc' }, skip, take: limit }),
+      this.prisma.payment.count({ where: { subscriptionId: subscription.id } }),
+    ]);
+
+    return { data: payments, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 }

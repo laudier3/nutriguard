@@ -6,12 +6,14 @@ import { UsersService } from './users.service';
 import { CurrentUser, JwtPayload, CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
+import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { CanManage } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('Users')
 @ApiBearerAuth()
 @Controller('users')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
@@ -34,6 +36,7 @@ export class UsersController {
 
   @Post()
   @CanManage('users')
+  @CheckPlanLimit('users')
   @ApiOperation({ summary: 'Criar usuário' })
   async create(
     @Body() body: { email: string; name: string; password: string; role: string; phone?: string },

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
@@ -22,6 +22,18 @@ const loginSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      </div>
+    }>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [showTwoFactor, setShowTwoFactor] = useState(false);
   const [twoFactorToken, setTwoFactorToken] = useState('');
@@ -41,20 +53,13 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginForm) => {
     setIsLoading(true);
     try {
-      await login(data.email, data.password);
+      const result = await login(data.email, data.password);
 
-      // Check if 2FA is required
-      const stored = localStorage.getItem('access_token');
-      if (!stored) {
-        // Might need 2FA
-        const requiresTwoFactor = searchParams.get('requiresTwoFactor');
-        if (requiresTwoFactor) {
-          // Find the tempToken
-          setTwoFactorUserId(requiresTwoFactor);
-          setShowTwoFactor(true);
-          setIsLoading(false);
-          return;
-        }
+      if (result.requiresTwoFactor) {
+        setTwoFactorUserId(result.userId!);
+        setShowTwoFactor(true);
+        setIsLoading(false);
+        return;
       }
 
       toast.success('Login realizado com sucesso!');
@@ -63,16 +68,7 @@ export default function LoginPage() {
     } catch (error: any) {
       const message = error?.response?.data?.message || 'Credenciais inválidas';
       toast.error(message);
-
-      // Handle 2FA requirement
-      if (error?.response?.data?.requiresTwoFactor) {
-        setTwoFactorUserId(error.response.data.userId);
-        setShowTwoFactor(true);
-      }
-    } finally {
-      if (!showTwoFactor) {
-        setIsLoading(false);
-      }
+      setIsLoading(false);
     }
   };
 

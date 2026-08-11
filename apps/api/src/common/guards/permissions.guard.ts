@@ -8,6 +8,21 @@ import { Reflector } from '@nestjs/core';
 import { PERMISSIONS_KEY, PermissionRequirement } from '../decorators/permissions.decorator';
 import { JwtPayload } from '../decorators/current-user.decorator';
 
+/**
+ * Recursos que são bloqueados por feature flag do plano.
+ * Se a feature for false/0 no plano, o acesso é negado (mesmo para ADMIN).
+ */
+const PLAN_FEATURE_MAP: Record<string, string> = {
+  financial: 'financial',
+  crm: 'crm',
+  contracts: 'contracts',
+  training: 'training',
+  recipes: 'recipes',
+  labeling: 'labeling',
+  reports: 'reports',
+  documents: 'signature',
+};
+
 @Injectable()
 export class PermissionsGuard {
   private readonly logger = new Logger(PermissionsGuard.name);
@@ -32,13 +47,25 @@ export class PermissionsGuard {
       throw new ForbiddenException('Usuário não autenticado');
     }
 
-    // SUPER_ADMIN and ADMIN bypass permission checks (except when explicitly restricted)
+    // SUPER_ADMIN bypasses all checks
     if (user.role === 'SUPER_ADMIN') {
       return true;
     }
 
     // For each required permission, check if user has it
     for (const perm of requiredPermissions) {
+      // ── Plan feature check ──────────────────────────────────────
+      const featureKey = PLAN_FEATURE_MAP[perm.resource];
+      if (featureKey) {
+        const features = user.plan?.features;
+        if (!features || !this.checkPlanFeature(features, featureKey)) {
+          throw new ForbiddenException(
+            `O módulo "${perm.resource}" não está disponível no seu plano. Faça upgrade para acessar.`,
+          );
+        }
+      }
+
+      // ── RBAC check ──────────────────────────────────────────────
       const hasPermission = this.checkPermission(user, perm);
       if (!hasPermission) {
         throw new ForbiddenException(
@@ -50,7 +77,23 @@ export class PermissionsGuard {
     return true;
   }
 
+  /**
+   * Verifica se o plano tem uma feature habilitada.
+   */
+  private checkPlanFeature(features: any, key: string): boolean {
+    const value = features[key];
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value !== 0;
+    if (typeof value === 'string') return value === 'full' || value === 'priority';
+    return false;
+  }
+
   private checkPermission(user: JwtPayload, required: PermissionRequirement): boolean {
+    // Only SUPER_ADMIN can access platform-admin resources
+    if (required.resource === 'admin') {
+      return user.role === 'SUPER_ADMIN';
+    }
+
     // ADMIN can do anything within their company
     if (user.role === 'ADMIN') {
       return true;

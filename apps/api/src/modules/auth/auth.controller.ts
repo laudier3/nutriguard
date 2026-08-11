@@ -128,6 +128,13 @@ export class AuthController {
     return this.authService.logout(user.sub, refreshToken);
   }
 
+  @Get('me')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Dados do usuário autenticado com plano' })
+  async getMe(@CurrentUser() user: JwtPayload) {
+    return this.authService.getMe(user.sub);
+  }
+
   @Get('sessions')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Listar sessões ativas' })

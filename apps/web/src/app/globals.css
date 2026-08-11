@@ -179,6 +179,11 @@ body {
   to { opacity: 1; transform: translateX(0); }
 }
 
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 @keyframes pulse-glow {
   0%, 100% { box-shadow: 0 0 20px rgba(5, 150, 105, 0.2); }
   50% { box-shadow: 0 0 40px rgba(5, 150, 105, 0.4); }
@@ -192,8 +197,29 @@ body {
   animation: slideInRight 0.5s ease-out;
 }
 
+.animate-slide-in-left {
+  animation: slideInLeft 0.3s ease-out;
+}
+
 .animate-pulse-glow {
   animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Dark mode form elements — garante texto branco em modo escuro */
+.dark select,
+.dark input,
+.dark textarea {
+  color-scheme: dark;
+}
+
+.dark select option {
+  background-color: var(--card);
+  color: var(--foreground);
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: var(--muted-foreground);
 }
 
 /* Selection */

@@ -236,6 +236,7 @@ model Company {
   id          String        @id @default(uuid())
   name        String
   slug        String        @unique
+  fantasyName String?
   cnpj        String?
   logo        String?
   favicon     String?
@@ -432,12 +433,13 @@ model Client {
   status      String        @default("active")
 
   // Relations
-  contacts     ClientContact[]
-  files        ClientFile[]
-  inspections  Inspection[]
-  contracts    Contract[]
-  leads        Lead[]
-  transactions Transaction[]
+  contacts          ClientContact[]
+  files             ClientFile[]
+  inspections       Inspection[]
+  contracts         Contract[]
+  leads             Lead[]
+  transactions      Transaction[]
+  clientChecklists  ClientChecklist[]
 
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -480,6 +482,20 @@ model ClientFile {
   @@index([clientId])
 }
 
+model ClientChecklist {
+  id          String    @id @default(uuid())
+  clientId    String
+  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  checklistId String
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  assignedAt  DateTime  @default(now())
+  assignedBy  String?
+
+  @@unique([clientId, checklistId])
+  @@index([clientId])
+  @@index([checklistId])
+}
+
 // ===================================================================
 // BUSINESS: CHECKLISTS
 // ===================================================================
@@ -499,8 +515,9 @@ model Checklist {
   createdBy   User?           @relation("ChecklistCreator", fields: [createdById], references: [id])
 
   // Relations
-  sections    ChecklistSection[]
-  inspections Inspection[]
+  sections          ChecklistSection[]
+  inspections       Inspection[]
+  clientChecklists  ClientChecklist[]
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1358,6 +1375,9 @@ model Plan {
 
   // Mercado Pago
   mercadoPagoPlanId String?
+  // Stripe
+  stripePriceId    String?
+  stripeProductId  String?
 
   // Relations
   subscriptions   Subscription[]
@@ -1395,6 +1415,9 @@ model Subscription {
   mercadoPagoSubscriptionId  String?
   mercadoPagoPreapprovalId   String?
   mercadoPagoCardToken       String?
+  // Stripe
+  stripeSubscriptionId       String?
+  stripeCustomerId           String?
 
   // Coupon
   couponId          String?
@@ -1441,8 +1464,8 @@ model Coupon {
 
 model Payment {
   id                String        @id @default(uuid())
-  subscriptionId    String
-  subscription      Subscription  @relation(fields: [subscriptionId], references: [id])
+  subscriptionId    String?
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id])
 
   amount            Float
   currency          String        @default("BRL")
@@ -1451,6 +1474,8 @@ model Payment {
   status            PaymentStatus @default(PENDING)
   mercadoPagoPaymentId String?
   mercadoPagoOrderId   String?
+  stripePaymentIntentId String?
+  stripeSessionId       String?
 
   // Installments
   installments      Int           @default(1)

@@ -5,9 +5,23 @@ import { PrismaClient } from '@prisma/client';
 export class FinancialService {
   constructor(private readonly prisma: PrismaClient) {}
 
+  // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
+  private cw(companyId: string | null): { companyId?: string } {
+    return companyId ? { companyId } : {};
+  }
+
+
   async findAll(companyId: string, query: any) {
-    const { search, type, status, category, startDate, endDate, page = 1, limit = 20 } = query;
-    const where: any = { companyId };
+    const search = query.search as string;
+    const type = query.type as string;
+    const status = query.status as string;
+    const category = query.category as string;
+    const startDate = query.startDate as string;
+    const endDate = query.endDate as string;
+    const page = parseInt(query.page) || 1;
+    const limit = parseInt(query.limit) || 20;
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
     if (search) where.description = { contains: search, mode: 'insensitive' };
     if (type) where.type = type;
     if (status) where.status = status;
@@ -23,7 +37,7 @@ export class FinancialService {
   }
 
   async findById(id: string, companyId: string) {
-    const t = await this.prisma.transaction.findFirst({ where: { id, companyId } });
+    const t = await this.prisma.transaction.findFirst({ where: companyId ? { id, companyId } : { id } });
     if (!t) throw new NotFoundException('Transação não encontrada');
     return t;
   }
@@ -48,7 +62,7 @@ export class FinancialService {
     const endDate = new Date(year, month, 0);
 
     const transactions = await this.prisma.transaction.findMany({
-      where: { companyId, dueDate: { gte: startDate, lte: endDate } },
+      where: { ...this.cw(companyId), dueDate: { gte: startDate, lte: endDate } },
     });
 
     const revenue = transactions.filter((t) => t.type === 'REVENUE').reduce((s, t) => s + t.amount, 0);
@@ -67,7 +81,7 @@ export class FinancialService {
   async getCategories(companyId: string) {
     const categories = await this.prisma.transaction.groupBy({
       by: ['category'],
-      where: { companyId },
+      where: this.cw(companyId),
       _count: true, _sum: { amount: true },
     });
     return categories.filter((c) => c.category);

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
+import { CommonModule } from './common/common.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -22,11 +23,14 @@ import { SubscriptionsModule } from './modules/subscriptions/subscriptions.modul
 import { PaymentsModule } from './modules/payments/payments.module';
 import { TrainingModule } from './modules/training/training.module';
 import { AffiliatesModule } from './modules/affiliates/affiliates.module';
+import { AdminModule } from './modules/admin/admin.module';
+import { LabelingModule } from './modules/labeling/labeling.module';
 
 @Module({
   imports: [
     ConfigModule,
     DatabaseModule,
+    CommonModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -39,6 +43,7 @@ import { AffiliatesModule } from './modules/affiliates/affiliates.module';
     ReportsModule,
     UploadModule,
     RecipesModule,
+    LabelingModule,
     SuppliersModule,
     InventoryModule,
     FinancialModule,
@@ -48,6 +53,7 @@ import { AffiliatesModule } from './modules/affiliates/affiliates.module';
     PaymentsModule,
     TrainingModule,
     AffiliatesModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

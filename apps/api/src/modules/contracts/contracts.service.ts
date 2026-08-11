@@ -6,8 +6,13 @@ export class ContractsService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async findAll(companyId: string, query: any) {
-    const { search, status, clientId, page = 1, limit = 20 } = query;
-    const where: any = { companyId };
+    const search = query.search as string;
+    const status = query.status as string;
+    const clientId = query.clientId as string;
+    const page = parseInt(query.page) || 1;
+    const limit = parseInt(query.limit) || 20;
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
     if (search) where.title = { contains: search, mode: 'insensitive' };
     if (status) where.status = status;
     if (clientId) where.clientId = clientId;
@@ -20,20 +25,29 @@ export class ContractsService {
   }
 
   async findById(id: string, companyId: string) {
-    const c = await this.prisma.contract.findFirst({ where: { id, companyId }, include: { client: true } });
+    const c = await this.prisma.contract.findFirst({ where: companyId ? { id, companyId } : { id }, include: { client: true } });
     if (!c) throw new NotFoundException('Contrato não encontrado');
     return c;
   }
 
   async create(companyId: string, data: any) {
     return this.prisma.contract.create({
-      data: { ...data, companyId, startDate: new Date(data.startDate), endDate: data.endDate ? new Date(data.endDate) : undefined },
+      data: {
+        ...data,
+        companyId,
+        content: data.content || {},
+        startDate: new Date(data.startDate),
+        endDate: data.endDate ? new Date(data.endDate) : undefined,
+      },
     });
   }
 
   async update(id: string, companyId: string, data: any) {
     await this.findById(id, companyId);
-    return this.prisma.contract.update({ where: { id }, data });
+    const updateData: any = { ...data };
+    if (data.startDate) updateData.startDate = new Date(data.startDate);
+    if (data.endDate) updateData.endDate = new Date(data.endDate);
+    return this.prisma.contract.update({ where: { id }, data: updateData });
   }
 
   async delete(id: string, companyId: string) {
@@ -67,7 +81,7 @@ export class ContractsService {
         companyId: original.companyId,
         clientId: original.clientId,
         title: `${original.title} (Renovação)`,
-        content: original.content,
+        content: original.content as any,
         value: original.value,
         startDate: new Date(),
         endDate,

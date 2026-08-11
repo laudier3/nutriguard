@@ -1,7 +1,7 @@
 import {
   Injectable, NotFoundException, BadRequestException, Logger,
 } from '@nestjs/common';
-import { PrismaClient, ChecklistStatus } from '@prisma/client';
+import { PrismaClient, ChecklistStatus, QuestionType } from '@prisma/client';
 import {
   CreateChecklistDto, UpdateChecklistDto,
   CreateSectionDto, UpdateSectionDto,
@@ -28,7 +28,8 @@ export class ChecklistsService {
   }) {
     const { search, status, category, page = 1, limit = 20 } = query;
 
-    const where: any = { companyId };
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
 
     if (search) {
       where.OR = [
@@ -61,7 +62,7 @@ export class ChecklistsService {
 
   async findById(id: string, companyId: string) {
     const checklist = await this.prisma.checklist.findFirst({
-      where: { id, companyId },
+      where: companyId ? { id, companyId } : { id },
       include: {
         sections: {
           orderBy: { order: 'asc' },
@@ -93,6 +94,13 @@ export class ChecklistsService {
   }
 
   async create(companyId: string, userId: string, dto: CreateChecklistDto) {
+    // SUPER_ADMIN without a company: auto-assign to first available company
+    if (!companyId) {
+      const firstCompany = await this.prisma.company.findFirst({ orderBy: { createdAt: 'asc' } });
+      if (!firstCompany) throw new BadRequestException('Nenhuma empresa encontrada. Crie uma empresa primeiro.');
+      companyId = firstCompany.id;
+    }
+
     const { sections, ...checklistData } = dto;
 
     return this.prisma.checklist.create({
@@ -110,7 +118,7 @@ export class ChecklistsService {
               create: section.questions?.map((question, qIdx) => ({
                 text: question.text,
                 description: question.description,
-                type: question.type ?? 'YES_NO',
+                type: (question.type as QuestionType) ?? 'YES_NO',
                 weight: question.weight ?? 1,
                 required: question.required ?? true,
                 options: question.options ?? undefined,
@@ -160,7 +168,7 @@ export class ChecklistsService {
 
     return this.prisma.checklist.create({
       data: {
-        name: `${original.name} (Cópia)`,
+        name: `${original.name as string} (Cópia)`,
         description: original.description,
         category: original.category,
         companyId,
@@ -290,7 +298,7 @@ export class ChecklistsService {
       include: { checklist: { select: { companyId: true } } },
     });
 
-    if (!section || section.checklist.companyId !== companyId) {
+    if (!section || (companyId && section.checklist.companyId !== companyId)) {
       throw new NotFoundException('Seção não encontrada');
     }
 
@@ -304,7 +312,7 @@ export class ChecklistsService {
         sectionId,
         text: dto.text,
         description: dto.description,
-        type: dto.type ?? 'YES_NO',
+        type: (dto.type as QuestionType) ?? 'YES_NO',
         weight: dto.weight ?? 1,
         required: dto.required ?? true,
         options: dto.options,
@@ -325,13 +333,16 @@ export class ChecklistsService {
       include: { checklist: { select: { companyId: true } } },
     });
 
-    if (!section || section.checklist.companyId !== companyId) {
+    if (!section || (companyId && section.checklist.companyId !== companyId)) {
       throw new NotFoundException('Seção não encontrada');
     }
 
     return this.prisma.checklistQuestion.updateMany({
       where: { id: questionId, sectionId },
-      data: dto,
+      data: {
+        ...dto,
+        type: dto.type as QuestionType | undefined,
+      } as any,
     });
   }
 
@@ -341,7 +352,7 @@ export class ChecklistsService {
       include: { checklist: { select: { companyId: true } } },
     });
 
-    if (!section || section.checklist.companyId !== companyId) {
+    if (!section || (companyId && section.checklist.companyId !== companyId)) {
       throw new NotFoundException('Seção não encontrada');
     }
 

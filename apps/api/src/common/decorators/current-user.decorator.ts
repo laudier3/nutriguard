@@ -1,10 +1,19 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
+export interface PlanPayload {
+  id: string;
+  name: string;
+  slug: string;
+  plan: string;
+  features?: any;
+}
+
 export interface JwtPayload {
   sub: string;
   email: string;
   role: string;
   companyId: string | null;
+  plan?: PlanPayload;
   permissions: string[];
   iat?: number;
   exp?: number;

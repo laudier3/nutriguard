@@ -7,8 +7,12 @@ export class RecipesService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async findAll(companyId: string, query: { search?: string; category?: string; page?: number; limit?: number }) {
-    const { search, category, page = 1, limit = 20 } = query;
-    const where: any = { companyId };
+    const search = query.search as string;
+    const category = query.category as string;
+    const page = parseInt(query.page as any) || 1;
+    const limit = parseInt(query.limit as any) || 20;
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
     if (search) where.OR = [{ name: { contains: search, mode: 'insensitive' } }];
     if (category) where.category = category;
 
@@ -25,7 +29,7 @@ export class RecipesService {
 
   async findById(id: string, companyId: string) {
     const recipe = await this.prisma.recipe.findFirst({
-      where: { id, companyId },
+      where: companyId ? { id, companyId } : { id },
       include: { ingredients: { orderBy: { order: 'asc' } }, nutritionalInfo: true },
     });
     if (!recipe) throw new NotFoundException('Receita não encontrada');

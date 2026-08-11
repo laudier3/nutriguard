@@ -6,9 +6,15 @@ import * as bcrypt from 'bcryptjs';
 export class UsersService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async findAll(companyId: string) {
+  // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
+  private cw(companyId: string | null): { companyId?: string } {
+    return companyId ? { companyId } : {};
+  }
+
+
+  async findAll(companyId: string | null) {
     return this.prisma.user.findMany({
-      where: { companyId },
+      where: this.cw(companyId),
       select: {
         id: true,
         email: true,
@@ -26,9 +32,9 @@ export class UsersService {
     });
   }
 
-  async findById(id: string, companyId: string) {
+  async findById(id: string, companyId: string | null) {
     const user = await this.prisma.user.findFirst({
-      where: { id, companyId },
+      where: { id, ...this.cw(companyId) },
       select: {
         id: true,
         email: true,
@@ -90,6 +96,8 @@ export class UsersService {
     name?: string;
     role?: string;
     phone?: string;
+    whatsapp?: string;
+    avatar?: string;
     status?: string;
   }) {
     await this.findById(id, companyId);
@@ -99,7 +107,9 @@ export class UsersService {
       data: {
         ...(data.name && { name: data.name }),
         ...(data.role && { role: data.role as any }),
-        ...(data.phone && { phone: data.phone }),
+        ...(data.phone !== undefined && { phone: data.phone }),
+        ...(data.whatsapp !== undefined && { whatsapp: data.whatsapp }),
+        ...(data.avatar !== undefined && { avatar: data.avatar }),
         ...(data.status && { status: data.status as any }),
       },
       select: {

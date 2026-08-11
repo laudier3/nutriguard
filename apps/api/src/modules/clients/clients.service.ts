@@ -10,10 +10,25 @@ export class ClientsService {
 
   constructor(private readonly prisma: PrismaClient) {}
 
-  async findAll(companyId: string, query: ClientQueryDto) {
-    const { search, segment, status, city, state, page, limit, sortBy, sortOrder } = query;
+  // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
+  private cw(companyId: string | null): { companyId?: string } {
+    return companyId ? { companyId } : {};
+  }
 
-    const where: Prisma.ClientWhereInput = { companyId };
+
+  async findAll(companyId: string, query: ClientQueryDto) {
+    const search = query.search as string;
+    const segment = query.segment as string;
+    const status = query.status as string;
+    const city = query.city as string;
+    const state = query.state as string;
+    const sortBy = query.sortBy as string;
+    const sortOrder = query.sortOrder as string;
+    const page = parseInt(query.page as any) || 1;
+    const limit = parseInt(query.limit as any) || 20;
+
+    const where: Prisma.ClientWhereInput = {};
+    if (companyId) (where as any).companyId = companyId;
 
     // Search by name, cnpj, cpf, email
     if (search) {
@@ -27,7 +42,7 @@ export class ClientsService {
       ];
     }
 
-    if (segment) where.segment = segment;
+    if (segment) where.segment = segment as any;
     if (status) where.status = status;
     if (city) where.city = { contains: city, mode: 'insensitive' };
     if (state) where.state = state;
@@ -60,7 +75,7 @@ export class ClientsService {
 
   async findById(id: string, companyId: string) {
     const client = await this.prisma.client.findFirst({
-      where: { id, companyId },
+      where: companyId ? { id, companyId } : { id },
       include: {
         contacts: true,
         files: true,
@@ -95,6 +110,21 @@ export class ClientsService {
             files: true,
           },
         },
+        clientChecklists: {
+          include: {
+            checklist: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                category: true,
+                status: true,
+                version: true,
+              },
+            },
+          },
+          orderBy: { assignedAt: 'desc' },
+        },
       },
     });
 
@@ -106,6 +136,8 @@ export class ClientsService {
   }
 
   async create(companyId: string, dto: CreateClientDto) {
+    if (!companyId) throw new BadRequestException('Usuário não possui empresa vinculada. Crie uma empresa primeiro.');
+
     // Validate document
     if (dto.type === 'PJ' && !dto.cnpj) {
       throw new BadRequestException('CNPJ é obrigatório para Pessoa Jurídica');
@@ -117,7 +149,7 @@ export class ClientsService {
     // Check duplicate document
     if (dto.cnpj) {
       const existing = await this.prisma.client.findFirst({
-        where: { cnpj: dto.cnpj, companyId },
+        where: { cnpj: dto.cnpj, ...this.cw(companyId) },
       });
       if (existing) {
         throw new BadRequestException('Já existe um cliente com este CNPJ');
@@ -125,7 +157,7 @@ export class ClientsService {
     }
     if (dto.cpf) {
       const existing = await this.prisma.client.findFirst({
-        where: { cpf: dto.cpf, companyId },
+        where: { cpf: dto.cpf, ...this.cw(companyId) },
       });
       if (existing) {
         throw new BadRequestException('Já existe um cliente com este CPF');
@@ -274,7 +306,7 @@ export class ClientsService {
     // Get all inspections and reports for this client
     const [inspections, documents] = await Promise.all([
       this.prisma.inspection.findMany({
-        where: { clientId, companyId },
+        where: { clientId, ...this.cw(companyId) },
         orderBy: { createdAt: 'desc' },
         take: 50,
         select: {
@@ -288,7 +320,7 @@ export class ClientsService {
         },
       }),
       this.prisma.document.findMany({
-        where: { companyId },
+        where: this.cw(companyId),
         orderBy: { createdAt: 'desc' },
         take: 20,
       }),
@@ -298,9 +330,87 @@ export class ClientsService {
       inspections,
       documents,
       totalInspections: await this.prisma.inspection.count({
-        where: { clientId, companyId },
+        where: { clientId, ...this.cw(companyId) },
       }),
     };
+  }
+
+  // ===================================================================
+  // CHECKLISTS
+  // ===================================================================
+
+  async getClientChecklists(clientId: string, companyId: string) {
+    await this.findById(clientId, companyId);
+
+    return this.prisma.clientChecklist.findMany({
+      where: { clientId },
+      include: {
+        checklist: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            category: true,
+            status: true,
+            version: true,
+          },
+        },
+      },
+      orderBy: { assignedAt: 'desc' },
+    });
+  }
+
+  async assignChecklist(clientId: string, companyId: string, checklistId: string) {
+    await this.findById(clientId, companyId);
+
+    // Verify checklist exists and belongs to same company
+    const checklist = await this.prisma.checklist.findFirst({
+      where: { id: checklistId, ...this.cw(companyId) },
+    });
+    if (!checklist) {
+      throw new NotFoundException('Checklist não encontrado');
+    }
+
+    // Check if already assigned
+    const existing = await this.prisma.clientChecklist.findUnique({
+      where: { clientId_checklistId: { clientId, checklistId } },
+    });
+    if (existing) {
+      throw new BadRequestException('Checklist já está vinculado a este cliente');
+    }
+
+    return this.prisma.clientChecklist.create({
+      data: { clientId, checklistId },
+      include: {
+        checklist: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            category: true,
+            status: true,
+            version: true,
+          },
+        },
+      },
+    });
+  }
+
+  async removeChecklist(clientId: string, checklistId: string, companyId: string) {
+    await this.findById(clientId, companyId);
+
+    const link = await this.prisma.clientChecklist.findUnique({
+      where: { clientId_checklistId: { clientId, checklistId } },
+    });
+    if (!link) {
+      throw new NotFoundException('Vínculo não encontrado');
+    }
+
+    await this.prisma.clientChecklist.delete({
+      where: { id: link.id },
+    });
+
+    return { message: 'Checklist desvinculado com sucesso' };
   }
 
   // ===================================================================
@@ -308,20 +418,21 @@ export class ClientsService {
   // ===================================================================
 
   async getStats(companyId: string) {
+    const wh = this.cw(companyId);
     const [total, bySegment, byStatus, recentClients] = await Promise.all([
-      this.prisma.client.count({ where: { companyId } }),
+      this.prisma.client.count({ where: wh }),
       this.prisma.client.groupBy({
         by: ['segment'],
-        where: { companyId },
+        where: wh,
         _count: true,
       }),
       this.prisma.client.groupBy({
         by: ['status'],
-        where: { companyId },
+        where: wh,
         _count: true,
       }),
       this.prisma.client.findMany({
-        where: { companyId },
+        where: wh,
         orderBy: { createdAt: 'desc' },
         take: 5,
         select: {

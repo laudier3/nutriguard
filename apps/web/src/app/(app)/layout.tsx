@@ -1,21 +1,60 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/shared/sidebar';
 import { Header } from '@/components/shared/header';
+import { TopLoader } from '@/components/shared/top-loader';
+import { NavigationProvider } from '@/stores/navigation-store';
+import { MobileSidebarContext } from '@/stores/mobile-sidebar-store';
 import { useAuth } from '@/stores/auth-store';
+import { hasFeature, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
+import { toast } from 'sonner';
 
+// ── Plan gate ───────────────────────────────────────────────────────────
+function usePlanGate() {
+  const { user, isAuthenticated } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+
+    // SUPER_ADMIN has access to everything — skip plan gate
+    if (user.role === 'SUPER_ADMIN') return;
+
+    const module = pathname.replace(/^\//, '').split('/')[0];
+    const access = MODULE_ACCESS[module];
+    if (!access || access.always) return;
+    const features = user.plan?.features;
+    const planSlug = user.plan?.slug;
+    if (!hasFeature(features, module, undefined, planSlug)) {
+      const featureName = access.feature ? getFeatureLabel(access.feature) : module;
+      toast.error(`O módulo "${featureName}" requer um plano superior.`, { id: 'plan-gate' });
+      router.replace('/subscriptions/plans');
+    }
+  }, [pathname, user, isAuthenticated, router]);
+}
+
+// ── Layout ──────────────────────────────────────────────────────────────
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Close sidebar on route change (mobile)
+  useEffect(() => { setSidebarOpen(false); }, [pathname]);
+
+  // Auth gate
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push(`/login?redirect=${encodeURIComponent(pathname)}`);
     }
   }, [isLoading, isAuthenticated, router, pathname]);
+
+  // Plan gate
+  usePlanGate();
 
   if (isLoading) {
     return (
@@ -30,19 +69,44 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!isAuthenticated) {
-    return null;
-  }
+  if (!isAuthenticated) return null;
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
-        <Header />
-        <main className="flex-1 overflow-auto p-6">
-          {children}
-        </main>
-      </div>
-    </div>
+    <MobileSidebarContext.Provider
+      value={{ open: sidebarOpen, setOpen: setSidebarOpen, toggle: () => setSidebarOpen((v) => !v) }}
+    >
+      <NavigationProvider>
+        <TopLoader />
+        <div className="flex min-h-screen">
+          {/* Desktop sidebar */}
+          <aside className="hidden lg:block flex-shrink-0">
+            <Sidebar />
+          </aside>
+
+          {/* Mobile sidebar overlay */}
+          {sidebarOpen && (
+            <div className="fixed inset-0 z-50 lg:hidden">
+              {/* Backdrop */}
+              <div
+                className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+                onClick={() => setSidebarOpen(false)}
+              />
+              {/* Drawer */}
+              <div className="absolute left-0 top-0 bottom-0 w-[280px] animate-slide-in-left">
+                <Sidebar mobile />
+              </div>
+            </div>
+          )}
+
+          {/* Main area */}
+          <div className="flex-1 flex flex-col min-w-0">
+            <Header />
+            <main className="flex-1 overflow-auto p-4 md:p-6">
+              {children}
+            </main>
+          </div>
+        </div>
+      </NavigationProvider>
+    </MobileSidebarContext.Provider>
   );
 }

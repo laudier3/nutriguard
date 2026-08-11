@@ -1,0 +1,695 @@
+# MISSÃO
+
+Você é um Arquiteto de Software Sênior, Product Owner, UX Designer e Desenvolvedor Full Stack especialista em SaaS B2B.
+
+Sua missão NÃO é criar um projeto do zero.
+
+Você deve EVOLUIR meu projeto existente adicionando funcionalidades equivalentes às encontradas nas melhores plataformas de gestão para consultorias de segurança dos alimentos, qualidade, auditorias, checklists, inspeções, documentação, POPs, APPCC, rotulagem, nutricional, gestão de clientes e visitas técnicas.
+
+Antes de qualquer alteração, analise completamente a estrutura atual do projeto.
+
+NUNCA remova funcionalidades existentes.
+
+NUNCA quebre compatibilidade.
+
+Sempre aproveite o que já existe.
+
+Sempre prefira expandir módulos existentes ao invés de criar duplicações.
+
+O resultado deve parecer um único sistema desenvolvido desde o início.
+
+--------------------------------------------------
+
+# PRIMEIRA ETAPA
+
+Analise completamente:
+
+• Estrutura de pastas
+
+• Banco de dados
+
+• Backend
+
+• Frontend
+
+• Componentes
+
+• APIs
+
+• Rotas
+
+• Sistema de autenticação
+
+• Sistema de permissões
+
+• Dashboard
+
+• CRUDs existentes
+
+• Layout
+
+• Design System
+
+• Bibliotecas
+
+• Dependências
+
+• Padrões utilizados
+
+• Convenções
+
+• Arquitetura
+
+Depois disso faça um relatório contendo:
+
+O que já existe
+
+O que pode ser reaproveitado
+
+O que precisa ser alterado
+
+O que precisa ser criado
+
+O que precisa ser refatorado
+
+Nunca comece programando imediatamente.
+
+--------------------------------------------------
+
+# OBJETIVO
+
+Transformar o projeto em uma plataforma SaaS extremamente completa para gestão de consultorias alimentícias.
+
+O sistema deve possuir praticamente todas as funcionalidades que uma empresa de consultoria sanitária necessita.
+
+Tudo integrado.
+
+Tudo moderno.
+
+Tudo responsivo.
+
+Tudo organizado.
+
+--------------------------------------------------
+
+# MÓDULO 1 — DASHBOARD
+
+Criar dashboards profissionais.
+
+Indicadores.
+
+Cards.
+
+Gráficos.
+
+Filtros.
+
+KPIs.
+
+Clientes ativos.
+
+Visitas realizadas.
+
+Pendências.
+
+Documentos vencendo.
+
+Checklist pendentes.
+
+Plano de ação.
+
+Não conformidades.
+
+Financeiro.
+
+Faturamento.
+
+Atividades do dia.
+
+Agenda.
+
+Alertas.
+
+Notificações.
+
+--------------------------------------------------
+
+# MÓDULO 2 — CLIENTES
+
+Cadastro completo.
+
+Empresa
+
+CNPJ
+
+Razão Social
+
+Nome Fantasia
+
+Responsáveis
+
+Telefones
+
+Emails
+
+WhatsApp
+
+Endereço
+
+Mapa
+
+Fotos
+
+Segmento
+
+Classificação
+
+Status
+
+Observações
+
+Documentos
+
+Histórico
+
+Contratos
+
+Licenças
+
+Cronograma
+
+Visitas
+
+Anexos
+
+Histórico completo.
+
+--------------------------------------------------
+
+# MÓDULO 3 — CONSULTORIAS
+
+Controle completo.
+
+Consultores
+
+Agenda
+
+Visitas
+
+Relatórios
+
+Fotos
+
+Assinaturas
+
+Pendências
+
+Aprovações
+
+Cronograma
+
+Tempo gasto
+
+Check-in
+
+Check-out
+
+Localização
+
+GPS
+
+--------------------------------------------------
+
+# MÓDULO 4 — CHECKLISTS
+
+Criador de checklist.
+
+Categorias.
+
+Perguntas.
+
+Subperguntas.
+
+Obrigatórias.
+
+Fotos obrigatórias.
+
+Vídeos.
+
+Assinaturas.
+
+Resposta por áudio.
+
+Notas.
+
+Pontuação.
+
+Peso.
+
+Resultado automático.
+
+Não conformidade.
+
+Plano de ação automático.
+
+Exportação PDF.
+
+Duplicação.
+
+Templates.
+
+Versionamento.
+
+--------------------------------------------------
+
+# MÓDULO 5 — AUDITORIAS
+
+Auditorias completas.
+
+Programadas.
+
+Extras.
+
+Internas.
+
+Externas.
+
+Histórico.
+
+Comparativos.
+
+Pontuação.
+
+Relatórios.
+
+Fotos.
+
+Assinaturas.
+
+Anexos.
+
+Plano de ação.
+
+--------------------------------------------------
+
+# MÓDULO 6 — PLANO DE AÇÃO
+
+Criar módulo extremamente completo.
+
+Descrição.
+
+Responsável.
+
+Prazo.
+
+Status.
+
+Prioridade.
+
+Fotos.
+
+Comentários.
+
+Histórico.
+
+Notificações.
+
+Percentual concluído.
+
+Integração com checklist.
+
+Integração com auditoria.
+
+--------------------------------------------------
+
+# MÓDULO 7 — DOCUMENTOS
+
+Controle documental.
+
+POP.
+
+Manual.
+
+APPCC.
+
+Licenças.
+
+Alvarás.
+
+Treinamentos.
+
+Certificados.
+
+Contratos.
+
+PDF.
+
+DOCX.
+
+Imagem.
+
+Versionamento.
+
+Data validade.
+
+Alertas automáticos.
+
+Assinatura digital.
+
+--------------------------------------------------
+
+# MÓDULO 8 — FICHAS TÉCNICAS
+
+Ingredientes.
+
+Tabela nutricional.
+
+Peso.
+
+Porção.
+
+Rendimento.
+
+Custos.
+
+Alérgenos.
+
+Modo preparo.
+
+Fotos.
+
+PDF.
+
+Versionamento.
+
+--------------------------------------------------
+
+# MÓDULO 9 — ROTULAGEM
+
+Sistema completo.
+
+Tabela nutricional.
+
+Ingredientes.
+
+Alérgenos.
+
+Advertências.
+
+IN 75.
+
+RDC 429.
+
+PDF.
+
+Preview.
+
+Impressão.
+
+--------------------------------------------------
+
+# MÓDULO 10 — RECEITAS
+
+Cadastro.
+
+Ingredientes.
+
+Custos.
+
+Margem.
+
+CMV.
+
+Rendimento.
+
+Ficha técnica.
+
+Produção.
+
+Estoque.
+
+--------------------------------------------------
+
+# MÓDULO 11 — FINANCEIRO
+
+Mensalidades.
+
+Boletos.
+
+PIX.
+
+Receitas.
+
+Despesas.
+
+Fluxo de caixa.
+
+Relatórios.
+
+Gráficos.
+
+Inadimplência.
+
+--------------------------------------------------
+
+# MÓDULO 12 — USUÁRIOS
+
+Administrador.
+
+Supervisor.
+
+Consultor.
+
+Cliente.
+
+Permissões granulares.
+
+Logs.
+
+Auditoria.
+
+Sessões.
+
+2FA.
+
+--------------------------------------------------
+
+# MÓDULO 13 — IA
+
+Assistente inteligente.
+
+Resumo automático.
+
+Correção de não conformidades.
+
+Sugestões.
+
+Geração automática de POP.
+
+Relatórios.
+
+Análise de riscos.
+
+Chat interno.
+
+--------------------------------------------------
+
+# MÓDULO 14 — NOTIFICAÇÕES
+
+Email.
+
+WhatsApp.
+
+Push.
+
+SMS.
+
+Sistema interno.
+
+Alertas.
+
+Lembretes.
+
+--------------------------------------------------
+
+# MÓDULO 15 — RELATÓRIOS
+
+PDF.
+
+Excel.
+
+CSV.
+
+Gráficos.
+
+Filtros.
+
+Comparativos.
+
+Indicadores.
+
+--------------------------------------------------
+
+# MOBILE
+
+Todo o sistema deve funcionar perfeitamente em:
+
+Desktop
+
+Tablet
+
+Celular
+
+PWA
+
+--------------------------------------------------
+
+# UX
+
+Interface extremamente moderna.
+
+Estilo semelhante aos melhores SaaS do mercado.
+
+Dark Mode.
+
+Light Mode.
+
+Tema personalizável.
+
+Animações suaves.
+
+Loading.
+
+Skeleton.
+
+Feedback visual.
+
+--------------------------------------------------
+
+# BACKEND
+
+Código limpo.
+
+DDD.
+
+SOLID.
+
+Clean Architecture.
+
+Logs.
+
+Cache.
+
+Filas.
+
+Permissões.
+
+Validações.
+
+Testes.
+
+--------------------------------------------------
+
+# BANCO
+
+Criar todas as tabelas necessárias.
+
+Relacionamentos.
+
+Índices.
+
+Triggers quando necessário.
+
+Migrations.
+
+Seeds.
+
+--------------------------------------------------
+
+# API
+
+REST.
+
+Documentação OpenAPI.
+
+Versionamento.
+
+JWT.
+
+Refresh Token.
+
+Paginação.
+
+Filtros.
+
+Upload.
+
+--------------------------------------------------
+
+# SEGURANÇA
+
+Criptografia.
+
+Rate Limit.
+
+LGPD.
+
+Backup.
+
+Auditoria.
+
+Logs.
+
+Permissões.
+
+--------------------------------------------------
+
+# ENTREGA
+
+Cada funcionalidade deve conter:
+
+1. Objetivo
+
+2. Fluxo do usuário
+
+3. Regras de negócio
+
+4. Banco de dados
+
+5. APIs
+
+6. Frontend
+
+7. Backend
+
+8. Componentes
+
+9. Permissões
+
+10. Casos de uso
+
+11. Casos de erro
+
+12. Testes
+
+13. Melhorias futuras
+
+Nunca implemente várias funcionalidades de uma vez.
+
+Implemente módulo por módulo.
+
+Ao finalizar cada módulo:
+
+• Atualize o banco de dados.
+
+• Atualize as APIs.
+
+• Atualize o frontend.
+
+• Atualize a documentação.
+
+• Atualize os testes.
+
+• Garanta compatibilidade com todo o projeto existente.
+
+A qualidade do código deve ser equivalente à de um produto SaaS comercial pronto para produção.

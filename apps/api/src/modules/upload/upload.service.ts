@@ -108,6 +108,43 @@ export class UploadService {
     }
   }
 
+  async uploadBuffer(
+    buffer: Buffer,
+    filename: string,
+    folder: string = 'general',
+    mimeType: string = 'application/octet-stream',
+  ): Promise<{ url: string; key: string; name: string; size: number; mimeType: string }> {
+    const ext = filename.split('.').pop() || 'bin';
+    const key = `${folder}/${uuid()}.${ext}`;
+
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: buffer,
+          ContentType: mimeType,
+          Metadata: { originalName: filename },
+        }),
+      );
+
+      const url = `${this.config.get('s3Endpoint')}/${this.bucket}/${key}`;
+
+      this.logger.log(`Buffer uploaded: ${key} (${buffer.length} bytes)`);
+
+      return {
+        url,
+        key,
+        name: filename,
+        size: buffer.length,
+        mimeType,
+      };
+    } catch (error) {
+      this.logger.error('Buffer upload failed:', error);
+      throw new BadRequestException('Falha ao fazer upload do arquivo');
+    }
+  }
+
   async getUploadSignedUrl(
     key: string,
     contentType: string,

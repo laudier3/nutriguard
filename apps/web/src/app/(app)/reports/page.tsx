@@ -1,45 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  Plus, Search, FileText, MoreVertical, Download, Eye,
-  Share2, QrCode, PenLine, Clock, CheckCircle2, Printer,
+  Plus, Search, FileText, Download, Eye,
+  MoreVertical, Clock, PenLine, Loader2, AlertCircle, RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
+import { reportsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
-
-const mockReports = [
-  {
-    id: '1', title: 'Relatório de Inspeção - Sabor & Arte', type: 'INSPECTION',
-    status: 'SIGNED', client: 'Restaurante Sabor & Arte', score: 92,
-    signedBy: 'João Silva', signedAt: '2026-07-28', createdAt: '2026-07-28',
-  },
-  {
-    id: '2', title: 'Relatório Mensal - Julho/2026', type: 'MONTHLY',
-    status: 'GENERATED', client: null, score: null,
-    signedBy: null, signedAt: null, createdAt: '2026-07-27',
-  },
-  {
-    id: '3', title: 'Auditoria HACCP - Bom Preço', type: 'AUDIT',
-    status: 'DRAFT', client: 'Supermercado Bom Preço', score: null,
-    signedBy: null, signedAt: null, createdAt: '2026-07-25',
-  },
-  {
-    id: '4', title: 'Relatório - Lanchonete QuickBite', type: 'INSPECTION',
-    status: 'SIGNED', client: 'Lanchonete QuickBite', score: 65,
-    signedBy: 'Pedro Costa', signedAt: '2026-07-20', createdAt: '2026-07-20',
-  },
-  {
-    id: '5', title: 'Relatório de Vistoria Especial', type: 'CUSTOM',
-    status: 'ARCHIVED', client: 'Padaria Central', score: null,
-    signedBy: 'Maria Santos', signedAt: '2026-06-30', createdAt: '2026-06-30',
-  },
-];
 
 const statusStyles: Record<string, { label: string; color: string; bg: string }> = {
   DRAFT: { label: 'Rascunho', color: 'text-muted-foreground', bg: 'bg-muted' },
@@ -49,8 +21,55 @@ const statusStyles: Record<string, { label: string; color: string; bg: string }>
 };
 
 export default function ReportsPage() {
+  const [reports, setReports] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const router = useRouter();
+
+  const fetchReports = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { data } = await reportsApi.getAll({
+        search: search || undefined,
+        status: statusFilter || undefined,
+      });
+      setReports(data.data || []);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || err?.message || 'Erro ao carregar relatórios');
+    } finally {
+      setLoading(false);
+    }
+  }, [search, statusFilter]);
+
+  useEffect(() => { fetchReports(); }, [fetchReports]);
+
+  const handleDownload = async (e: React.MouseEvent, report: any) => {
+    e.stopPropagation();
+    setDownloadingId(report.id);
+    try {
+      const { data } = await reportsApi.getPdfUrl(report.id);
+      if (data.url) {
+        window.open(data.url, '_blank');
+      }
+    } catch (err: any) {
+      // Try to generate first, then download
+      try {
+        await reportsApi.generatePdf(report.id);
+        const { data: newData } = await reportsApi.getPdfUrl(report.id);
+        if (newData.url) {
+          window.open(newData.url, '_blank');
+        }
+      } catch (genErr: any) {
+        alert('Erro ao gerar PDF: ' + (genErr?.response?.data?.message || genErr?.message));
+      }
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
@@ -66,53 +85,105 @@ export default function ReportsPage() {
 
       <Card>
         <CardContent className="p-4">
-          <div className="flex items-center gap-3">
-            <div className="flex-1 max-w-md">
-              <Input placeholder="Buscar relatórios..." icon={<Search className="h-4 w-4" />} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input placeholder="Buscar relatórios..." className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             {['', 'DRAFT', 'GENERATED', 'SIGNED'].map((s) => (
-              <Button key={s} variant="outline" size="sm">{s === '' ? 'Todos' : statusStyles[s]?.label}</Button>
+              <Button key={s} variant={statusFilter === s ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter(s)}>
+                {s === '' ? 'Todos' : statusStyles[s]?.label}
+              </Button>
             ))}
           </div>
         </CardContent>
       </Card>
 
-      <div className="space-y-3">
-        {mockReports.map((report, i) => (
-          <motion.div key={report.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
-            <Card className="hover:shadow-md transition-all cursor-pointer" onClick={() => router.push(`/reports/${report.id}`)}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
-                    <FileText className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-foreground truncate">{report.title}</h3>
-                      <span className={cn('text-xs px-1.5 py-0.5 rounded-full font-medium', statusStyles[report.status]?.bg, statusStyles[report.status]?.color)}>
-                        {statusStyles[report.status]?.label}
+      {loading && (
+        <div className="flex justify-center py-20">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      )}
+
+      {error && (
+        <Card className="border-destructive/50 bg-destructive/5">
+          <CardContent className="p-6 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <AlertCircle className="h-5 w-5 text-destructive" />
+              <div>
+                <p className="text-sm font-medium text-destructive">Erro ao carregar</p>
+                <p className="text-sm text-muted-foreground">{error}</p>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={fetchReports}>
+              <RefreshCw className="h-4 w-4 mr-2" />Tentar novamente
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {!loading && !error && reports.length === 0 && (
+        <Card>
+          <CardContent className="p-12 flex flex-col items-center text-center">
+            <FileText className="h-10 w-10 text-muted-foreground mb-3" />
+            <p className="text-sm font-medium">Nenhum relatório encontrado</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {search || statusFilter ? 'Tente alterar os filtros.' : 'Crie seu primeiro relatório de inspeção.'}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {!loading && !error && reports.length > 0 && (
+        <div className="space-y-3">
+          {reports.map((report, i) => (
+            <motion.div key={report.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
+              <Card className="hover:shadow-md transition-all cursor-pointer" onClick={() => router.push(`/reports/${report.id}`)}>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
+                      <FileText className="h-5 w-5 text-primary" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-foreground truncate">{report.title}</h3>
+                        <span className={cn('text-xs px-1.5 py-0.5 rounded-full font-medium', statusStyles[report.status]?.bg, statusStyles[report.status]?.color)}>
+                          {statusStyles[report.status]?.label}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                        {report.inspection?.client?.name && <span>Cliente: {report.inspection.client.name}</span>}
+                        {report.signedBy && <span className="flex items-center gap-1"><PenLine className="h-3 w-3" /> {report.signedBy}</span>}
+                        <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(report.createdAt).toLocaleDateString('pt-BR')}</span>
+                      </div>
+                    </div>
+                    {report.inspection?.score != null && (
+                      <span className={cn('text-lg font-bold', report.inspection.score >= 80 ? 'text-success' : 'text-warning')}>
+                        {Math.round(report.inspection.score)}%
                       </span>
-                    </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                      {report.client && <span>Cliente: {report.client}</span>}
-                      {report.signedBy && <span className="flex items-center gap-1"><PenLine className="h-3 w-3" /> {report.signedBy}</span>}
-                      <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(report.createdAt).toLocaleDateString('pt-BR')}</span>
+                    )}
+                    <div className="flex items-center gap-1">
+                      <Button variant="ghost" size="icon" className="h-8 w-8" title="Visualizar" onClick={(e) => { e.stopPropagation(); router.push(`/reports/${report.id}`); }}>
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="Baixar PDF"
+                        disabled={downloadingId === report.id}
+                        onClick={(e) => handleDownload(e, report)}
+                      >
+                        {downloadingId === report.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                      </Button>
                     </div>
                   </div>
-                  {report.score && (
-                    <span className={cn('text-lg font-bold', report.score >= 80 ? 'text-success' : 'text-warning')}>{report.score}%</span>
-                  )}
-                  <div className="flex items-center gap-1">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" title="Visualizar"><Eye className="h-4 w-4" /></Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8" title="Baixar PDF"><Download className="h-4 w-4" /></Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8"><MoreVertical className="h-4 w-4" /></Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
-      </div>
+                </CardContent>
+              </Card>
+            </motion.div>
+          ))}
+        </div>
+      )}
     </motion.div>
   );
 }

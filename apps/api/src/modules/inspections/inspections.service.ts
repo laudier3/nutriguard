@@ -1,7 +1,7 @@
 import {
   Injectable, NotFoundException, BadRequestException, Logger,
 } from '@nestjs/common';
-import { PrismaClient, InspectionStatus } from '@prisma/client';
+import { PrismaClient, InspectionStatus, NonConformitySeverity, ActionPlanStatus } from '@prisma/client';
 import {
   CreateInspectionDto, SubmitAnswersDto,
   CreateNonConformityDto, UpdateNonConformityDto,
@@ -13,6 +13,11 @@ export class InspectionsService {
   private readonly logger = new Logger(InspectionsService.name);
 
   constructor(private readonly prisma: PrismaClient) {}
+
+  // Helper: only include companyId filter if it's not null (SUPER_ADMIN sees all)
+  private cw(companyId: string | null): { companyId?: string } {
+    return companyId ? { companyId } : {};
+  }
 
   // ===================================================================
   // INSPECTION CRUD
@@ -27,9 +32,16 @@ export class InspectionsService {
     page?: number;
     limit?: number;
   }) {
-    const { search, status, clientId, checklistId, inspectorId, page = 1, limit = 20 } = query;
+    const search = query.search as string;
+    const status = query.status as string;
+    const clientId = query.clientId as string;
+    const checklistId = query.checklistId as string;
+    const inspectorId = query.inspectorId as string;
+    const page = parseInt(query.page as any) || 1;
+    const limit = parseInt(query.limit as any) || 20;
 
-    const where: any = { companyId };
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
 
     if (search) {
       where.title = { contains: search, mode: 'insensitive' };
@@ -63,7 +75,7 @@ export class InspectionsService {
 
   async findById(id: string, companyId: string) {
     const inspection = await this.prisma.inspection.findFirst({
-      where: { id, companyId },
+      where: { id, ...this.cw(companyId) },
       include: {
         client: true,
         checklist: {
@@ -102,7 +114,7 @@ export class InspectionsService {
     // Validate checklist if provided
     if (dto.checklistId) {
       const checklist = await this.prisma.checklist.findFirst({
-        where: { id: dto.checklistId, companyId },
+        where: { id: dto.checklistId, ...this.cw(companyId) },
       });
       if (!checklist) throw new BadRequestException('Checklist não encontrado');
       if (checklist.status !== 'PUBLISHED') throw new BadRequestException('Checklist não está publicado');
@@ -111,7 +123,7 @@ export class InspectionsService {
     // Validate client if provided
     if (dto.clientId) {
       const client = await this.prisma.client.findFirst({
-        where: { id: dto.clientId, companyId },
+        where: { id: dto.clientId, ...this.cw(companyId) },
       });
       if (!client) throw new BadRequestException('Cliente não encontrado');
     }
@@ -279,6 +291,8 @@ export class InspectionsService {
     return this.prisma.nonConformity.create({
       data: {
         ...dto,
+        severity: dto.severity as NonConformitySeverity | undefined,
+        deadline: dto.deadline ? new Date(dto.deadline) : undefined,
         inspectionId,
       },
     });
@@ -292,6 +306,8 @@ export class InspectionsService {
       where: { id: ncId, inspectionId },
       data: {
         ...dto,
+        severity: dto.severity as NonConformitySeverity | undefined,
+        status: dto.status as ActionPlanStatus | undefined,
         ...(dto.status === 'COMPLETED' && { resolvedAt: new Date() }),
       },
     });
@@ -381,6 +397,8 @@ export class InspectionsService {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
+    const whereCompany = this.cw(companyId);
+
     const [
       total,
       thisMonth,
@@ -389,21 +407,21 @@ export class InspectionsService {
       avgScore,
       topNonConformities,
     ] = await Promise.all([
-      this.prisma.inspection.count({ where: { companyId } }),
+      this.prisma.inspection.count({ where: whereCompany }),
       this.prisma.inspection.count({
-        where: { companyId, createdAt: { gte: monthStart } },
+        where: { ...whereCompany, createdAt: { gte: monthStart } },
       }),
-      this.prisma.inspection.count({ where: { companyId, status: 'COMPLETED' } }),
+      this.prisma.inspection.count({ where: { ...whereCompany, status: 'COMPLETED' } }),
       this.prisma.inspection.count({
-        where: { companyId, status: { in: ['SCHEDULED', 'IN_PROGRESS'] } },
+        where: { ...whereCompany, status: { in: ['SCHEDULED', 'IN_PROGRESS'] } },
       }),
       this.prisma.inspection.aggregate({
-        where: { companyId, status: 'COMPLETED', score: { not: null } },
+        where: { ...whereCompany, status: 'COMPLETED', score: { not: null } },
         _avg: { score: true },
       }),
       this.prisma.nonConformity.groupBy({
         by: ['category'],
-        where: { inspection: { companyId } },
+        where: companyId ? { inspection: { companyId } } : {},
         _count: true,
         orderBy: { _count: { category: 'desc' } },
         take: 5,

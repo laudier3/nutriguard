@@ -1,29 +1,112 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, SearchCheck, Building2, ClipboardCheck,
-  CalendarDays, MapPin, User, FileText, Save, Play,
+  CalendarDays, MapPin, User, FileText, Save, Play, Loader2, Link,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
+import { useCreateInspection } from '@/hooks/use-inspections';
+import { useClients } from '@/hooks/use-clients';
+import { useChecklists } from '@/hooks/use-checklists';
+import { api } from '@/lib/api';
+import { clientsApi } from '@/lib/api-services';
 
 export default function NewInspectionPage() {
   const [isLoading, setIsLoading] = useState(false);
+  const [title, setTitle] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [checklistId, setChecklistId] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [locationAddress, setLocationAddress] = useState('');
+  const [description, setDescription] = useState('');
+  const [linkedChecklists, setLinkedChecklists] = useState<any[]>([]);
   const router = useRouter();
+
+  const createInspection = useCreateInspection();
+  const { data: clientsData, isLoading: loadingClients } = useClients({ limit: 100 });
+  const { data: checklistsData, isLoading: loadingChecklists } = useChecklists({ limit: 50 });
+
+  const clients = clientsData?.data || [];
+  const checklists = checklistsData?.data || [];
+
+  // When client changes, fetch client details and linked checklists
+  useEffect(() => {
+    if (!clientId) {
+      setLinkedChecklists([]);
+      return;
+    }
+    api.get(`/clients/${clientId}`)
+      .then(({ data }) => {
+        if (data) {
+          const addr = [data.street, data.number, data.neighborhood, data.city, data.state]
+            .filter(Boolean).join(', ');
+          if (addr) setLocationAddress(addr);
+        }
+      })
+      .catch(() => {});
+
+    // Fetch linked checklists for this client
+    clientsApi.getChecklists(clientId)
+      .then(({ data }: any) => {
+        const linked = Array.isArray(data) ? data : [];
+        setLinkedChecklists(linked);
+        // Auto-select if only one linked checklist and none selected
+        if (linked.length === 1 && !checklistId) {
+          setChecklistId(linked[0].checklist?.id || linked[0].checklistId);
+          toast.success('Checklist vinculado ao cliente selecionado automaticamente');
+        }
+      })
+      .catch(() => setLinkedChecklists([]));
+  }, [clientId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!title.trim()) { toast.error('Título da inspeção é obrigatório'); return; }
+    if (!clientId) { toast.error('Selecione um cliente'); return; }
     setIsLoading(true);
     try {
+      const inspection = await createInspection.mutateAsync({
+        title,
+        clientId: clientId || undefined,
+        checklistId: checklistId || undefined,
+        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
+        locationAddress: locationAddress || undefined,
+        description: description || undefined,
+      });
       toast.success('Inspeção criada com sucesso!');
-      router.push('/inspections');
+      router.push(`/inspections/${inspection.id}`);
     } catch {
-      toast.error('Erro ao criar inspeção');
+      // Toast handled by useCreateInspection
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleStartNow = async () => {
+    if (!title.trim()) { toast.error('Título da inspeção é obrigatório'); return; }
+    if (!clientId) { toast.error('Selecione um cliente'); return; }
+    setIsLoading(true);
+    try {
+      const inspection = await createInspection.mutateAsync({
+        title,
+        clientId: clientId || undefined,
+        checklistId: checklistId || undefined,
+        scheduledAt: new Date().toISOString(),
+        locationAddress: locationAddress || undefined,
+        description: description || undefined,
+        status: 'IN_PROGRESS',
+      });
+      toast.success('Inspeção iniciada!');
+      router.push(`/inspections/${inspection.id}/conduct`);
+    } catch {
+      // Toast handled by useCreateInspection
     } finally {
       setIsLoading(false);
     }
@@ -45,38 +128,105 @@ export default function NewInspectionPage() {
             <CardTitle>Informações da Inspeção</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Input label="Título da inspeção" placeholder="Ex: Inspeção Sanitária - Restaurante X" icon={<SearchCheck className="h-4 w-4" />} />
+            <Input
+              label="Título da inspeção *"
+              placeholder="Ex: Inspeção Sanitária - Restaurante X"
+              icon={<SearchCheck className="h-4 w-4" />}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+
+            {/* Client select — real data */}
             <div>
-              <label className="mb-1.5 block text-sm font-medium">Cliente</label>
-              <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">Selecione um cliente</option>
-                <option value="1">Restaurante Sabor & Arte</option>
-                <option value="2">Padaria Pão Dourado</option>
-                <option value="3">Supermercado Bom Preço</option>
-              </select>
+              <label className="mb-1.5 block text-sm font-medium text-foreground">Cliente *</label>
+              {loadingClients ? (
+                <Skeleton variant="text" className="h-10 w-full" />
+              ) : (
+                <select
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                >
+                  <option value="">Selecione um cliente</option>
+                  {clients.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{c.fantasyName ? ` (${c.fantasyName})` : ''}{c.city ? ` — ${c.city}/${c.state || ''}` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
+
+            {/* Checklist select — vincula checklists linked to client first */}
             <div>
-              <label className="mb-1.5 block text-sm font-medium">Checklist</label>
-              <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">Selecione um checklist</option>
-                <option value="1">Checklist BPF - Restaurantes (v3)</option>
-                <option value="2">Inspeção Sanitária - Padarias (v2)</option>
-                <option value="3">Auditoria HACCP - Indústria (v5)</option>
-              </select>
+              <label className="mb-1.5 block text-sm font-medium text-foreground">
+                <ClipboardCheck className="h-3.5 w-3.5 inline mr-1.5" />
+                Checklist
+              </label>
+              {loadingChecklists ? (
+                <Skeleton variant="text" className="h-10 w-full" />
+              ) : (
+                <select
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={checklistId}
+                  onChange={(e) => setChecklistId(e.target.value)}
+                >
+                  <option value="">Selecione um checklist</option>
+                  {/* Linked checklists first */}
+                  {linkedChecklists.length > 0 && (
+                    <optgroup label="── Vinculados ao cliente ──">
+                      {linkedChecklists.map((lc: any) => {
+                        const cl = lc.checklist || lc;
+                        return (
+                          <option key={cl.id} value={cl.id}>
+                            🔗 {cl.name}{cl.version ? ` (v${cl.version})` : ''}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  {/* All other checklists */}
+                  {checklists
+                    .filter((c: any) => !linkedChecklists.some((lc: any) => (lc.checklist?.id || lc.checklistId) === c.id))
+                    .map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}{c.version ? ` (v${c.version})` : ''}{c.category ? ` — ${c.category}` : ''}
+                      </option>
+                    ))}
+                </select>
+              )}
+              {linkedChecklists.length > 0 && (
+                <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
+                  <Link className="h-3 w-3" /> {linkedChecklists.length} checklist{linkedChecklists.length > 1 ? 's' : ''} vinculado{linkedChecklists.length > 1 ? 's' : ''} a este cliente
+                </p>
+              )}
             </div>
-            <Input label="Data e Hora" type="datetime-local" icon={<CalendarDays className="h-4 w-4" />} />
-            <Input label="Endereço da Inspeção" placeholder="Endereço completo" icon={<MapPin className="h-4 w-4" />} />
+
+            <Input
+              label="Data e Hora"
+              type="datetime-local"
+              icon={<CalendarDays className="h-4 w-4" />}
+              value={scheduledAt}
+              onChange={(e) => setScheduledAt(e.target.value)}
+            />
+
+            <Input
+              label="Endereço da Inspeção"
+              placeholder="Endereço completo (preenchido automaticamente ao selecionar o cliente)"
+              icon={<MapPin className="h-4 w-4" />}
+              value={locationAddress}
+              onChange={(e) => setLocationAddress(e.target.value)}
+            />
+
             <div>
-              <label className="mb-1.5 block text-sm font-medium">Inspetor Responsável</label>
-              <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="me">Eu mesmo</option>
-                <option value="2">Maria Santos</option>
-                <option value="3">Pedro Costa</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium">Descrição / Observações</label>
-              <textarea rows={3} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none" placeholder="Detalhes adicionais sobre a inspeção..." />
+              <label className="mb-1.5 block text-sm font-medium text-foreground">Descrição / Observações</label>
+              <textarea
+                rows={3}
+                className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
+                placeholder="Detalhes adicionais sobre a inspeção..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
             </div>
           </CardContent>
         </Card>
@@ -86,7 +236,7 @@ export default function NewInspectionPage() {
           <Button variant="outline" type="submit" loading={isLoading}>
             <Save className="h-4 w-4 mr-2" /> Agendar
           </Button>
-          <Button variant="gradient" onClick={() => { toast.success('Inspeção iniciada!'); router.push('/inspections/2/conduct'); }}>
+          <Button variant="gradient" type="button" onClick={handleStartNow} loading={isLoading}>
             <Play className="h-4 w-4 mr-2" /> Iniciar Agora
           </Button>
         </div>

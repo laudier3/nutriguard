@@ -35,6 +35,10 @@ export interface AppConfig {
   mercadoPagoWebhookSecret: string;
   mercadoPagoSandbox: boolean;
 
+  // Stripe
+  stripeSecretKey: string;
+  stripeWebhookSecret: string;
+
   // 2FA
   twoFactorAppName: string;
 }
@@ -78,6 +82,9 @@ export class ConfigService {
       mercadoPagoPublicKey: process.env.MERCADO_PAGO_PUBLIC_KEY || '',
       mercadoPagoWebhookSecret: process.env.MERCADO_PAGO_WEBHOOK_SECRET || '',
       mercadoPagoSandbox: process.env.MERCADO_PAGO_SANDBOX !== 'false',
+
+      stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+      stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
 
       twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuard',
     };

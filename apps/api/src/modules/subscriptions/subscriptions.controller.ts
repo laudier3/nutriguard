@@ -1,7 +1,8 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SubscriptionsService } from './subscriptions.service';
-import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
+import { PlanLimitsService } from '../../common/services/plan-limits.service';
+import { CurrentCompanyId, CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { Public } from '../../common/decorators/public.decorator';
@@ -9,7 +10,10 @@ import { Public } from '../../common/decorators/public.decorator';
 @ApiTags('Subscriptions')
 @Controller('subscriptions')
 export class SubscriptionsController {
-  constructor(private readonly svc: SubscriptionsService) {}
+  constructor(
+    private readonly svc: SubscriptionsService,
+    private readonly limits: PlanLimitsService,
+  ) {}
 
   // Public endpoints
   @Get('plans') @Public()
@@ -57,4 +61,15 @@ export class SubscriptionsController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   async getInvoice(@Param('id') id: string, @CurrentCompanyId() cId: string) { return this.svc.getInvoiceById(id, cId); }
+
+  @Get('usage')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Uso atual do plano (limites e consumo)' })
+  async getUsage(
+    @CurrentCompanyId() cId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.limits.getUsage(cId, user);
+  }
 }

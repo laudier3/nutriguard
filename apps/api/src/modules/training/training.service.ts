@@ -10,8 +10,13 @@ export class TrainingService {
   // ===================================================================
 
   async findAllCourses(companyId: string, query: any) {
-    const { search, status, category, page = 1, limit = 20 } = query;
-    const where: any = { companyId };
+    const search = query.search as string;
+    const status = query.status as string;
+    const category = query.category as string;
+    const page = parseInt(query.page) || 1;
+    const limit = parseInt(query.limit) || 20;
+    const where: any = {};
+    if (companyId) where.companyId = companyId;
     if (search) where.title = { contains: search, mode: 'insensitive' };
     if (status) where.status = status;
     if (category) where.category = category;
@@ -29,7 +34,7 @@ export class TrainingService {
 
   async findCourseById(id: string, companyId: string) {
     const course = await this.prisma.course.findFirst({
-      where: { id, companyId },
+      where: companyId ? { id, companyId } : { id },
       include: { modules: { orderBy: { order: 'asc' } }, _count: { select: { enrollments: true } } },
     });
     if (!course) throw new NotFoundException('Curso não encontrado');
@@ -153,7 +158,6 @@ export class TrainingService {
   async getCertificates(userId: string) {
     return this.prisma.enrollment.findMany({
       where: { userId, completedAt: { not: null } },
-      include: { course: { select: { id: true, title: true, duration: true } } },
       orderBy: { completedAt: 'desc' },
       select: {
         id: true,

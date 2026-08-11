@@ -7,12 +7,14 @@ import { CreateClientDto, UpdateClientDto, ClientQueryDto } from './dto/create-c
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
+import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { CanRead, CanCreate, CanUpdate, CanDelete } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('Clients')
 @ApiBearerAuth()
 @Controller('clients')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) {}
 
@@ -49,6 +51,7 @@ export class ClientsController {
 
   @Post()
   @CanCreate('clients')
+  @CheckPlanLimit('clients')
   @ApiOperation({ summary: 'Criar cliente' })
   async create(
     @CurrentCompanyId() companyId: string,
@@ -160,5 +163,41 @@ export class ClientsController {
     @CurrentCompanyId() companyId: string,
   ) {
     return this.clientsService.deleteFile(clientId, fileId, companyId);
+  }
+
+  // ===================================================================
+  // CHECKLISTS
+  // ===================================================================
+
+  @Get(':id/checklists')
+  @CanRead('clients')
+  @ApiOperation({ summary: 'Listar checklists vinculados ao cliente' })
+  async getChecklists(
+    @Param('id') clientId: string,
+    @CurrentCompanyId() companyId: string,
+  ) {
+    return this.clientsService.getClientChecklists(clientId, companyId);
+  }
+
+  @Post(':id/checklists')
+  @CanUpdate('clients')
+  @ApiOperation({ summary: 'Vincular checklist ao cliente' })
+  async assignChecklist(
+    @Param('id') clientId: string,
+    @CurrentCompanyId() companyId: string,
+    @Body() body: { checklistId: string },
+  ) {
+    return this.clientsService.assignChecklist(clientId, companyId, body.checklistId);
+  }
+
+  @Delete(':id/checklists/:checklistId')
+  @CanDelete('clients')
+  @ApiOperation({ summary: 'Desvincular checklist do cliente' })
+  async removeChecklist(
+    @Param('id') clientId: string,
+    @Param('checklistId') checklistId: string,
+    @CurrentCompanyId() companyId: string,
+  ) {
+    return this.clientsService.removeChecklist(clientId, checklistId, companyId);
   }
 }

@@ -43,4 +43,13 @@ export class CompaniesController {
   ) {
     return this.companiesService.updateSettings(companyId, settings);
   }
+
+  @Patch('logo')
+  @ApiOperation({ summary: 'Atualizar logo da empresa' })
+  async updateLogo(
+    @CurrentCompanyId() companyId: string,
+    @Body() body: { logo: string },
+  ) {
+    return this.companiesService.updateLogo(companyId, body.logo);
+  }
 }

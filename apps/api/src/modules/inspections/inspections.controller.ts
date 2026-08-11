@@ -11,12 +11,14 @@ import {
 import { CurrentUser, JwtPayload, CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
+import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { CanRead, CanCreate, CanUpdate, CanDelete } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('Inspections')
 @ApiBearerAuth()
 @Controller('inspections')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class InspectionsController {
   constructor(private readonly inspectionsService: InspectionsService) {}
 
@@ -46,6 +48,7 @@ export class InspectionsController {
 
   @Post()
   @CanCreate('inspections')
+  @CheckPlanLimit('inspections')
   @ApiOperation({ summary: 'Criar inspeção' })
   async create(
     @CurrentCompanyId() companyId: string,

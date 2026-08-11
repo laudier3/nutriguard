@@ -16,6 +16,11 @@ export class SuppliersController {
   @Get() @CanRead('suppliers')
   async findAll(@CurrentCompanyId() cId: string, @Query() q: any) { return this.svc.findAll(cId, q); }
 
+  // Must be BEFORE :id to avoid route conflict
+  @Get('cnpj-lookup/:cnpj') @CanCreate('suppliers')
+  @ApiOperation({ summary: 'Consultar CNPJ na Brasil API' })
+  async cnpjLookup(@Param('cnpj') cnpj: string) { return this.svc.lookupCnpj(cnpj); }
+
   @Get(':id') @CanRead('suppliers')
   async findById(@Param('id') id: string, @CurrentCompanyId() cId: string) { return this.svc.findById(id, cId); }
 

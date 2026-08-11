@@ -1,154 +1,187 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import {
-  ArrowLeft, CheckCircle2, CreditCard, QrCode, Barcode, Shield,
-  Sparkles, Lock, Percent,
-} from 'lucide-react';
+import { ArrowLeft, CreditCard, Shield, Loader2, AlertCircle, Tag, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
-import { cn, formatCurrency } from '@/lib/utils';
-import { toast } from 'sonner';
-
-const paymentMethods = [
-  { id: 'pix', name: 'PIX', icon: QrCode, description: 'Pagamento instantâneo via QR Code' },
-  { id: 'credit_card', name: 'Cartão de Crédito', icon: CreditCard, description: 'Até 12x sem juros' },
-  { id: 'boleto', name: 'Boleto', icon: Barcode, description: 'Vencimento em 3 dias úteis' },
-];
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { paymentsApi, subscriptionsApi } from '@/lib/api-services';
+import { formatCurrency } from '@/lib/utils';
 
 export default function CheckoutPage() {
-  const [step, setStep] = useState<'plan' | 'payment' | 'processing' | 'done'>('payment');
-  const [selectedMethod, setSelectedMethod] = useState('pix');
-  const [couponCode, setCouponCode] = useState('');
-  const [couponApplied, setCouponApplied] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const params = useSearchParams();
+  const planId = params.get('plan') || '';
+  const cycle = (params.get('cycle') || 'MONTHLY') as 'MONTHLY' | 'YEARLY';
 
-  const plan = { name: 'Profissional', price: 247, billingCycle: 'MONTHLY' };
-  const discount = couponApplied ? 24.70 : 0;
-  const total = plan.price - discount;
+  const [plan, setPlan] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponValid, setCouponValid] = useState<boolean | null>(null);
+  const [couponDiscount, setCouponDiscount] = useState<number>(0);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
 
-  const handleApplyCoupon = () => {
-    if (!couponCode) { toast.error('Digite um código de cupom'); return; }
-    setCouponApplied(true);
-    toast.success('Cupom aplicado! 10% de desconto');
-  };
+  useEffect(() => {
+    const fetchPlan = async () => {
+      if (!planId) {
+        setError('Plano não especificado');
+        setLoading(false);
+        return;
+      }
+      try {
+        const { data } = await subscriptionsApi.getPlanById(planId);
+        setPlan(data);
+      } catch {
+        setError('Plano não encontrado');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchPlan();
+  }, [planId]);
 
-  const handlePay = async () => {
-    setIsLoading(true);
-    setStep('processing');
-    // Simulate payment processing
-    await new Promise((r) => setTimeout(r, 2000));
-
-    if (selectedMethod === 'pix') {
-      toast.success('QR Code PIX gerado!');
-      setStep('done');
-    } else {
-      toast.success('Pagamento aprovado!');
-      router.push('/dashboard');
+  const handleValidateCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setValidatingCoupon(true);
+    try {
+      const { data } = await subscriptionsApi.validateCoupon({ code: couponCode });
+      setCouponValid(true);
+      setCouponDiscount(data.discount || 0);
+    } catch {
+      setCouponValid(false);
+      setCouponDiscount(0);
+    } finally {
+      setValidatingCoupon(false);
     }
-    setIsLoading(false);
   };
+
+  const handleCheckout = async () => {
+    if (!plan) return;
+    setSubmitting(true);
+    try {
+      const { data } = await paymentsApi.createCheckout({
+        planId: plan.id,
+        billingCycle: cycle,
+        couponCode: couponValid ? couponCode : undefined,
+      });
+      // Redirect to Stripe Checkout
+      if (data.url) {
+        window.location.href = data.url;
+      }
+    } catch (err: any) {
+      alert('Erro ao iniciar checkout: ' + (err?.response?.data?.message || err?.message));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  }
+
+  if (error || !plan) {
+    return (
+      <div className="max-w-2xl mx-auto py-10">
+        <Card className="border-destructive/50 bg-destructive/5">
+          <CardContent className="p-6 flex flex-col items-center text-center gap-4">
+            <AlertCircle className="h-10 w-10 text-destructive" />
+            <p className="text-sm font-medium text-destructive">{error || 'Plano não encontrado'}</p>
+            <Button variant="ghost" onClick={() => router.push('/subscriptions/plans')}><ArrowLeft className="h-4 w-4 mr-2" />Ver Planos</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const price = cycle === 'YEARLY' ? (plan.yearlyPrice || plan.monthlyPrice * 0.8) : plan.monthlyPrice;
+  const yearlyTotal = cycle === 'YEARLY' ? price * 12 : 0;
+  const discountAmount = couponDiscount > 0 ? price * (couponDiscount / 100) : 0;
+  const finalPrice = price - discountAmount;
+  const finalYearlyTotal = cycle === 'YEARLY' ? finalPrice * 12 : 0;
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-4">
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-xl mx-auto space-y-6">
+      <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Checkout</h1>
-          <p className="text-muted-foreground">Finalize sua assinatura</p>
+          <h1 className="text-2xl font-bold text-foreground">Finalizar Assinatura</h1>
+          <p className="text-muted-foreground mt-1">Pagamento seguro via Stripe</p>
         </div>
       </div>
 
-      {/* Order Summary */}
       <Card>
-        <CardHeader><CardTitle>Resumo do Pedido</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><Sparkles className="h-4 w-4" /> Resumo do Pedido</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
           <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Plano {plan.name}</span>
-            <span className="text-foreground font-medium">{formatCurrency(plan.price)}/mês</span>
+            <span className="text-muted-foreground">Plano</span>
+            <span className="font-medium text-foreground">{plan.name}</span>
           </div>
-          {couponApplied && (
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Ciclo</span>
+            <span className="font-medium text-foreground">{cycle === 'YEARLY' ? 'Anual' : 'Mensal'}</span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Valor base</span>
+            <span className="font-medium text-foreground">{formatCurrency(price)}/mês</span>
+          </div>
+          {cycle === 'YEARLY' && (
             <div className="flex justify-between text-sm">
-              <span className="text-success flex items-center gap-1"><Percent className="h-3.5 w-3.5" /> Cupom aplicado</span>
-              <span className="text-success">-{formatCurrency(discount)}</span>
+              <span className="text-muted-foreground">Subtotal anual (12 meses)</span>
+              <span className="font-bold text-foreground">{formatCurrency(yearlyTotal)}</span>
             </div>
           )}
-          <div className="flex justify-between pt-3 border-t text-base">
-            <span className="font-semibold text-foreground">Total</span>
-            <span className="font-bold text-foreground">{formatCurrency(total)}/mês</span>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Coupon */}
-      {!couponApplied && (
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <Input placeholder="Código do cupom" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} className="flex-1" />
-              <Button variant="outline" onClick={handleApplyCoupon}>Aplicar</Button>
+          {plan.trialDays > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Teste grátis</span>
+              <span className="font-medium text-success">{plan.trialDays} dias</span>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          )}
+          <hr className="border-border" />
 
-      {/* Payment Methods */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Método de Pagamento</CardTitle>
-          <CardDescription>Escolha como deseja pagar</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {paymentMethods.map((method) => (
-            <button
-              key={method.id}
-              onClick={() => setSelectedMethod(method.id)}
-              className={cn(
-                'w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all text-left',
-                selectedMethod === method.id ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/30',
-              )}
-            >
-              <method.icon className={cn('h-8 w-8', selectedMethod === method.id ? 'text-primary' : 'text-muted-foreground')} />
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-foreground">{method.name}</p>
-                <p className="text-xs text-muted-foreground">{method.description}</p>
+          {/* Coupon */}
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-foreground flex items-center gap-1"><Tag className="h-3.5 w-3.5" /> Cupom de desconto</label>
+            <div className="flex gap-2">
+              <Input placeholder="Código do cupom" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); setCouponValid(null); }} disabled={couponValid === true} />
+              <Button variant="outline" size="sm" onClick={handleValidateCoupon} disabled={validatingCoupon || !couponCode.trim() || couponValid === true}>
+                {validatingCoupon ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aplicar'}
+              </Button>
+            </div>
+            {couponValid === true && <p className="text-xs text-success">{couponDiscount}% de desconto aplicado!</p>}
+            {couponValid === false && <p className="text-xs text-destructive">Cupom inválido ou expirado.</p>}
+          </div>
+
+          <hr className="border-border" />
+          {cycle === 'YEARLY' ? (
+            <>
+              <div className="flex justify-between text-lg font-bold">
+                <span className="text-foreground">Total anual</span>
+                <span className="text-foreground">{formatCurrency(finalYearlyTotal)}</span>
               </div>
-              <div className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center', selectedMethod === method.id ? 'border-primary bg-primary' : 'border-border')}>
-                {selectedMethod === method.id && <div className="w-2 h-2 rounded-full bg-white" />}
-              </div>
-            </button>
-          ))}
+              <p className="text-xs text-muted-foreground text-right">
+                12 parcelas de {formatCurrency(finalPrice)}/mês
+              </p>
+            </>
+          ) : (
+            <div className="flex justify-between text-lg font-bold">
+              <span className="text-foreground">Total</span>
+              <span className="text-foreground">{formatCurrency(finalPrice)}<span className="text-sm font-normal text-muted-foreground">/mês</span></span>
+            </div>
+          )}
+
+          <Button variant="gradient" className="w-full" onClick={handleCheckout} disabled={submitting}>
+            {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
+            Finalizar Pagamento via Stripe
+          </Button>
+          <p className="text-xs text-muted-foreground text-center flex items-center justify-center gap-1">
+            <Shield className="h-3 w-3" /> Pagamento seguro processado pelo Stripe
+          </p>
         </CardContent>
       </Card>
-
-      {/* PIX QR Code (when PIX is selected and paid) */}
-      {selectedMethod === 'pix' && step === 'done' && (
-        <Card className="text-center">
-          <CardContent className="p-8">
-            <QrCode className="w-40 h-40 mx-auto text-primary mb-4" />
-            <p className="text-sm font-semibold text-foreground mb-2">Escaneie o QR Code</p>
-            <p className="text-xs text-muted-foreground mb-4">Use o app do seu banco para pagar</p>
-            <Button variant="outline" size="sm">Copiar código PIX</Button>
-            <p className="text-xs text-muted-foreground mt-4">O pagamento é confirmado em até 30 segundos</p>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Pay button */}
-      {step === 'payment' && (
-        <div className="space-y-3">
-          <Button variant="gradient" size="lg" className="w-full" loading={isLoading} onClick={handlePay}>
-            <Lock className="h-4 w-4 mr-2" /> Pagar {formatCurrency(total)}
-          </Button>
-          <p className="text-xs text-center text-muted-foreground flex items-center justify-center gap-1">
-            <Shield className="h-3 w-3" /> Pagamento seguro via Mercado Pago
-          </p>
-        </div>
-      )}
     </motion.div>
   );
 }

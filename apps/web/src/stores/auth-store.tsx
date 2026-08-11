@@ -1,7 +1,16 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { authApi } from '@/lib/api';
+import { api, authApi } from '@/lib/api';
+import type { PlanFeatures } from '@/lib/access-control';
+
+export interface UserPlan {
+  id: string;
+  name: string;
+  slug: string;
+  plan: string;
+  features: PlanFeatures;
+}
 
 export interface User {
   id: string;
@@ -11,8 +20,10 @@ export interface User {
   companyId: string | null;
   avatar?: string;
   phone?: string;
+  whatsapp?: string;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
+  plan?: UserPlan;
 }
 
 interface AuthState {
@@ -20,11 +31,17 @@ interface AuthState {
   isLoading: boolean;
   isAuthenticated: boolean;
   requiresTwoFactor: boolean;
+  twoFactorUserId: string | null;
   tempToken: string | null;
 }
 
+interface LoginResult {
+  requiresTwoFactor: boolean;
+  userId?: string;
+}
+
 interface AuthContextType extends AuthState {
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginResult>;
   register: (data: { email: string; name: string; password: string; companyName?: string }) => Promise<void>;
   logout: () => Promise<void>;
   completeTwoFactor: (userId: string, token: string) => Promise<void>;
@@ -39,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoading: true,
     isAuthenticated: false,
     requiresTwoFactor: false,
+    twoFactorUserId: null,
     tempToken: null,
   });
 
@@ -62,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               isLoading: false,
               isAuthenticated: true,
               requiresTwoFactor: false,
+              twoFactorUserId: null,
               tempToken: null,
             });
             return;
@@ -79,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     checkSession();
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
     const { data } = await authApi.login({ email, password });
 
     if (data.requiresTwoFactor) {
@@ -88,9 +107,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading: false,
         isAuthenticated: false,
         requiresTwoFactor: true,
+        twoFactorUserId: data.userId,
         tempToken: data.tempToken,
       });
-      return;
+      return { requiresTwoFactor: true, userId: data.userId };
     }
 
     localStorage.setItem('access_token', data.accessToken);
@@ -102,8 +122,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading: false,
       isAuthenticated: true,
       requiresTwoFactor: false,
+      twoFactorUserId: null,
       tempToken: null,
     });
+
+    return { requiresTwoFactor: false };
   }, []);
 
   const register = useCallback(async (registerData: {
@@ -131,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading: false,
         isAuthenticated: false,
         requiresTwoFactor: false,
+        twoFactorUserId: null,
         tempToken: null,
       });
     }
@@ -148,22 +172,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading: false,
       isAuthenticated: true,
       requiresTwoFactor: false,
+      twoFactorUserId: null,
       tempToken: null,
     });
   }, []);
 
-  const refreshUser = useCallback(async () => {
-    if (state.user) {
-      const storedUser = localStorage.getItem('user_data');
-      if (storedUser) {
-        try {
-          setState((prev) => ({ ...prev, user: JSON.parse(storedUser) }));
-        } catch {
-          // Invalid JSON
-        }
-      }
+  // Listen for silent token refresh updates
+  useEffect(() => {
+    const onUserRefreshed = (e: Event) => {
+      const fresh = (e as CustomEvent).detail;
+      if (!fresh) return;
+      setState((prev) => ({ ...prev, user: fresh }));
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('auth:user-refreshed', onUserRefreshed);
     }
-  }, [state.user]);
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('auth:user-refreshed', onUserRefreshed);
+      }
+    };
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    if (!state.user?.id) return;
+    try {
+      const { data } = await authApi.getMe();
+      if (data) {
+        localStorage.setItem('user_data', JSON.stringify(data));
+        setState((prev) => ({ ...prev, user: data }));
+      }
+    } catch {
+      // Silently fail — keep existing user state
+    }
+  }, [state.user?.id]);
 
   return (
     <AuthContext.Provider

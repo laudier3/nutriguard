@@ -2,78 +2,184 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { DollarSign, TrendingUp, TrendingDown, Plus, Search, ArrowUpDown, CalendarDays, Download } from 'lucide-react';
+import { TrendingUp, TrendingDown, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardHeader, CardContent, CardTitle } from '@/components/ui/card';
+import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
+import { PageHeader } from '@/components/ui/page-header';
+import { StatCard } from '@/components/ui/stat-card';
+import { FilterBar } from '@/components/ui/filter-bar';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton, SkeletonCard } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/error-state';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useFinancialTransactions, useCashFlow } from '@/hooks/use-financial';
 import { cn, formatCurrency } from '@/lib/utils';
 
-const summary = { revenue: 28450, expenses: 18720, balance: 9730, pendingIncome: 12500, pendingExpenses: 4300 };
-
-const transactions = [
-  { id: '1', description: 'Mensalidade - Consultoria Sabor & Arte', type: 'REVENUE', category: 'Consultoria', amount: 2500, dueDate: '2026-07-15', status: 'PAID' },
-  { id: '2', description: 'Mensalidade - Padaria Pão Dourado', type: 'REVENUE', category: 'Consultoria', amount: 1800, dueDate: '2026-07-15', status: 'PAID' },
-  { id: '3', description: 'Aluguel Sala Comercial', type: 'EXPENSE', category: 'Infraestrutura', amount: 3200, dueDate: '2026-07-10', status: 'PAID' },
-  { id: '4', description: 'Material de Escritório', type: 'EXPENSE', category: 'Material', amount: 450, dueDate: '2026-07-20', status: 'PENDING' },
-  { id: '5', description: 'Consultoria Extra - Buffet Festas', type: 'REVENUE', category: 'Consultoria', amount: 3500, dueDate: '2026-08-05', status: 'PENDING' },
-  { id: '6', description: 'Software Licenças', type: 'EXPENSE', category: 'TI', amount: 890, dueDate: '2026-07-05', status: 'PAID' },
-  { id: '7', description: 'Treinamento In Company', type: 'REVENUE', category: 'Treinamento', amount: 4800, dueDate: '2026-07-28', status: 'PAID' },
-];
-
 export default function FinancialPage() {
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+
+  const {
+    data: transactions = [],
+    isLoading: txLoading,
+    error: txError,
+    refetch: refetchTx,
+  } = useFinancialTransactions({ search: search || undefined, limit: 20 });
+
+  const {
+    data: cashFlow,
+    isLoading: cfLoading,
+    error: cfError,
+  } = useCashFlow();
+
+  const isLoading = txLoading || cfLoading;
+  const error = txError || cfError;
+
+  const summary = cashFlow || { revenue: 0, expenses: 0, balance: 0 };
+
+  const typeOptions = [
+    { value: '', label: 'Todos' },
+    { value: 'REVENUE', label: 'Receitas' },
+    { value: 'EXPENSE', label: 'Despesas' },
+  ];
+
+  const filteredTransactions = typeFilter
+    ? (Array.isArray(transactions) ? transactions : []).filter((t: any) => t.type === typeFilter)
+    : transactions;
+
+  if (error && !isLoading) {
+    return (
+      <ErrorState
+        title="Erro ao carregar dados financeiros"
+        message={(error as any)?.message || 'Não foi possível carregar as informações.'}
+        onRetry={() => { refetchTx(); }}
+      />
+    );
+  }
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div><h1 className="text-3xl font-bold text-foreground">Financeiro</h1><p className="text-muted-foreground mt-1">Fluxo de caixa, receitas e despesas</p></div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm"><Download className="h-4 w-4 mr-1" /> Exportar</Button>
-          <Button variant="gradient" size="sm"><Plus className="h-4 w-4 mr-2" /> Nova Transação</Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Financeiro"
+        description="Fluxo de caixa, receitas e despesas"
+      >
+        <Button variant="gradient" size="sm">
+          <Plus className="h-4 w-4 mr-2" /> Nova Transação
+        </Button>
+      </PageHeader>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {[
-          { label: 'Receitas (mês)', value: formatCurrency(summary.revenue), icon: TrendingUp, color: 'text-success', bg: 'bg-success/10' },
-          { label: 'Despesas (mês)', value: formatCurrency(summary.expenses), icon: TrendingDown, color: 'text-destructive', bg: 'bg-destructive/10' },
-          { label: 'Saldo', value: formatCurrency(summary.balance), icon: DollarSign, color: 'text-primary', bg: 'bg-primary/10' },
-          { label: 'A Receber', value: formatCurrency(summary.pendingIncome), icon: CalendarDays, color: 'text-amber-500', bg: 'bg-amber-500/10' },
-        ].map(({ label, value, icon: Icon, color, bg }) => (
-          <Card key={label}><CardContent className="p-4"><div className={cn('flex items-center justify-center w-10 h-10 rounded-xl mb-3', bg)}><Icon className={cn('h-5 w-5', color)} /></div><p className="text-2xl font-bold text-foreground">{value}</p><p className="text-xs text-muted-foreground mt-1">{label}</p></CardContent></Card>
-        ))}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {isLoading ? (
+          Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
+        ) : (
+          <>
+            <StatCard
+              label="Receitas (mês)"
+              value={formatCurrency(summary.revenue || 0)}
+              icon={TrendingUp}
+              variant="success"
+            />
+            <StatCard
+              label="Despesas (mês)"
+              value={formatCurrency(summary.expenses || 0)}
+              icon={TrendingDown}
+              variant="destructive"
+            />
+            <StatCard
+              label="Saldo"
+              value={formatCurrency(summary.balance || 0)}
+              icon={TrendingUp}
+              variant={summary.balance >= 0 ? 'default' : 'destructive'}
+            />
+          </>
+        )}
       </div>
 
       {/* Transactions */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Transações Recentes</CardTitle>
-          <div className="flex gap-2">
-            <Input placeholder="Buscar..." icon={<Search className="h-4 w-4" />} className="w-48" />
-            <Button variant="outline" size="sm"><ArrowUpDown className="h-4 w-4 mr-1" /> Filtrar</Button>
+          <div>
+            <CardTitle>Transações Recentes</CardTitle>
+            <CardDescription>Últimas movimentações financeiras</CardDescription>
           </div>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {transactions.map((t) => (
-            <div key={t.id} className="flex items-center justify-between p-3 rounded-lg hover:bg-muted/50 transition-colors">
-              <div className="flex items-center gap-3">
-                <div className={cn('flex items-center justify-center w-10 h-10 rounded-lg', t.type === 'REVENUE' ? 'bg-success/10' : 'bg-destructive/10')}>
-                  {t.type === 'REVENUE' ? <TrendingUp className="h-5 w-5 text-success" /> : <TrendingDown className="h-5 w-5 text-destructive" />}
+        <CardContent>
+          <FilterBar
+            searchPlaceholder="Buscar transações..."
+            searchValue={search}
+            onSearchChange={setSearch}
+            filters={[
+              {
+                key: 'type',
+                label: 'Tipo',
+                options: typeOptions,
+              },
+            ]}
+            filterValues={{ type: typeFilter }}
+            onFilterChange={(key, value) => { if (key === 'type') setTypeFilter(value); }}
+            className="mb-4"
+          />
+
+          <div className="space-y-2">
+            {isLoading && (
+              Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-3 py-3">
+                  <Skeleton variant="circular" className="w-10 h-10" />
+                  <div className="flex-1 space-y-1">
+                    <Skeleton variant="text" className="w-1/3" />
+                    <Skeleton variant="text" className="w-1/2" />
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-foreground">{t.description}</p>
-                  <p className="text-xs text-muted-foreground">{t.category} · {new Date(t.dueDate).toLocaleDateString('pt-BR')}</p>
+              ))
+            )}
+
+            {!isLoading && filteredTransactions.length === 0 && (
+              <EmptyState
+                icon={TrendingUp}
+                title="Nenhuma transação encontrada"
+                description={search || typeFilter ? 'Tente alterar os filtros de busca.' : 'Cadastre sua primeira transação.'}
+              />
+            )}
+
+            {!isLoading && filteredTransactions.map((t: any) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between p-3 rounded-lg hover:bg-muted/50 transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <div className={cn(
+                    'flex items-center justify-center w-10 h-10 rounded-lg',
+                    t.type === 'REVENUE' ? 'bg-success/10' : 'bg-destructive/10',
+                  )}>
+                    {t.type === 'REVENUE' ? (
+                      <TrendingUp className="h-5 w-5 text-success" />
+                    ) : (
+                      <TrendingDown className="h-5 w-5 text-destructive" />
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">{t.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t.category}
+                      {t.dueDate && ` · ${new Date(t.dueDate).toLocaleDateString('pt-BR')}`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={cn(
+                    'text-sm font-bold',
+                    t.type === 'REVENUE' ? 'text-success' : 'text-destructive',
+                  )}>
+                    {t.type === 'REVENUE' ? '+' : '-'}{formatCurrency(t.amount)}
+                  </span>
+                  <Badge variant={t.status === 'PAID' ? 'success' : 'warning'}>
+                    {t.status === 'PAID' ? 'Pago' : 'Pendente'}
+                  </Badge>
                 </div>
               </div>
-              <div className="flex items-center gap-3">
-                <span className={cn('text-sm font-bold', t.type === 'REVENUE' ? 'text-success' : 'text-destructive')}>
-                  {t.type === 'REVENUE' ? '+' : '-'}{formatCurrency(t.amount)}
-                </span>
-                <span className={cn('text-xs px-2 py-0.5 rounded-full', t.status === 'PAID' ? 'bg-success/10 text-success' : 'bg-amber-500/10 text-amber-500')}>
-                  {t.status === 'PAID' ? 'Pago' : 'Pendente'}
-                </span>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </CardContent>
       </Card>
     </motion.div>

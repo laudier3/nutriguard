@@ -4,12 +4,14 @@ import { RecipesService } from './recipes.service';
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
+import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { CanRead, CanCreate, CanUpdate } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('Recipes')
 @ApiBearerAuth()
 @Controller('recipes')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class RecipesController {
   constructor(private readonly recipesService: RecipesService) {}
 
@@ -27,6 +29,7 @@ export class RecipesController {
 
   @Post()
   @CanCreate('recipes')
+  @CheckPlanLimit('recipes')
   async create(@CurrentCompanyId() companyId: string, @Body() body: any) {
     return this.recipesService.create(companyId, body);
   }

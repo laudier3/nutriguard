@@ -12,12 +12,14 @@ import {
 import { CurrentUser, JwtPayload, CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
+import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { CanRead, CanCreate, CanUpdate, CanDelete } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('Checklists')
 @ApiBearerAuth()
 @Controller('checklists')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class ChecklistsController {
   constructor(private readonly checklistsService: ChecklistsService) {}
 
@@ -51,6 +53,7 @@ export class ChecklistsController {
 
   @Post()
   @CanCreate('checklists')
+  @CheckPlanLimit('checklists')
   @ApiOperation({ summary: 'Criar checklist' })
   async create(
     @CurrentCompanyId() companyId: string,

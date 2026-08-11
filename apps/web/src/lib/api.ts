@@ -69,11 +69,18 @@ api.interceptors.response.use(
           refreshToken,
         });
 
-        const { accessToken, refreshToken: newRefreshToken } = data;
+        const { accessToken, refreshToken: newRefreshToken, user: refreshedUser } = data;
 
         localStorage.setItem('access_token', accessToken);
         if (newRefreshToken) {
           localStorage.setItem('refresh_token', newRefreshToken);
+        }
+        // Update cached user data with fresh plan features
+        if (refreshedUser) {
+          localStorage.setItem('user_data', JSON.stringify(refreshedUser));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('auth:user-refreshed', { detail: refreshedUser }));
+          }
         }
 
         processQueue(null, accessToken);
@@ -125,6 +132,8 @@ export const authApi = {
 
   resendVerification: (email: string) =>
     api.post('/auth/resend-verification', { email }),
+
+  getMe: () => api.get('/auth/me'),
 
   getSessions: () => api.get('/auth/sessions'),
 

@@ -11,6 +11,7 @@ import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import * as speakeasy from 'speakeasy';
+import * as QRCode from 'qrcode';
 import { v4 as uuid } from 'uuid';
 import { ConfigService } from '../../config/config.service';
 import { RegisterDto } from './dto/register.dto';
@@ -138,15 +139,46 @@ export class AuthService {
   }
 
   // ===================================================================
+  // PLAN LOOKUP (shared helper)
+  // ===================================================================
+
+  private async getUserPlan(user: any) {
+    if (!user.companyId) return null;
+    const subscription = await this.prisma.subscription.findUnique({
+      where: { companyId: user.companyId },
+      include: { plan: true },
+    });
+    if (!subscription?.plan) return null;
+    return {
+      id: subscription.plan.id,
+      name: subscription.plan.name,
+      slug: subscription.plan.slug,
+      plan: subscription.plan.plan,
+      features: subscription.plan.features,
+    };
+  }
+
+  // ===================================================================
   // TOKEN GENERATION
   // ===================================================================
 
   private async generateTokens(user: any, ip: string, userAgent: string) {
+    const planData = await this.getUserPlan(user);
+
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
       companyId: user.companyId,
+      plan: planData
+        ? {
+            id: planData.id,
+            name: planData.name,
+            slug: planData.slug,
+            plan: planData.plan,
+            features: planData.features,
+          }
+        : undefined,
       permissions: [],
     };
 
@@ -196,6 +228,7 @@ export class AuthService {
         phone: user.phone,
         emailVerified: user.emailVerified,
         twoFactorEnabled: user.twoFactorEnabled,
+        plan: planData,
       },
       session: {
         id: session.id,
@@ -394,10 +427,26 @@ export class AuthService {
       throw new NotFoundException('Usuário não encontrado');
     }
 
+    if (user.twoFactorEnabled) {
+      throw new BadRequestException('2FA já está habilitado');
+    }
+
+    const appName = this.config.get('twoFactorAppName');
     const secret = speakeasy.generateSecret({
-      name: `${this.config.get('twoFactorAppName')}:${user.email}`,
+      name: `${appName}:${user.email}`,
     });
 
+    // Generate otpauth URL
+    const otpauthUrl = `otpauth://totp/${encodeURIComponent(appName)}:${encodeURIComponent(user.email)}?secret=${secret.base32}&issuer=${encodeURIComponent(appName)}`;
+
+    // Generate actual QR code image as data URL
+    const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl, {
+      width: 250,
+      margin: 2,
+      color: { dark: '#000000', light: '#ffffff' },
+    });
+
+    // Store the secret temporarily (not yet verified)
     await this.prisma.user.update({
       where: { id: userId },
       data: { twoFactorSecret: secret.base32 },
@@ -405,8 +454,8 @@ export class AuthService {
 
     return {
       secret: secret.base32,
-      otpauthUrl: secret.otpauth_url,
-      qrCode: `otpauth://totp/${encodeURIComponent(this.config.get('twoFactorAppName'))}:${encodeURIComponent(user.email)}?secret=${secret.base32}&issuer=${encodeURIComponent(this.config.get('twoFactorAppName'))}`,
+      otpauthUrl,
+      qrCode: qrCodeDataUrl, // Actual PNG data URL for <img> display
     };
   }
 
@@ -475,6 +524,27 @@ export class AuthService {
   // ===================================================================
   // SESSION MANAGEMENT
   // ===================================================================
+
+  async getMe(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+
+    const planData = await this.getUserPlan(user);
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      companyId: user.companyId,
+      avatar: user.avatar,
+      phone: user.phone,
+      whatsapp: user.whatsapp,
+      emailVerified: user.emailVerified,
+      twoFactorEnabled: user.twoFactorEnabled,
+      plan: planData,
+    };
+  }
 
   async getSessions(userId: string) {
     return this.prisma.session.findMany({

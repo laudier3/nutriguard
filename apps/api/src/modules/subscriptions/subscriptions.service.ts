@@ -1,10 +1,20 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { StripeService } from '../payments/stripe.service';
 
 @Injectable()
 export class SubscriptionsService {
   private readonly logger = new Logger(SubscriptionsService.name);
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    @Inject(forwardRef(() => StripeService)) private readonly stripeService?: StripeService,
+  ) {}
+
+  // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
+  private cw(companyId: string | null): { companyId?: string } {
+    return companyId ? { companyId } : {};
+  }
+
 
   // ===================================================================
   // PLANS (Admin)
@@ -34,7 +44,8 @@ export class SubscriptionsService {
   // ===================================================================
 
   async getCurrentSubscription(companyId: string) {
-    const sub = await this.prisma.subscription.findUnique({
+    if (!companyId) return null;
+    const sub = await this.prisma.subscription.findFirst({
       where: { companyId },
       include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 5 } },
     });
@@ -45,7 +56,7 @@ export class SubscriptionsService {
     const plan = await this.getPlanById(data.planId);
 
     // Check existing subscription
-    const existing = await this.prisma.subscription.findUnique({ where: { companyId } });
+    const existing = await this.prisma.subscription.findFirst({ where: { companyId } });
     if (existing) throw new BadRequestException('Empresa já possui assinatura');
 
     // Validate coupon
@@ -91,8 +102,19 @@ export class SubscriptionsService {
     const sub = await this.getCurrentSubscription(companyId);
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
 
+    // Cancel on Stripe if there's a Stripe subscription
+    if (sub.stripeSubscriptionId && this.stripeService) {
+      try {
+        await this.stripeService.cancelSubscription(sub.stripeSubscriptionId);
+        this.logger.log(`Cancelled Stripe subscription ${sub.stripeSubscriptionId}`);
+      } catch (err: any) {
+        this.logger.error(`Failed to cancel Stripe subscription: ${err.message}`);
+        // Continue with local cancellation even if Stripe fails
+      }
+    }
+
     return this.prisma.subscription.update({
-      where: { companyId },
+      where: { id: sub.id },
       data: {
         cancelAtPeriodEnd: true,
         cancellationReason: reason,
@@ -103,11 +125,12 @@ export class SubscriptionsService {
   }
 
   async reactivateSubscription(companyId: string) {
-    const sub = await this.prisma.subscription.findUnique({ where: { companyId } });
+    if (!companyId) throw new BadRequestException('Company ID is required');
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
 
     return this.prisma.subscription.update({
-      where: { companyId },
+      where: { id: sub.id },
       data: { cancelAtPeriodEnd: false, status: 'ACTIVE', cancellationReason: null },
     });
   }
@@ -124,7 +147,6 @@ export class SubscriptionsService {
     const newPrice = sub.billingCycle === 'YEARLY' ? (newPlan.yearlyPrice || newPlan.monthlyPrice || 0) : (newPlan.monthlyPrice || 0);
 
     await this.prisma.subscription.update({ where: { companyId }, data: { planId: newPlanId } });
-    await this.prisma.company.update({ where: { id: companyId }, data: { planId: newPlanId } });
 
     return { message: 'Plano atualizado com sucesso', previousPlan: oldPlan.name, newPlan: newPlan.name };
   }
@@ -167,7 +189,7 @@ export class SubscriptionsService {
 
   async getInvoices(companyId: string) {
     const invoices = await this.prisma.invoice.findMany({
-      where: { companyId },
+      where: this.cw(companyId),
       orderBy: { dueDate: 'desc' },
       include: { payments: { select: { id: true, status: true, amount: true } } },
     });
@@ -175,7 +197,7 @@ export class SubscriptionsService {
   }
 
   async getInvoiceById(id: string, companyId: string) {
-    const invoice = await this.prisma.invoice.findFirst({ where: { id, companyId }, include: { payments: true } });
+    const invoice = await this.prisma.invoice.findFirst({ where: { id, ...this.cw(companyId) }, include: { payments: true } });
     if (!invoice) throw new NotFoundException('Fatura não encontrada');
     return invoice;
   }
