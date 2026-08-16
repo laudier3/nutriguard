@@ -255,6 +255,42 @@ async function main() {
   }
 
   // ===================================================================
+  // ADMIN COMPANY (SUPER_ADMIN precisa de empresa para usar os módulos)
+  // ===================================================================
+
+  const adminCompany = await prisma.company.upsert({
+    where: { slug: 'nutriguard-administracao' },
+    create: {
+      name: 'NutriGuard Administração',
+      slug: 'nutriguard-administracao',
+      status: 'ACTIVE',
+    },
+    update: {},
+  });
+
+  await prisma.user.update({
+    where: { email: 'admin@nutriguard.com.br' },
+    data: { companyId: adminCompany.id },
+  });
+
+  const professionalPlan = await prisma.plan.findUnique({ where: { slug: 'professional' } });
+  if (professionalPlan) {
+    await prisma.subscription.upsert({
+      where: { companyId: adminCompany.id },
+      create: {
+        companyId: adminCompany.id,
+        planId: professionalPlan.id,
+        status: 'ACTIVE',
+        billingCycle: BillingCycle.MONTHLY,
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: new Date(Date.now() + 365 * 86400000),
+      },
+      update: {},
+    });
+    console.log(`✅ Admin subscription: Professional plan linked to ${adminCompany.name}`);
+  }
+
+  // ===================================================================
   // COUPONS
   // ===================================================================
 

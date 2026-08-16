@@ -1,15 +1,24 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useTheme } from 'next-themes';
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
 import {
-  Search, Sun, Moon, Bell, LogOut, User, Settings,
-  ChevronDown, Command, Menu,
-} from 'lucide-react';
-import { useAuth } from '@/stores/auth-store';
-import { useMobileSidebar } from '@/stores/mobile-sidebar-store';
-import { cn, getInitials, getFileViewUrl } from '@/lib/utils';
+  Search,
+  Sun,
+  Moon,
+  Bell,
+  LogOut,
+  User,
+  Settings,
+  ChevronDown,
+  Command,
+  Menu,
+} from "lucide-react";
+import { useAuth } from "@/stores/auth-store";
+import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
+import { GlobalSearch } from "@/components/shared/global-search";
+import { cn, getInitials, getFileViewUrl } from "@/lib/utils";
 
 export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -20,8 +29,20 @@ export function Header() {
 
   const handleLogout = async () => {
     await logout();
-    router.push('/login');
+    router.push("/login");
   };
+
+  // Atalho global ⌘K / Ctrl+K — abre/fecha a busca
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const { toggle } = useMobileSidebar();
 
@@ -34,14 +55,16 @@ export function Header() {
           onClick={toggle}
           className="lg:hidden flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200 flex-shrink-0"
           aria-label="Abrir menu"
+          data-no-loading
         >
           <Menu className="h-5 w-5" />
         </button>
         <button
           onClick={() => setSearchOpen(true)}
           className={cn(
-            'flex items-center gap-2 w-full max-w-md h-9 rounded-lg border border-input bg-muted/50 px-3 text-sm text-muted-foreground transition-all duration-200 hover:bg-muted hover:border-ring/50',
+            "flex items-center gap-2 w-full max-w-md h-9 rounded-lg border border-input bg-muted/50 px-3 text-sm text-muted-foreground transition-all duration-200 hover:bg-muted hover:border-ring/50",
           )}
+          data-no-loading
         >
           <Search className="h-4 w-4 flex-shrink-0" />
           <span className="flex-1 text-left">Pesquisar...</span>
@@ -55,16 +78,21 @@ export function Header() {
       <div className="flex items-center gap-2">
         {/* Theme toggle */}
         <button
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           className="flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200"
-          title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+          title={theme === "dark" ? "Modo claro" : "Modo escuro"}
+          data-no-loading
         >
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {theme === "dark" ? (
+            <Sun className="h-4 w-4" />
+          ) : (
+            <Moon className="h-4 w-4" />
+          )}
         </button>
 
         {/* Notifications */}
         <button
-          onClick={() => router.push('/notifications')}
+          onClick={() => router.push("/notifications")}
           className="relative flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200"
         >
           <Bell className="h-4 w-4" />
@@ -76,52 +104,79 @@ export function Header() {
           <button
             onClick={() => setUserMenuOpen(!userMenuOpen)}
             className="flex items-center gap-2 rounded-lg p-1.5 hover:bg-accent transition-all duration-200"
+            data-no-loading
           >
             <div className="flex items-center justify-center w-8 h-8 rounded-lg gradient-brand text-white text-xs font-bold overflow-hidden">
               {user?.avatar ? (
-                <img src={getFileViewUrl(user.avatar)!} alt={user.name} className="w-full h-full object-cover" />
+                <img
+                  src={getFileViewUrl(user.avatar)!}
+                  alt={user.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : user ? (
+                getInitials(user.name)
               ) : (
-                user ? getInitials(user.name) : 'U'
+                "U"
               )}
             </div>
             <div className="hidden md:block text-left">
               <p className="text-sm font-medium text-foreground leading-tight">
-                {user?.name || 'Usuário'}
+                {user?.name || "Usuário"}
               </p>
-              <p className="text-xs text-muted-foreground">{user?.role || ''}</p>
+              <p className="text-xs text-muted-foreground">
+                {user?.role || ""}
+              </p>
             </div>
-            <ChevronDown className={cn(
-              'hidden md:block h-4 w-4 text-muted-foreground transition-transform duration-200',
-              userMenuOpen && 'rotate-180',
-            )} />
+            <ChevronDown
+              className={cn(
+                "hidden md:block h-4 w-4 text-muted-foreground transition-transform duration-200",
+                userMenuOpen && "rotate-180",
+              )}
+            />
           </button>
 
           {/* Dropdown */}
           {userMenuOpen && (
             <>
-              <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
+              <div
+                className="fixed inset-0 z-10"
+                onClick={() => setUserMenuOpen(false)}
+              />
               <div className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-border bg-card shadow-xl z-20 animate-fade-in overflow-hidden">
                 <div className="p-2">
                   <div className="px-3 py-2">
-                    <p className="text-sm font-medium text-foreground">{user?.name}</p>
-                    <p className="text-xs text-muted-foreground">{user?.email}</p>
+                    <p className="text-sm font-medium text-foreground">
+                      {user?.name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {user?.email}
+                    </p>
                   </div>
                   <div className="my-1 border-t border-border" />
                   <button
-                    onClick={() => { router.push('/settings/profile'); setUserMenuOpen(false); }}
+                    onClick={() => {
+                      router.push("/settings/profile");
+                      setUserMenuOpen(false);
+                    }}
                     className="flex items-center gap-2 w-full rounded-lg px-3 py-2 text-sm text-foreground hover:bg-accent transition-colors"
                   >
                     <User className="h-4 w-4" /> Perfil
                   </button>
                   <button
-                    onClick={() => { router.push('/settings'); setUserMenuOpen(false); }}
+                    onClick={() => {
+                      router.push("/settings");
+                      setUserMenuOpen(false);
+                    }}
                     className="flex items-center gap-2 w-full rounded-lg px-3 py-2 text-sm text-foreground hover:bg-accent transition-colors"
                   >
                     <Settings className="h-4 w-4" /> Configurações
                   </button>
                   <div className="my-1 border-t border-border" />
                   <button
-                    onClick={() => { handleLogout(); setUserMenuOpen(false); }}
+                    onClick={() => {
+                      handleLogout();
+                      setUserMenuOpen(false);
+                    }}
                     className="flex items-center gap-2 w-full rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10 transition-colors"
                   >
                     <LogOut className="h-4 w-4" /> Sair
@@ -132,6 +187,9 @@ export function Header() {
           )}
         </div>
       </div>
+
+      {/* Busca global (paleta ⌘K) */}
+      <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
     </header>
   );
 }

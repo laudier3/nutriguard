@@ -39,6 +39,11 @@ export interface AppConfig {
   stripeSecretKey: string;
   stripeWebhookSecret: string;
 
+  // DeepSeek (Assistente IA)
+  deepSeekApiKey: string;
+  deepSeekModel: string;
+  deepSeekBaseUrl: string;
+
   // 2FA
   twoFactorAppName: string;
 }
@@ -85,6 +90,10 @@ export class ConfigService {
 
       stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
       stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
+
+      deepSeekApiKey: process.env.DEEPSEEK_API_KEY || '',
+      deepSeekModel: process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
+      deepSeekBaseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com',
 
       twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuard',
     };

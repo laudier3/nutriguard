@@ -1,19 +1,41 @@
-import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
+import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
 export const api = axios.create({
   baseURL: `${API_URL}/api/v1`,
   headers: {
-    'Content-Type': 'application/json',
+    "Content-Type": "application/json",
   },
   withCredentials: true,
 });
 
+// ── Contador de requests em voo (usado pelo TopLoader) ───────────────
+let activeRequests = 0;
+
+const notifyActivity = (active: boolean) => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new Event(active ? "ng:fetching-start" : "ng:fetching-end"),
+    );
+  }
+};
+
+const trackRequestStart = () => {
+  activeRequests += 1;
+  if (activeRequests === 1) notifyActivity(true);
+};
+
+const trackRequestEnd = () => {
+  activeRequests = Math.max(0, activeRequests - 1);
+  if (activeRequests === 0) notifyActivity(false);
+};
+
 // Request interceptor - add auth token
 api.interceptors.request.use((config) => {
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('access_token');
+  trackRequestStart();
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("access_token");
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -40,9 +62,15 @@ const processQueue = (error: any, token: string | null) => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    trackRequestEnd();
+    return response;
+  },
   async (error: AxiosError) => {
-    const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
+    trackRequestEnd();
+    const originalRequest = error.config as AxiosRequestConfig & {
+      _retry?: boolean;
+    };
 
     if (error.response?.status === 401 && !originalRequest._retry) {
       if (isRefreshing) {
@@ -64,22 +92,31 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshToken = localStorage.getItem('refresh_token');
-        const { data } = await axios.post(`${API_URL}/api/v1/auth/refresh-token`, {
-          refreshToken,
-        });
+        const refreshToken = localStorage.getItem("refresh_token");
+        const { data } = await axios.post(
+          `${API_URL}/api/v1/auth/refresh-token`,
+          {
+            refreshToken,
+          },
+        );
 
-        const { accessToken, refreshToken: newRefreshToken, user: refreshedUser } = data;
+        const {
+          accessToken,
+          refreshToken: newRefreshToken,
+          user: refreshedUser,
+        } = data;
 
-        localStorage.setItem('access_token', accessToken);
+        localStorage.setItem("access_token", accessToken);
         if (newRefreshToken) {
-          localStorage.setItem('refresh_token', newRefreshToken);
+          localStorage.setItem("refresh_token", newRefreshToken);
         }
         // Update cached user data with fresh plan features
         if (refreshedUser) {
-          localStorage.setItem('user_data', JSON.stringify(refreshedUser));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('auth:user-refreshed', { detail: refreshedUser }));
+          localStorage.setItem("user_data", JSON.stringify(refreshedUser));
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("auth:user-refreshed", { detail: refreshedUser }),
+            );
           }
         }
 
@@ -93,10 +130,10 @@ api.interceptors.response.use(
         return api(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-          window.location.href = '/login';
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("access_token");
+          localStorage.removeItem("refresh_token");
+          window.location.href = "/login";
         }
         return Promise.reject(refreshError);
       } finally {
@@ -110,41 +147,44 @@ api.interceptors.response.use(
 
 // Auth API
 export const authApi = {
-  register: (data: { email: string; name: string; password: string; companyName?: string }) =>
-    api.post('/auth/register', data),
+  register: (data: {
+    email: string;
+    name: string;
+    password: string;
+    companyName?: string;
+  }) => api.post("/auth/register", data),
 
   login: (data: { email: string; password: string }) =>
-    api.post('/auth/login', data),
+    api.post("/auth/login", data),
 
-  logout: () => api.post('/auth/logout'),
+  logout: () => api.post("/auth/logout"),
 
   refreshToken: (refreshToken: string) =>
-    api.post('/auth/refresh-token', { refreshToken }),
+    api.post("/auth/refresh-token", { refreshToken }),
 
   forgotPassword: (email: string) =>
-    api.post('/auth/forgot-password', { email }),
+    api.post("/auth/forgot-password", { email }),
 
   resetPassword: (token: string, password: string) =>
-    api.post('/auth/reset-password', { token, password }),
+    api.post("/auth/reset-password", { token, password }),
 
-  verifyEmail: (token: string) =>
-    api.post('/auth/verify-email', { token }),
+  verifyEmail: (token: string) => api.post("/auth/verify-email", { token }),
 
   resendVerification: (email: string) =>
-    api.post('/auth/resend-verification', { email }),
+    api.post("/auth/resend-verification", { email }),
 
-  getMe: () => api.get('/auth/me'),
+  getMe: () => api.get("/auth/me"),
 
-  getSessions: () => api.get('/auth/sessions'),
+  getSessions: () => api.get("/auth/sessions"),
 
   revokeSession: (id: string) => api.delete(`/auth/sessions/${id}`),
 
-  enable2FA: () => api.post('/auth/2fa/enable'),
+  enable2FA: () => api.post("/auth/2fa/enable"),
 
-  verify2FA: (token: string) => api.post('/auth/2fa/verify', { token }),
+  verify2FA: (token: string) => api.post("/auth/2fa/verify", { token }),
 
-  disable2FA: () => api.post('/auth/2fa/disable'),
+  disable2FA: () => api.post("/auth/2fa/disable"),
 
   completeTwoFactorLogin: (userId: string, token: string) =>
-    api.post('/auth/2fa/verify-login', { userId, token }),
+    api.post("/auth/2fa/verify-login", { userId, token }),
 };

@@ -18,7 +18,7 @@ export class StripeService {
     planSlug: string;
     stripePriceId?: string | null;
     monthlyPrice: number;
-    yearlyPrice: number;
+    yearlyTotal: number;
     billingCycle: 'MONTHLY' | 'YEARLY';
     companyId: string;
     companyName?: string;
@@ -31,7 +31,7 @@ export class StripeService {
     couponType?: string;
   }): Promise<{ sessionId: string; url: string }> {
     const {
-      planName, planSlug, monthlyPrice, yearlyPrice, billingCycle,
+      planName, planSlug, monthlyPrice, yearlyTotal, billingCycle,
       companyId, companyName, userEmail, successUrl, cancelUrl,
       trialDays, couponCode, couponDiscount, couponType,
     } = params;
@@ -54,8 +54,10 @@ export class StripeService {
       return { sessionId: session.id, url: session.url! };
     }
 
-    // Otherwise, create a line item with price data
-    const unitAmount = billingCycle === 'YEARLY' ? yearlyPrice : monthlyPrice;
+    // Otherwise, create a line item with price data.
+    // IMPORTANTE: no ciclo ANUAL cobra-se o TOTAL do ano (12 × valor mensal
+    // com desconto) uma vez por ano — não o valor mensal por ano.
+    const unitAmount = billingCycle === 'YEARLY' ? yearlyTotal : monthlyPrice;
     const interval = billingCycle === 'YEARLY' ? 'year' : 'month';
 
     const session = await this.stripe.checkout.sessions.create({
@@ -66,7 +68,10 @@ export class StripeService {
             currency: 'brl',
             product_data: {
               name: `NutriGuard ${planName}`,
-              description: `Plano ${planName} - ${billingCycle === 'YEARLY' ? 'Anual' : 'Mensal'}`,
+              description:
+                billingCycle === 'YEARLY'
+                  ? `Plano ${planName} - Anual (12 meses)`
+                  : `Plano ${planName} - Mensal`,
             },
             unit_amount: Math.round(unitAmount * 100), // Stripe uses cents
             recurring: { interval: interval as 'month' | 'year' },

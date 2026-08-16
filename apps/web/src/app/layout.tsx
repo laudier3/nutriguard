@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { ThemeProvider } from 'next-themes';
 import { AuthProvider } from '@/stores/auth-store';
 import { QueryProvider } from '@/components/shared/providers';
+import { ChatWidget } from '@/components/chat/chat-widget';
 import { Toaster } from 'sonner';
 import './globals.css';
 
@@ -89,6 +90,7 @@ export default function RootLayout({
                   },
                 }}
               />
+              <ChatWidget />
             </AuthProvider>
           </QueryProvider>
         </ThemeProvider>

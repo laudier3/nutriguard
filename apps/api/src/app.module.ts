@@ -25,6 +25,8 @@ import { TrainingModule } from './modules/training/training.module';
 import { AffiliatesModule } from './modules/affiliates/affiliates.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { LabelingModule } from './modules/labeling/labeling.module';
+import { ChatModule } from './modules/chat/chat.module';
+import { SearchModule } from './modules/search/search.module';
 
 @Module({
   imports: [
@@ -54,6 +56,8 @@ import { LabelingModule } from './modules/labeling/labeling.module';
     TrainingModule,
     AffiliatesModule,
     AdminModule,
+    ChatModule,
+    SearchModule,
   ],
 })
 export class AppModule {}

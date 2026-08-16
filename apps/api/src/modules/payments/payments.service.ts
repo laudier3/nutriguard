@@ -50,15 +50,19 @@ export class PaymentsService {
     }
 
     let finalMonthly = plan.monthlyPrice || 0;
-    let finalYearly = plan.yearlyPrice || 0;
+    // No ciclo anual, o total cobrado é o ano inteiro (12 × mensal com desconto).
+    // Sem yearlyPrice definido, usa o mesmo fallback da tela: mensal − 20%.
+    const yearlyMonthly = plan.yearlyPrice ?? (plan.monthlyPrice || 0) * 0.8;
+    let finalYearlyTotal = yearlyMonthly * 12;
 
     if (coupon) {
       if (coupon.type === 'PERCENTAGE') {
         finalMonthly = finalMonthly * (1 - coupon.value / 100);
-        finalYearly = finalYearly * (1 - coupon.value / 100);
+        finalYearlyTotal = finalYearlyTotal * (1 - coupon.value / 100);
       } else {
+        // Desconto fixo: aplicado uma vez sobre o valor do período
         finalMonthly = Math.max(0, finalMonthly - coupon.value);
-        finalYearly = Math.max(0, finalYearly - coupon.value);
+        finalYearlyTotal = Math.max(0, finalYearlyTotal - coupon.value);
       }
     }
 
@@ -69,7 +73,7 @@ export class PaymentsService {
         planSlug: plan.slug,
         stripePriceId: plan.stripePriceId,
         monthlyPrice: finalMonthly,
-        yearlyPrice: finalYearly,
+        yearlyTotal: finalYearlyTotal,
         billingCycle: data.billingCycle,
         companyId,
         companyName: company.name,
@@ -82,7 +86,7 @@ export class PaymentsService {
 
       await this.prisma.payment.create({
         data: {
-          amount: data.billingCycle === 'YEARLY' ? finalYearly : finalMonthly,
+          amount: data.billingCycle === 'YEARLY' ? finalYearlyTotal : finalMonthly,
           currency: 'BRL',
           paymentMethod: 'CREDIT_CARD',
           status: 'PENDING',
@@ -145,6 +149,7 @@ export class PaymentsService {
     if (!plan) return;
 
     const now = new Date();
+    const billingCycle = session.metadata?.billingCycle || 'MONTHLY';
     const trialEnd = plan.trialDays > 0 ? new Date(now.getTime() + plan.trialDays * 86400000) : undefined;
 
     const sub = await this.prisma.subscription.create({
@@ -152,9 +157,12 @@ export class PaymentsService {
         companyId,
         planId: plan.id,
         status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
-        billingCycle: session.metadata?.billingCycle || 'MONTHLY',
+        billingCycle,
         currentPeriodStart: now,
-        currentPeriodEnd: new Date(now.getTime() + 30 * 86400000),
+        // Período de vigência: 1 ano no ciclo anual, 30 dias no mensal
+        currentPeriodEnd: new Date(
+          now.getTime() + (billingCycle === 'YEARLY' ? 365 : 30) * 86400000,
+        ),
         trialEndsAt: trialEnd,
         stripeSubscriptionId: session.subscription,
         stripeCustomerId: session.customer,
@@ -163,7 +171,7 @@ export class PaymentsService {
 
     await this.prisma.company.update({
       where: { id: companyId },
-      data: { status: 'TRIALING', trialEndsAt: trialEnd },
+      data: { status: trialEnd ? 'TRIALING' : 'ACTIVE', trialEndsAt: trialEnd },
     });
 
     await this.prisma.payment.updateMany({
@@ -171,7 +179,11 @@ export class PaymentsService {
       data: { subscriptionId: sub.id },
     });
 
-    await this.generateInvoice(companyId, plan, sub.id);
+    // Fatura com o valor realmente cobrado pelo Stripe (em centavos)
+    const chargedAmount = session.amount_total
+      ? session.amount_total / 100
+      : undefined;
+    await this.generateInvoice(companyId, plan, sub.id, billingCycle, chargedAmount);
   }
 
   private async handleInvoicePaid(invoice: any) {
@@ -250,11 +262,23 @@ export class PaymentsService {
     }
   }
 
-  private async generateInvoice(companyId: string, plan: any, subscriptionId: string) {
+  private async generateInvoice(
+    companyId: string,
+    plan: any,
+    subscriptionId: string,
+    billingCycle: 'MONTHLY' | 'YEARLY',
+    chargedAmount?: number,
+  ) {
     const year = new Date().getFullYear();
     const count = await this.prisma.invoice.count();
     const number = `INV-${year}-${String(count + 1).padStart(5, '0')}`;
-    const amount = plan.monthlyPrice || 0;
+
+    // Valor real cobrado (Stripe) ou, sem essa info, o preço do ciclo
+    const fallback =
+      billingCycle === 'YEARLY'
+        ? (plan.yearlyPrice ?? (plan.monthlyPrice || 0) * 0.8) * 12
+        : plan.monthlyPrice || 0;
+    const amount = chargedAmount ?? fallback;
     const taxAmount = amount * 0.05;
 
     return this.prisma.invoice.create({
@@ -265,7 +289,9 @@ export class PaymentsService {
         amount,
         taxAmount,
         status: 'PAID',
-        dueDate: new Date(Date.now() + 30 * 86400000),
+        dueDate: new Date(
+          Date.now() + (billingCycle === 'YEARLY' ? 365 : 30) * 86400000,
+        ),
         paidAt: new Date(),
       },
     });
