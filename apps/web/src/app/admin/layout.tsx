@@ -76,7 +76,7 @@ export default function AdminLayout({
               <Shield className="w-4 h-4 text-white" />
             </div>
             <div>
-              <p className="text-sm font-bold text-foreground">NutriGuard</p>
+              <p className="text-sm font-bold text-foreground">NutriGuards</p>
               <p className="text-xs text-muted-foreground">Painel Admin</p>
             </div>
           </div>

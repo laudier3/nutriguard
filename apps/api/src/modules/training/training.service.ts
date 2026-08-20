@@ -113,7 +113,7 @@ export class TrainingService {
     if (progress >= 100) {
       updateData.completedAt = new Date();
       // Generate certificate
-      updateData.certificateUrl = `https://certificates.nutriguard.com.br/${enrollmentId}`;
+      updateData.certificateUrl = `https://certificates.nutriguards.com.br/${enrollmentId}`;
       updateData.certificateNumber = `CERT-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
     }
 

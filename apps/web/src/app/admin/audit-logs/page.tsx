@@ -6,11 +6,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
 const mockLogs = [
-  { id: '1', action: 'LOGIN', user: 'admin@nutriguard.com', target: '—', createdAt: '2026-08-01T10:30:00Z' },
-  { id: '2', action: 'CREATE_USER', user: 'admin@nutriguard.com', target: 'joao@email.com', createdAt: '2026-08-01T09:15:00Z' },
-  { id: '3', action: 'UPDATE_COMPANY', user: 'admin@nutriguard.com', target: 'Empresa ABC', createdAt: '2026-07-31T16:45:00Z' },
+  { id: '1', action: 'LOGIN', user: 'admin@nutriguards.com', target: '—', createdAt: '2026-08-01T10:30:00Z' },
+  { id: '2', action: 'CREATE_USER', user: 'admin@nutriguards.com', target: 'joao@email.com', createdAt: '2026-08-01T09:15:00Z' },
+  { id: '3', action: 'UPDATE_COMPANY', user: 'admin@nutriguards.com', target: 'Empresa ABC', createdAt: '2026-07-31T16:45:00Z' },
   { id: '4', action: 'DELETE_INSPECTION', user: 'supervisor@email.com', target: 'INS-001', createdAt: '2026-07-31T14:20:00Z' },
-  { id: '5', action: 'CANCEL_SUBSCRIPTION', user: 'admin@nutriguard.com', target: 'SUB-042', createdAt: '2026-07-31T11:00:00Z' },
+  { id: '5', action: 'CANCEL_SUBSCRIPTION', user: 'admin@nutriguards.com', target: 'SUB-042', createdAt: '2026-07-31T11:00:00Z' },
 ];
 
 const ACTION_COLORS: Record<string, string> = {

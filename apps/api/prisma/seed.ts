@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, SubscriptionPlan, BillingCycle } from '@prisma/client';
+import { PrismaClient, UserRole, SubscriptionPlan, BillingCycle, DocumentType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -25,6 +25,7 @@ async function main() {
         clients: 10,
         checklists: 3,
         inspections: 5,
+        companies: 1,
         storage: '100MB',
         reports: 'basic',
         signature: false,
@@ -65,6 +66,7 @@ async function main() {
         clients: 100,
         checklists: 30,
         inspections: 50,
+        companies: 3,
         storage: '5GB',
         reports: 'full',
         signature: true,
@@ -105,6 +107,7 @@ async function main() {
         clients: 1000,
         checklists: -1,
         inspections: 500,
+        companies: 10,
         storage: '25GB',
         reports: 'full',
         signature: true,
@@ -145,6 +148,7 @@ async function main() {
         clients: -1,
         checklists: -1,
         inspections: -1,
+        companies: -1,
         storage: '100GB',
         reports: 'full',
         signature: true,
@@ -188,9 +192,9 @@ async function main() {
 
   const adminPassword = await bcrypt.hash('Admin@123', 12);
   const admin = await prisma.user.upsert({
-    where: { email: 'admin@nutriguard.com.br' },
+    where: { email: 'admin@nutriguards.com.br' },
     create: {
-      email: 'admin@nutriguard.com.br',
+      email: 'admin@nutriguards.com.br',
       name: 'Super Admin',
       passwordHash: adminPassword,
       role: UserRole.SUPER_ADMIN,
@@ -219,9 +223,9 @@ async function main() {
   // Demo user for the company
   const demoPassword = await bcrypt.hash('Demo@123', 12);
   const demoUser = await prisma.user.upsert({
-    where: { email: 'demo@nutriguard.com.br' },
+    where: { email: 'demo@nutriguards.com.br' },
     create: {
-      email: 'demo@nutriguard.com.br',
+      email: 'demo@nutriguards.com.br',
       name: 'Consultor Demo',
       passwordHash: demoPassword,
       role: UserRole.ADMIN,
@@ -232,6 +236,12 @@ async function main() {
     update: {},
   });
   console.log(`✅ Demo user: ${demoUser.email} (password: Demo@123)`);
+
+  // Demo user is the owner of the demo company
+  await prisma.company.update({
+    where: { id: demoCompany.id },
+    data: { ownerId: demoUser.id },
+  });
 
   // ===================================================================
   // DEMO SUBSCRIPTION
@@ -255,22 +265,137 @@ async function main() {
   }
 
   // ===================================================================
+  // DEMO DOCUMENTS
+  // ===================================================================
+
+  // Idempotência: re-run não duplica documentos demo (versões cascateiam)
+  await prisma.document.deleteMany({ where: { companyId: demoCompany.id } });
+
+  const demoDocuments = [
+    {
+      type: DocumentType.POP,
+      title: 'POP - Higienização de Equipamentos',
+      description: 'Procedimento Operacional Padrão para higienização de equipamentos na área de manipulação.',
+      category: 'Higienização',
+      status: 'active',
+      validUntil: new Date('2027-03-15T00:00:00'),
+      tags: ['higienizacao', 'equipamentos', 'BPF'],
+      fileName: 'pop-higienizacao-equipamentos-v1.pdf',
+    },
+    {
+      type: DocumentType.POP,
+      title: 'POP - Recebimento de Matérias-Primas',
+      description: 'Procedimento de recebimento e conferência de matérias-primas perecíveis.',
+      category: 'Recebimento',
+      status: 'active',
+      // Vence em ~20 dias — exercita o "Vence em breve" do card
+      validUntil: new Date(Date.now() + 20 * 86400000),
+      tags: ['recebimento', 'pereciveis'],
+      fileName: 'pop-recebimento-materias-primas-v1.pdf',
+    },
+    {
+      type: DocumentType.MANUAL,
+      title: 'Manual de Boas Práticas - Cozinha',
+      description: 'Manual de Boas Práticas para a cozinha, baseado na RDC 216/2004.',
+      category: 'BPF',
+      status: 'active',
+      validUntil: new Date('2027-06-30T00:00:00'),
+      tags: ['manual', 'BPF'],
+      fileName: 'manual-boas-praticas-cozinha-v1.pdf',
+    },
+    {
+      type: DocumentType.RECORD,
+      title: 'Registro - Controle de Temperatura',
+      description: 'Planilha de registro diário de temperaturas de câmaras e equipamentos.',
+      category: 'Monitoramento',
+      status: 'active',
+      validUntil: null,
+      tags: ['temperatura', 'monitoramento'],
+      fileName: 'registro-controle-temperatura-v1.pdf',
+    },
+    {
+      type: DocumentType.TECHNICAL_SHEET,
+      title: 'Ficha Técnica - Pão Francês',
+      description: 'Ficha técnica de produção do pão francês com rendimento e ingredientes.',
+      category: 'Produtos',
+      status: 'draft', // exercita o badge "Rascunho"
+      validUntil: null,
+      tags: ['ficha-tecnica', 'panificacao'],
+      fileName: 'ficha-tecnica-pao-frances-v1.pdf',
+    },
+    {
+      type: DocumentType.TRAINING,
+      title: 'Treinamento - Boas Práticas de Manipulação',
+      description: 'Material de treinamento em boas práticas de manipulação para a equipe.',
+      category: 'Capacitação',
+      status: 'active',
+      validUntil: new Date('2026-12-31T00:00:00'),
+      tags: ['treinamento', 'manipuladores'],
+      fileName: 'treinamento-boas-praticas-v1.pdf',
+    },
+    {
+      type: DocumentType.OTHER,
+      title: 'Outro - Lista de Fornecedores Aprovados',
+      description: 'Lista de fornecedores aprovados pela consultoria.',
+      category: 'Cadastro',
+      status: 'active',
+      validUntil: new Date('2027-01-31T00:00:00'),
+      tags: ['fornecedores'],
+      fileName: 'lista-fornecedores-aprovados-v1.pdf',
+    },
+  ];
+
+  for (const doc of demoDocuments) {
+    await prisma.document.create({
+      data: {
+        companyId: demoCompany.id,
+        createdById: demoUser.id,
+        type: doc.type,
+        title: doc.title,
+        description: doc.description,
+        category: doc.category,
+        status: doc.status,
+        validUntil: doc.validUntil,
+        tags: doc.tags,
+        versions: {
+          create: [{
+            version: 1,
+            fileName: doc.fileName,
+            fileUrl: `https://fake-s3.local/nutriguard/documents/${doc.fileName}`,
+            fileSize: 120_000,
+            changes: 'Versão inicial',
+            createdById: demoUser.id,
+          }],
+        },
+      },
+    });
+  }
+  console.log(`✅ ${demoDocuments.length} demo documents created`);
+
+  // ===================================================================
   // ADMIN COMPANY (SUPER_ADMIN precisa de empresa para usar os módulos)
   // ===================================================================
 
   const adminCompany = await prisma.company.upsert({
     where: { slug: 'nutriguard-administracao' },
     create: {
-      name: 'NutriGuard Administração',
+      name: 'NutriGuards Administração',
       slug: 'nutriguard-administracao',
       status: 'ACTIVE',
+      ownerId: admin.id,
     },
     update: {},
   });
 
   await prisma.user.update({
-    where: { email: 'admin@nutriguard.com.br' },
+    where: { email: 'admin@nutriguards.com.br' },
     data: { companyId: adminCompany.id },
+  });
+
+  // Ensure owner on existing seeded companies too
+  await prisma.company.update({
+    where: { id: adminCompany.id },
+    data: { ownerId: admin.id },
   });
 
   const professionalPlan = await prisma.plan.findUnique({ where: { slug: 'professional' } });
@@ -801,7 +926,7 @@ async function main() {
 
   await prisma.systemConfig.upsert({
     where: { key: 'app_name' },
-    create: { key: 'app_name', value: { name: 'NutriGuard', version: '1.0.0' }, description: 'Application name and version' },
+    create: { key: 'app_name', value: { name: 'NutriGuards', version: '1.0.0' }, description: 'Application name and version' },
     update: {},
   });
 
@@ -809,7 +934,7 @@ async function main() {
     where: { key: 'email_settings' },
     create: {
       key: 'email_settings',
-      value: { from: 'noreply@nutriguard.com.br', supportEmail: 'suporte@nutriguard.com.br' },
+      value: { from: 'noreply@nutriguards.com.br', supportEmail: 'suporte@nutriguards.com.br' },
       description: 'Email configuration',
     },
     update: {},
@@ -822,10 +947,10 @@ async function main() {
   // ===================================================================
 
   const templates = [
-    { name: 'welcome', subject: 'Bem-vindo ao NutriGuard! 🎉', category: 'auth' },
-    { name: 'password-reset', subject: 'Redefinição de Senha - NutriGuard', category: 'auth' },
-    { name: 'email-verification', subject: 'Verifique seu email - NutriGuard', category: 'auth' },
-    { name: 'invoice', subject: 'Nova Fatura - NutriGuard', category: 'invoice' },
+    { name: 'welcome', subject: 'Bem-vindo ao NutriGuards! 🎉', category: 'auth' },
+    { name: 'password-reset', subject: 'Redefinição de Senha - NutriGuards', category: 'auth' },
+    { name: 'email-verification', subject: 'Verifique seu email - NutriGuards', category: 'auth' },
+    { name: 'invoice', subject: 'Nova Fatura - NutriGuards', category: 'invoice' },
   ];
 
   for (const tpl of templates) {
@@ -837,8 +962,8 @@ async function main() {
 
   console.log('\n🎉 Seed complete!');
   console.log('─────────────────────────────────');
-  console.log('Admin:  admin@nutriguard.com.br / Admin@123');
-  console.log('Demo:   demo@nutriguard.com.br / Demo@123');
+  console.log('Admin:  admin@nutriguards.com.br / Admin@123');
+  console.log('Demo:   demo@nutriguards.com.br / Demo@123');
   console.log('─────────────────────────────────');
 }
 

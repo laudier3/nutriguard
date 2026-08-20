@@ -13,6 +13,7 @@ export interface JwtPayload {
   email: string;
   role: string;
   companyId: string | null;
+  jti?: string;
   plan?: PlanPayload;
   permissions: string[];
   iat?: number;

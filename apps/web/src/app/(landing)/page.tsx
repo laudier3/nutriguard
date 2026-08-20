@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import Footer from '@/components/features/footer';
 import { cn, getInitials, getFileViewUrl } from '@/lib/utils';
 import { useAuth } from '@/stores/auth-store';
 
@@ -196,7 +197,7 @@ const testimonials = [
     name: 'Dra. Ana Beatriz Silva',
     role: 'Nutricionista — Consultora de Segurança Alimentar',
     avatar: 'AB',
-    content: 'Antes do NutriGuard eu levava 4 horas para gerar um relatório no Word. Hoje em 20 minutos está pronto, com fotos, assinatura digital e QR Code. Meus clientes adoram o visual profissional. Minha carteira dobrou em 6 meses.',
+    content: 'Antes do NutriGuards eu levava 4 horas para gerar um relatório no Word. Hoje em 20 minutos está pronto, com fotos, assinatura digital e QR Code. Meus clientes adoram o visual profissional. Minha carteira dobrou em 6 meses.',
     rating: 5,
     result: 'Carteira dobrou em 6 meses',
   },
@@ -204,7 +205,7 @@ const testimonials = [
     name: 'Carlos Mendes Oliveira',
     role: 'Proprietário — Rede Sabor Natural (12 unidades)',
     avatar: 'CM',
-    content: 'Gerencio 12 restaurantes e antes era um caos: cada unidade usava um modelo de checklist diferente. Com o NutriGuard padronizei tudo. O dashboard me mostra em tempo real quais unidades estão em conformidade e quais precisam de atenção. Economizei R$ 4.500/mês em consultoria externa.',
+    content: 'Gerencio 12 restaurantes e antes era um caos: cada unidade usava um modelo de checklist diferente. Com o NutriGuards padronizei tudo. O dashboard me mostra em tempo real quais unidades estão em conformidade e quais precisam de atenção. Economizei R$ 4.500/mês em consultoria externa.',
     rating: 5,
     result: 'Economia de R$ 4.500/mês',
   },
@@ -212,7 +213,7 @@ const testimonials = [
     name: 'Dra. Juliana Costa',
     role: 'Engenheira de Alimentos — Especialista em Rotulagem',
     avatar: 'JC',
-    content: 'O módulo de rotulagem é um divisor de águas. Gerar uma tabela nutricional que antes levava 2h no Excel agora sai em 5 minutos. A base de dados TACO/IBGE integrada é perfeita. Já rotulei mais de 200 produtos esse ano usando o NutriGuard.',
+    content: 'O módulo de rotulagem é um divisor de águas. Gerar uma tabela nutricional que antes levava 2h no Excel agora sai em 5 minutos. A base de dados TACO/IBGE integrada é perfeita. Já rotulei mais de 200 produtos esse ano usando o NutriGuards.',
     rating: 5,
     result: '200+ produtos rotulados no ano',
   },
@@ -220,7 +221,7 @@ const testimonials = [
     name: 'Marcos Antônio Ribeiro',
     role: 'Diretor Técnico — FriGel Indústria de Alimentos',
     avatar: 'MR',
-    content: 'A auditoria da ANVISA sempre foi nosso maior medo. Com o NutriGuard paramos de ter medo. Os checklists RDC 275, controle de POPs e histórico de inspeções deixaram tudo documentado. Passamos na última auditoria com 96% de conformidade, nosso melhor resultado em 8 anos.',
+    content: 'A auditoria da ANVISA sempre foi nosso maior medo. Com o NutriGuards paramos de ter medo. Os checklists RDC 275, controle de POPs e histórico de inspeções deixaram tudo documentado. Passamos na última auditoria com 96% de conformidade, nosso melhor resultado em 8 anos.',
     rating: 5,
     result: '96% de conformidade na ANVISA',
   },
@@ -236,7 +237,7 @@ const testimonials = [
     name: 'Dr. Roberto Nogueira',
     role: 'Médico Veterinário — Fiscal Sanitário',
     avatar: 'RN',
-    content: 'Uso o NutriGuard há 1 ano e o que mais me dá segurança é o respaldo normativo. Cada item do checklist tem a referência da legislação. Quando aponto uma não conformidade, o cliente vê exatamente qual lei está sendo violada. Isso acaba com qualquer discussão. Profissionalismo total.',
+    content: 'Uso o NutriGuards há 1 ano e o que mais me dá segurança é o respaldo normativo. Cada item do checklist tem a referência da legislação. Quando aponto uma não conformidade, o cliente vê exatamente qual lei está sendo violada. Isso acaba com qualquer discussão. Profissionalismo total.',
     rating: 5,
     result: '1 ano de uso ininterrupto',
   },
@@ -249,7 +250,7 @@ const faqs = [
   },
   {
     q: 'Dá para usar no celular e tablet?',
-    a: 'Sim! O NutriGuard é um PWA (Progressive Web App) — funciona em qualquer navegador moderno e pode ser instalado na tela inicial do seu celular ou tablet. Inspeções offline completas com fotos e assinatura.',
+    a: 'Sim! O NutriGuards é um PWA (Progressive Web App) — funciona em qualquer navegador moderno e pode ser instalado na tela inicial do seu celular ou tablet. Inspeções offline completas com fotos e assinatura.',
   },
   {
     q: 'Quais legislações os checklists cobrem?',
@@ -257,7 +258,7 @@ const faqs = [
   },
   {
     q: 'Posso personalizar os relatórios com minha marca?',
-    a: 'Sim! Em todos os planos você pode incluir seu logo nos relatórios. No plano Enterprise é white label completo: relatórios sem menção ao NutriGuard, domínio próprio e cores da sua marca.',
+    a: 'Sim! Em todos os planos você pode incluir seu logo nos relatórios. No plano Enterprise é white label completo: relatórios sem menção ao NutriGuards, domínio próprio e cores da sua marca.',
   },
   {
     q: 'Como funciona o suporte?',
@@ -297,7 +298,7 @@ export default function LandingPage() {
               <div className="flex items-center justify-center w-9 h-9 rounded-lg gradient-brand shadow-md">
                 <Shield className="w-5 h-5 text-white" />
               </div>
-              <span className="text-xl font-bold text-foreground">NutriGuard</span>
+              <span className="text-xl font-bold text-foreground">NutriGuards</span>
             </Link>
 
             {/* Desktop nav */}
@@ -598,7 +599,7 @@ export default function LandingPage() {
               Para todos os segmentos da cadeia de alimentos
             </h2>
             <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-              Seja qual for o seu nicho, o NutriGuard tem templates e checklists específicos para sua área de atuação.
+              Seja qual for o seu nicho, o NutriGuards tem templates e checklists específicos para sua área de atuação.
             </p>
           </div>
 
@@ -742,7 +743,7 @@ export default function LandingPage() {
                 Resultados reais de profissionais reais
               </h2>
               <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-                Centenas de consultores e empresas já transformaram sua rotina com o NutriGuard.
+                Centenas de consultores e empresas já transformaram sua rotina com o NutriGuards.
                 Veja o que eles dizem.
               </p>
             </motion.div>
@@ -858,7 +859,7 @@ export default function LandingPage() {
               </h2>
               <p className="mt-4 text-lg text-muted-foreground max-w-xl mx-auto">
                 Junte-se a <strong>500+ profissionais</strong> que já economizam horas de trabalho
-                e entregam relatórios impecáveis com o NutriGuard.
+                e entregam relatórios impecáveis com o NutriGuards.
               </p>
               <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link href="/register">
@@ -884,58 +885,7 @@ export default function LandingPage() {
       {/* ════════════════════════════════════════════════════════════════════
           FOOTER
           ════════════════════════════════════════════════════════════════════ */}
-      <footer className="border-t border-border py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-8">
-            <div className="col-span-2 md:col-span-1">
-              <div className="flex items-center gap-2 mb-4">
-                <div className="flex items-center justify-center w-8 h-8 rounded-lg gradient-brand">
-                  <Shield className="w-4 h-4 text-white" />
-                </div>
-                <span className="text-lg font-bold text-foreground">NutriGuard</span>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Segurança alimentar simplificada para profissionais e empresas.
-              </p>
-            </div>
-            <div>
-              <h4 className="text-sm font-semibold text-foreground mb-3">Produto</h4>
-              <div className="space-y-2">
-                <a href="#features" className="block text-sm text-muted-foreground hover:text-foreground">Funcionalidades</a>
-                <a href="#plans" className="block text-sm text-muted-foreground hover:text-foreground">Planos</a>
-                <a href="#segments" className="block text-sm text-muted-foreground hover:text-foreground">Segmentos</a>
-                <a href="#faq" className="block text-sm text-muted-foreground hover:text-foreground">FAQ</a>
-              </div>
-            </div>
-            <div>
-              <h4 className="text-sm font-semibold text-foreground mb-3">Recursos</h4>
-              <div className="space-y-2">
-                <Link href="/legislacao" className="block text-sm text-muted-foreground hover:text-foreground">Legislação</Link>
-                <Link href="/blog" className="block text-sm text-muted-foreground hover:text-foreground">Blog</Link>
-              </div>
-            </div>
-            <div>
-              <h4 className="text-sm font-semibold text-foreground mb-3">Empresa</h4>
-              <div className="space-y-2">
-                <Link href="/contact" className="block text-sm text-muted-foreground hover:text-foreground">Contato</Link>
-                <Link href="/terms" className="block text-sm text-muted-foreground hover:text-foreground">Termos de Uso</Link>
-                <Link href="/privacy" className="block text-sm text-muted-foreground hover:text-foreground">Privacidade</Link>
-              </div>
-            </div>
-            <div>
-              <h4 className="text-sm font-semibold text-foreground mb-3">Contato</h4>
-              <p className="text-sm text-muted-foreground">contato@nutriguard.com.br</p>
-              <p className="text-sm text-muted-foreground mt-1">0800-123-4567</p>
-              <p className="text-xs text-muted-foreground mt-3">Seg a Sex: 9h às 18h</p>
-            </div>
-          </div>
-          <div className="mt-8 pt-8 border-t border-border text-center">
-            <p className="text-sm text-muted-foreground">
-              &copy; {new Date().getFullYear()} NutriGuard. Todos os direitos reservados.
-            </p>
-          </div>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

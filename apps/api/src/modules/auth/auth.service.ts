@@ -3,6 +3,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   Logger,
 } from '@nestjs/common';
@@ -20,6 +21,8 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
+import { MailService } from '../../common/services/mail.service';
+import { generateSlug } from '../../common/utils/slug.util';
 
 @Injectable()
 export class AuthService {
@@ -29,6 +32,7 @@ export class AuthService {
     private readonly prisma: PrismaClient,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
+    private readonly mailService: MailService,
   ) {}
 
   // ===================================================================
@@ -57,7 +61,7 @@ export class AuthService {
     // Create company if name provided
     let companyId: string | null = null;
     if (companyName) {
-      const slug = this.generateSlug(companyName);
+      const slug = generateSlug(companyName);
       const company = await this.prisma.company.create({
         data: {
           name: companyName,
@@ -84,6 +88,14 @@ export class AuthService {
 
     // TODO: Send verification email
     this.logger.log(`Verification token for ${email}: ${emailVerifyToken}`);
+
+    // Set company owner (user is created after the company)
+    if (companyId) {
+      await this.prisma.company.update({
+        where: { id: companyId },
+        data: { ownerId: user.id },
+      });
+    }
 
     return {
       id: user.id,
@@ -170,6 +182,7 @@ export class AuthService {
       email: user.email,
       role: user.role,
       companyId: user.companyId,
+      jti: uuid(),
       plan: planData
         ? {
             id: planData.id,
@@ -237,6 +250,35 @@ export class AuthService {
         expiresAt: session.expiresAt,
       },
     };
+  }
+
+  // ===================================================================
+  // COMPANY SWITCHING
+  // ===================================================================
+
+  /**
+   * Alterna a empresa ativa do usuário e reemite os tokens
+   * com o novo contexto (companyId + plano da empresa).
+   */
+  async switchCompany(userId: string, companyId: string, ip: string, userAgent: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    if (company.ownerId !== userId) {
+      throw new ForbiddenException('Você não é proprietário desta empresa');
+    }
+
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { companyId },
+    });
+
+    return this.generateTokens(user, ip, userAgent);
   }
 
   // ===================================================================
@@ -372,8 +414,13 @@ export class AuthService {
       },
     });
 
-    // TODO: Send password reset email
-    this.logger.log(`Password reset token for ${email}: ${resetToken}`);
+    // Envia o email com o link de recuperação (fallback dev: log do link)
+    const resetLink = `${this.config.get('appUrl')}/reset-password?token=${resetToken}`;
+    await this.mailService.sendPasswordReset({
+      to: user.email,
+      name: user.name,
+      link: resetLink,
+    });
 
     return { message: 'Se o email existir, um link de recuperação foi enviado' };
   }
@@ -572,16 +619,6 @@ export class AuthService {
   // ===================================================================
   // HELPERS
   // ===================================================================
-
-  private generateSlug(name: string): string {
-    return name
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '')
-      + '-' + crypto.randomBytes(4).toString('hex');
-  }
 
   private parseDevice(userAgent: string): string {
     if (!userAgent) return 'Unknown';

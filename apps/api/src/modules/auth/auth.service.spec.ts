@@ -51,7 +51,7 @@ describe('AuthService', () => {
                 jwtAccessExpiration: '15m',
                 jwtRefreshExpiration: '7d',
                 appUrl: 'http://localhost:3000',
-                twoFactorAppName: 'NutriGuard',
+                twoFactorAppName: 'NutriGuards',
               };
               return mocks[key] || '';
             }),

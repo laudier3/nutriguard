@@ -260,6 +260,10 @@ model Company {
   status      CompanyStatus @default(TRIALING)
   trialEndsAt DateTime?
 
+  // Owner (multi-company per account)
+  ownerId     String?
+  owner       User?         @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
   // Audit
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -318,6 +322,7 @@ model User {
   // Company
   companyId       String?
   company         Company?   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ownedCompanies  Company[]  @relation("CompanyOwner")
 
   // Audit
   lastLoginAt   DateTime?
@@ -1733,6 +1738,15 @@ model SystemConfig {
   description String?
   updatedBy   String?
   updatedAt   DateTime @updatedAt
+}
+
+model NewsletterSubscriber {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model BlogPost {

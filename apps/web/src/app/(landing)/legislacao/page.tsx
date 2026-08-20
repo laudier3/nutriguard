@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import { Shield, Scale, BookOpen, FileText, AlertTriangle, CheckCircle2, ExternalLink, ArrowRight } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Legislação — NutriGuard',
+  title: 'Legislação — NutriGuards',
   description: 'Base completa da legislação brasileira de segurança alimentar: ANVISA, RDC, HACCP, BPF e mais.',
 };
 
@@ -173,7 +173,7 @@ export default function LegislacaoPage() {
         <div className="max-w-3xl mx-auto px-4 text-center">
           <h2 className="text-2xl font-bold text-foreground">Automatize a conformidade legal</h2>
           <p className="text-muted-foreground mt-2 mb-6">
-            O NutriGuard já inclui checklists baseados nas principais normas. Concentre-se nas auditorias, não na papelada.
+            O NutriGuards já inclui checklists baseados nas principais normas. Concentre-se nas auditorias, não na papelada.
           </p>
           <Link href="/register" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-primary-foreground font-medium hover:opacity-90 transition-opacity">
             Começar Agora <ArrowRight className="h-4 w-4" />

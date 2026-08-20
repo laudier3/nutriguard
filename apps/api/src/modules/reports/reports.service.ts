@@ -182,7 +182,7 @@ export class ReportsService {
     // --- Header ---
     doc.setFontSize(22);
     doc.setTextColor(5, 150, 105); // emerald-600: #059669
-    doc.text('NutriGuard', margin, y);
+    doc.text('NutriGuards', margin, y);
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
     doc.text('Relatório de Inspeção Sanitária', margin, y + 7);
@@ -426,7 +426,7 @@ export class ReportsService {
     doc.setFontSize(7);
     doc.setTextColor(150, 150, 150);
     doc.text(
-      `NutriGuard — Relatório gerado em ${this.formatDate(new Date())}`,
+      `NutriGuards — Relatório gerado em ${this.formatDate(new Date())}`,
       margin,
       pageHeight - 10,
     );

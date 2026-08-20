@@ -89,22 +89,22 @@ export class EmailService {
         <div style="max-width: 480px; margin: 0 auto; background: white; border-radius: 12px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
           <div style="text-align: center; margin-bottom: 24px;">
             <div style="display: inline-block; width: 48px; height: 48px; background: linear-gradient(135deg, #059669, #10b981); border-radius: 12px; line-height: 48px; font-size: 24px;">🛡️</div>
-            <h1 style="color: #0a0a0f; margin: 16px 0 4px; font-size: 20px;">NutriGuard</h1>
+            <h1 style="color: #0a0a0f; margin: 16px 0 4px; font-size: 20px;">NutriGuards</h1>
           </div>
           <h2 style="color: #0a0a0f; font-size: 18px;">Verifique seu email</h2>
-          <p style="color: #64748b; line-height: 1.6;">Olá ${name},<br><br>Obrigado por se cadastrar no NutriGuard! Clique no botão abaixo para verificar seu endereço de email:</p>
+          <p style="color: #64748b; line-height: 1.6;">Olá ${name},<br><br>Obrigado por se cadastrar no NutriGuards! Clique no botão abaixo para verificar seu endereço de email:</p>
           <div style="text-align: center; margin: 28px 0;">
             <a href="${verifyUrl}" style="display: inline-block; background: linear-gradient(135deg, #059669, #10b981); color: white; text-decoration: none; padding: 14px 36px; border-radius: 10px; font-weight: 600;">Verificar Email</a>
           </div>
           <p style="color: #94a3b8; font-size: 13px;">Este link expira em 24 horas. Se você não criou esta conta, ignore este email.</p>
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;">
-          <p style="color: #94a3b8; font-size: 12px; text-align: center;">NutriGuard - Segurança Alimentar Simplificada</p>
+          <p style="color: #94a3b8; font-size: 12px; text-align: center;">NutriGuards - Segurança Alimentar Simplificada</p>
         </div>
       </body>
       </html>
     `;
 
-    return this.send({ to, subject: 'Verifique seu email - NutriGuard', html });
+    return this.send({ to, subject: 'Verifique seu email - NutriGuards', html });
   }
 
   async sendPasswordResetEmail(to: string, name: string, token: string): Promise<boolean> {
@@ -118,7 +118,7 @@ export class EmailService {
       <body style="font-family: Arial, sans-serif; background: #f8fafc; padding: 20px;">
         <div style="max-width: 480px; margin: 0 auto; background: white; border-radius: 12px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
           <div style="text-align: center; margin-bottom: 24px;">
-            <h1 style="color: #0a0a0f; margin: 16px 0 4px; font-size: 20px;">NutriGuard</h1>
+            <h1 style="color: #0a0a0f; margin: 16px 0 4px; font-size: 20px;">NutriGuards</h1>
           </div>
           <h2 style="color: #0a0a0f; font-size: 18px;">Redefinição de Senha</h2>
           <p style="color: #64748b; line-height: 1.6;">Olá ${name},<br><br>Você solicitou a redefinição de senha. Clique no botão abaixo para criar uma nova senha:</p>
@@ -131,7 +131,7 @@ export class EmailService {
       </html>
     `;
 
-    return this.send({ to, subject: 'Redefinição de senha - NutriGuard', html });
+    return this.send({ to, subject: 'Redefinição de senha - NutriGuards', html });
   }
 
   async sendWelcomeEmail(to: string, name: string): Promise<boolean> {
@@ -143,7 +143,7 @@ export class EmailService {
       <head><meta charset="utf-8"></head>
       <body style="font-family: Arial, sans-serif; background: #f8fafc; padding: 20px;">
         <div style="max-width: 480px; margin: 0 auto; background: white; border-radius: 12px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
-          <h2 style="color: #0a0a0f;">Bem-vindo ao NutriGuard, ${name}! 🎉</h2>
+          <h2 style="color: #0a0a0f;">Bem-vindo ao NutriGuards, ${name}! 🎉</h2>
           <p style="color: #64748b; line-height: 1.6;">Sua conta foi criada com sucesso. Comece agora mesmo a gerenciar suas inspeções, checklists e documentos em um só lugar.</p>
           <div style="text-align: center; margin: 28px 0;">
             <a href="${appUrl}/dashboard" style="display: inline-block; background: linear-gradient(135deg, #059669, #10b981); color: white; text-decoration: none; padding: 14px 36px; border-radius: 10px; font-weight: 600;">Acessar Dashboard</a>
@@ -153,7 +153,7 @@ export class EmailService {
       </html>
     `;
 
-    return this.send({ to, subject: 'Bem-vindo ao NutriGuard! 🎉', html });
+    return this.send({ to, subject: 'Bem-vindo ao NutriGuards! 🎉', html });
   }
 
   async sendInvoiceEmail(to: string, name: string, invoiceUrl: string, amount: number): Promise<boolean> {
@@ -173,6 +173,6 @@ export class EmailService {
       </html>
     `;
 
-    return this.send({ to, subject: 'Sua fatura NutriGuard', html });
+    return this.send({ to, subject: 'Sua fatura NutriGuards', html });
   }
 }

@@ -1,18 +1,56 @@
 import {
-  Controller, Get, Patch, Body, UseGuards,
+  Controller, Get, Post, Patch, Body, Param, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Request } from 'express';
 import { CompaniesService } from './companies.service';
-import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
+import { CreateCompanyDto } from './dto/create-company.dto';
+import { CurrentCompanyId, CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
+import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
+import { AuthService } from '../auth/auth.service';
 
 @ApiTags('Companies')
 @ApiBearerAuth()
 @Controller('companies')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class CompaniesController {
-  constructor(private readonly companiesService: CompaniesService) {}
+  constructor(
+    private readonly companiesService: CompaniesService,
+    private readonly authService: AuthService,
+  ) {}
+
+  @Post()
+  @CheckPlanLimit('companies')
+  @ApiOperation({ summary: 'Criar nova empresa (limite conforme plano)' })
+  async create(@CurrentUser() user: JwtPayload, @Body() dto: CreateCompanyDto) {
+    const company = await this.companiesService.createCompany(user.sub, dto);
+    await this.companiesService.activateIfNeeded(user.sub, company.id);
+    return company;
+  }
+
+  @Get('mine')
+  @ApiOperation({ summary: 'Listar empresas do usuário logado' })
+  async getMine(@CurrentUser() user: JwtPayload) {
+    return this.companiesService.getMine(user.sub);
+  }
+
+  @Post(':id/switch')
+  @ApiOperation({ summary: 'Alternar empresa ativa' })
+  async switchCompany(
+    @Param('id') id: string,
+    @CurrentUser() user: JwtPayload,
+    @Req() req: Request,
+  ) {
+    return this.authService.switchCompany(
+      user.sub,
+      id,
+      (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown',
+      req.headers['user-agent'] || 'unknown',
+    );
+  }
 
   @Get('profile')
   @ApiOperation({ summary: 'Obter perfil da empresa' })

@@ -125,7 +125,7 @@ function LoginForm() {
           >
             <ChefHat className="w-8 h-8 text-white" />
           </motion.div>
-          <h1 className="text-2xl font-bold text-white">NutriGuard</h1>
+          <h1 className="text-2xl font-bold text-white">NutriGuards</h1>
           <p className="text-sm text-white/60 mt-1">Gestão de Segurança Alimentar</p>
         </div>
 

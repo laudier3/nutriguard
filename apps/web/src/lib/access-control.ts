@@ -18,6 +18,7 @@ export interface PlanFeatures {
   clients: number;
   checklists: number;
   inspections: number;
+  companies?: number;
   storage: string;
 
   // Qualidade / nível
@@ -129,6 +130,7 @@ export function hasFeature(
 
 export function getFeatureLabel(feature: keyof PlanFeatures): string {
   const labels: Partial<Record<keyof PlanFeatures, string>> = {
+    companies: 'Empresas',
     recipes: 'Receitas',
     labeling: 'Rotulagem',
     financial: 'Financeiro',

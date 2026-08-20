@@ -21,7 +21,7 @@ export class SuppliersService {
 
     try {
       const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${raw}`, {
-        headers: { 'User-Agent': 'NutriGuard/1.0' },
+        headers: { 'User-Agent': 'NutriGuards/1.0' },
       });
 
       if (!response.ok) {

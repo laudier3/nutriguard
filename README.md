@@ -1,4 +1,4 @@
-# 🛡️ NutriGuard
+# 🛡️ NutriGuards
 
 **SaaS de Gestão para Consultores de Alimentos — Segurança Alimentar e Conformidade Sanitária**
 
@@ -129,7 +129,7 @@ npm run dev
 
 ## 📄 Licença
 
-Este software é proprietário. Todos os direitos reservados © 2026 NutriGuard.
+Este software é proprietário. Todos os direitos reservados © 2026 NutriGuards.
 
 ---
 

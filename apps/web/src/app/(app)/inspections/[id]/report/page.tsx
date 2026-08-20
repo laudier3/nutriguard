@@ -346,7 +346,7 @@ export default function InspectionReportPage() {
                     <Shield className="h-6 w-6 text-white" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-foreground">NutriGuard</h2>
+                    <h2 className="text-lg font-bold text-foreground">NutriGuards</h2>
                     <p className="text-xs text-muted-foreground">Consultoria em Segurança Alimentar</p>
                   </div>
                 </div>
@@ -474,9 +474,9 @@ export default function InspectionReportPage() {
               <div className="flex items-center justify-between mt-8 pt-6 border-t">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <QrCode className="h-4 w-4" />
-                  <span>Valide este relatório em: nutriguard.com.br/validar/{inspection.id}</span>
+                  <span>Valide este relatório em: nutriguards.com.br/validar/{inspection.id}</span>
                 </div>
-                <p className="text-xs text-muted-foreground">Gerado por NutriGuard em {new Date().toLocaleDateString('pt-BR')}</p>
+                <p className="text-xs text-muted-foreground">Gerado por NutriGuards em {new Date().toLocaleDateString('pt-BR')}</p>
               </div>
             </CardContent>
           </Card>

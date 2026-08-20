@@ -67,7 +67,7 @@ export class StripeService {
           price_data: {
             currency: 'brl',
             product_data: {
-              name: `NutriGuard ${planName}`,
+              name: `NutriGuards ${planName}`,
               description:
                 billingCycle === 'YEARLY'
                   ? `Plano ${planName} - Anual (12 meses)`

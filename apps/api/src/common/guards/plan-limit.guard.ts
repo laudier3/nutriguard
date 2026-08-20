@@ -61,7 +61,7 @@ export class PlanLimitGuard {
     }
 
     // Count current usage
-    const current = await this.getCurrentCount(companyId, resource);
+    const current = await this.getCurrentCount(companyId, resource, user.sub);
 
     if (current >= max) {
       throw new HttpException(
@@ -73,7 +73,7 @@ export class PlanLimitGuard {
     return true;
   }
 
-  private async getCurrentCount(companyId: string, resource: string): Promise<number> {
+  private async getCurrentCount(companyId: string, resource: string, userId: string): Promise<number> {
     switch (resource) {
       case 'users':
         return this.prisma.user.count({
@@ -92,6 +92,8 @@ export class PlanLimitGuard {
         });
       case 'recipes':
         return this.prisma.recipe.count({ where: { companyId } });
+      case 'companies':
+        return this.prisma.company.count({ where: { ownerId: userId } });
       default:
         return 0;
     }

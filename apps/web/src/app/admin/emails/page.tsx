@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
 const mockEmails = [
-  { id: '1', subject: 'Boas-vindas ao NutriGuard', to: 'novos usuários', sentAt: '2026-07-30', opens: 85 },
+  { id: '1', subject: 'Boas-vindas ao NutriGuards', to: 'novos usuários', sentAt: '2026-07-30', opens: 85 },
   { id: '2', subject: 'Atualização de Funcionalidades', to: 'todos os usuários', sentAt: '2026-07-25', opens: 62 },
 ];
 

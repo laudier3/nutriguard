@@ -32,7 +32,7 @@ const mockDocument = {
     { id: 'v1', version: 1, fileName: 'POP-Higienizacao-v1.pdf', fileSize: 210000, changes: 'Versão inicial', createdAt: '2026-01-15', createdById: 'u1' },
   ],
   signatures: [
-    { id: 's1', signerName: 'João Silva', signerEmail: 'joao@nutriguard.com.br', signedAt: '2026-07-25' },
+    { id: 's1', signerName: 'João Silva', signerEmail: 'joao@nutriguards.com.br', signedAt: '2026-07-25' },
   ],
 };
 

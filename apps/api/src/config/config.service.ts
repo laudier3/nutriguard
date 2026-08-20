@@ -81,7 +81,7 @@ export class ConfigService {
       apiUrl: process.env.API_URL || 'http://localhost:3001',
 
       resendApiKey: process.env.RESEND_API_KEY || '',
-      mailFrom: process.env.MAIL_FROM || 'noreply@nutriguard.com.br',
+      mailFrom: process.env.MAIL_FROM || 'noreply@nutriguards.com.br',
 
       mercadoPagoAccessToken: process.env.MERCADO_PAGO_ACCESS_TOKEN || '',
       mercadoPagoPublicKey: process.env.MERCADO_PAGO_PUBLIC_KEY || '',
@@ -95,7 +95,7 @@ export class ConfigService {
       deepSeekModel: process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
       deepSeekBaseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com',
 
-      twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuard',
+      twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuards',
     };
   }
 

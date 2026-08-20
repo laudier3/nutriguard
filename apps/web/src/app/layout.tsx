@@ -8,8 +8,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: {
-    default: 'NutriGuard — Gestão de Segurança Alimentar',
-    template: '%s | NutriGuard',
+    default: 'NutriGuards — Gestão de Segurança Alimentar',
+    template: '%s | NutriGuards',
   },
   description: 'Plataforma completa para consultores de alimentos, nutricionistas e estabelecimentos. Gerencie inspeções, documentos, checklists e conformidade sanitária.',
   keywords: [
@@ -27,9 +27,9 @@ export const metadata: Metadata = {
     'SaaS',
     'food safety',
   ],
-  authors: [{ name: 'NutriGuard' }],
-  creator: 'NutriGuard',
-  publisher: 'NutriGuard',
+  authors: [{ name: 'NutriGuards' }],
+  creator: 'NutriGuards',
+  publisher: 'NutriGuards',
   robots: {
     index: true,
     follow: true,
@@ -37,14 +37,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'pt_BR',
-    siteName: 'NutriGuard',
-    title: 'NutriGuard — Gestão de Segurança Alimentar',
+    siteName: 'NutriGuards',
+    title: 'NutriGuards — Gestão de Segurança Alimentar',
     description: 'Plataforma completa para consultores de alimentos. Inspeções, documentos, checklists e conformidade sanitária em um só lugar.',
     images: [{ url: '/og-image.png', width: 1200, height: 630 }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'NutriGuard — Gestão de Segurança Alimentar',
+    title: 'NutriGuards — Gestão de Segurança Alimentar',
     description: 'Plataforma completa para consultores de alimentos.',
     images: ['/og-image.png'],
   },

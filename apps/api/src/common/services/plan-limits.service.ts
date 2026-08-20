@@ -85,7 +85,7 @@ export class PlanLimitsService {
     }
 
     // Busca contagem atual
-    const current = await this.getCurrentCount(companyId, resource);
+    const current = await this.getCurrentCount(companyId, resource, user.sub);
 
     if (current >= max) {
       return {
@@ -111,13 +111,13 @@ export class PlanLimitsService {
 
     const limits: Record<string, { current: number; max: number | null }> = {};
 
-    const resources = ['users', 'clients', 'checklists', 'inspections', 'recipes'];
+    const resources = ['users', 'clients', 'checklists', 'inspections', 'recipes', 'companies'];
     for (const r of resources) {
       const max = features[r];
       if (max === -1 || max === null || max === undefined) {
         limits[r] = { current: 0, max: null };
       } else if (max > 0) {
-        const current = await this.getCurrentCount(companyId, r);
+        const current = await this.getCurrentCount(companyId, r, user.sub);
         limits[r] = { current, max };
       }
     }
@@ -157,7 +157,7 @@ export class PlanLimitsService {
 
   // ── Private helpers ─────────────────────────────────────────────────
 
-  private async getCurrentCount(companyId: string, resource: string): Promise<number> {
+  private async getCurrentCount(companyId: string, resource: string, userId?: string): Promise<number> {
     switch (resource) {
       case 'users':
         return this.prisma.user.count({ where: { companyId, status: { not: 'INACTIVE' } } });
@@ -171,6 +171,8 @@ export class PlanLimitsService {
         });
       case 'recipes':
         return this.prisma.recipe.count({ where: { companyId } });
+      case 'companies':
+        return this.prisma.company.count({ where: { ownerId: userId } });
       default:
         return 0;
     }

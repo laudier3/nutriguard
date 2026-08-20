@@ -2,14 +2,14 @@ import Link from 'next/link';
 import { Metadata } from 'next';
 import { ArrowRight, CalendarDays, Clock, User } from 'lucide-react';
 
-export const metadata: Metadata = { title: 'Blog — NutriGuard', description: 'Artigos sobre segurança alimentar, ANVISA, HACCP e boas práticas para consultores.' };
+export const metadata: Metadata = { title: 'Blog — NutriGuards', description: 'Artigos sobre segurança alimentar, ANVISA, HACCP e boas práticas para consultores.' };
 
 const posts = [
   {
     slug: 'rdc-216-boas-praticas',
     title: 'RDC 216/2004: Guia Completo de Boas Práticas para Serviços de Alimentação',
     excerpt: 'Entenda todos os requisitos da RDC 216, a principal norma da ANVISA para restaurantes, padarias, lanchonetes e outros serviços de alimentação.',
-    author: 'Equipe NutriGuard',
+    author: 'Equipe NutriGuards',
     date: '2026-07-20',
     readTime: '8 min',
     category: 'ANVISA',
@@ -45,7 +45,7 @@ const posts = [
     slug: 'tendencias-food-safety',
     title: 'Tendências em Food Safety para 2026',
     excerpt: 'Digitalização, IA, blockchain e outras tendências que estão transformando a segurança alimentar no Brasil e no mundo.',
-    author: 'Equipe NutriGuard',
+    author: 'Equipe NutriGuards',
     date: '2026-06-28',
     readTime: '7 min',
     category: 'Tendências',

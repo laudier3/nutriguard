@@ -109,7 +109,7 @@ export default function PlansPage() {
                     </div>
                     <h3 className="text-lg font-bold text-foreground">{plan.name}</h3>
                   </div>
-                  <p className="text-sm text-muted-foreground mb-4">{plan.description || 'Plano NutriGuard'}</p>
+                  <p className="text-sm text-muted-foreground mb-4">{plan.description || 'Plano NutriGuards'}</p>
                   <div className="mb-4">
                     <span className="text-4xl font-extrabold text-foreground">{formatCurrency(price || 0)}</span>
                     <span className="text-muted-foreground text-sm">/mês</span>

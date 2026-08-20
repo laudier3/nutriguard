@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { api, authApi } from '@/lib/api';
+import { companiesApi } from '@/lib/api-services';
 import type { PlanFeatures } from '@/lib/access-control';
 
 export interface UserPlan {
@@ -46,6 +47,7 @@ interface AuthContextType extends AuthState {
   logout: () => Promise<void>;
   completeTwoFactor: (userId: string, token: string) => Promise<void>;
   refreshUser: () => Promise<void>;
+  switchCompany: (companyId: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -207,6 +209,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [state.user?.id]);
 
+  const switchCompany = useCallback(async (companyId: string) => {
+    const { data } = await companiesApi.switch(companyId);
+    localStorage.setItem('access_token', data.accessToken);
+    localStorage.setItem('refresh_token', data.refreshToken);
+    localStorage.setItem('user_data', JSON.stringify(data.user));
+    setState((prev) => ({ ...prev, user: data.user }));
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -216,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logout,
         completeTwoFactor,
         refreshUser,
+        switchCompany,
       }}
     >
       {children}

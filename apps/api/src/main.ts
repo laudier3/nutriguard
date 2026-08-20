@@ -43,7 +43,7 @@ async function bootstrap() {
   // Swagger (development only)
   if (process.env.NODE_ENV !== 'production') {
     const config = new DocumentBuilder()
-      .setTitle('NutriGuard API')
+      .setTitle('NutriGuards API')
       .setDescription('API de Gestão para Consultores de Alimentos')
       .setVersion('1.0')
       .addBearerAuth()
@@ -57,7 +57,7 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3001;
   await app.listen(port);
-  logger.log(`🚀 NutriGuard API running on http://localhost:${port}`);
+  logger.log(`🚀 NutriGuards API running on http://localhost:${port}`);
 }
 
 bootstrap();

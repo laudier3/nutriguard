@@ -8,7 +8,7 @@ import { useAuth } from '@/stores/auth-store';
 import { cn } from '@/lib/utils';
 
 /**
- * Widget flutuante do Assistente NutriGuard — montado no layout raiz.
+ * Widget flutuante do Assistente NutriGuards — montado no layout raiz.
  * Exclusivo para assinantes: só renderiza para usuários logados com
  * plano pago (Starter, Profissional, Enterprise) ou SUPER_ADMIN.
  * Usuários Free e visitantes anônimos não veem o FAB nem o painel.
@@ -188,7 +188,7 @@ function FloatingChat() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">
-                    Assistente NutriGuard
+                    Assistente NutriGuards
                   </p>
                   <p className="text-xs text-muted-foreground">
                     IA · plataforma e segurança de alimentos

@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/auth-store';
 import { useMobileSidebar } from '@/stores/mobile-sidebar-store';
 import { hasFeature, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
+import { CompanySwitcher } from '@/components/shared/company-switcher';
 
 interface NavItem {
   label: string;
@@ -175,7 +176,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             transition={{ delay: 0.1 }}
             className="font-bold text-lg text-foreground whitespace-nowrap flex-1"
           >
-            NutriGuard
+            NutriGuards
           </motion.span>
         )}
         {/* Mobile close button */}
@@ -188,6 +189,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             <X className="h-5 w-5" />
           </button>
         )}
+      </div>
+
+      {/* Company switcher */}
+      <div className="border-b border-border px-3 py-3">
+        <CompanySwitcher collapsed={collapsed && !mobile} />
       </div>
 
       {/* Navigation */}

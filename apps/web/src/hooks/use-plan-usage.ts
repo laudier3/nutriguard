@@ -9,6 +9,7 @@ export interface PlanUsage {
   checklists?: { current: number; max: number | null };
   inspections?: { current: number; max: number | null };
   recipes?: { current: number; max: number | null };
+  companies?: { current: number; max: number | null };
   storage?: { current: number; max: number | null };
   plan?: { current: number; max: null; plan: { id: string; name: string; slug: string; plan: string; features: any } };
 }

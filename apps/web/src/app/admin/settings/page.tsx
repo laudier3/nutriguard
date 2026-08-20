@@ -18,12 +18,12 @@ export default function AdminSettingsPage() {
         <CardContent className="p-6 space-y-6">
           <div className="space-y-2">
             <label className="text-sm font-medium text-foreground">Nome da Plataforma</label>
-            <Input defaultValue="NutriGuard" />
+            <Input defaultValue="NutriGuards" />
           </div>
 
           <div className="space-y-2">
             <label className="text-sm font-medium text-foreground">Email de Suporte</label>
-            <Input defaultValue="suporte@nutriguard.com" type="email" />
+            <Input defaultValue="suporte@nutriguards.com" type="email" />
           </div>
 
           <div className="space-y-2">

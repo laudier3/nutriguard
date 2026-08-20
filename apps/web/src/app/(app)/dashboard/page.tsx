@@ -120,13 +120,14 @@ export default function DashboardPage() {
               <CardDescription>Limites e consumo do seu plano atual</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-4">
                 {[
                   { key: 'users', label: 'Usuários', resource: 'users' },
                   { key: 'clients', label: 'Clientes', resource: 'clients' },
                   { key: 'checklists', label: 'Checklists', resource: 'checklists' },
                   { key: 'inspections', label: 'Inspeções/mês', resource: 'inspections' },
                   { key: 'recipes', label: 'Receitas', resource: 'recipes' },
+                  { key: 'companies', label: 'Empresas', resource: 'companies' },
                   { key: 'storage', label: 'Armazenamento (MB)', resource: 'storage' },
                 ].map(({ key, label }) => {
                   const data = (usage as any)[key];

@@ -65,6 +65,17 @@ export class JwtAuthGuard {
       payload.role = user.role;
       payload.companyId = user.companyId;
 
+      // Company owner is always ADMIN within their own company
+      if (user.companyId && user.role !== 'SUPER_ADMIN') {
+        const company = await this.prisma.company.findUnique({
+          where: { id: user.companyId },
+          select: { ownerId: true },
+        });
+        if (company?.ownerId === user.id) {
+          payload.role = 'ADMIN';
+        }
+      }
+
       // Refresh plan info from DB (plan may have changed since token was issued)
       if (user.companyId) {
         const subscription = await this.prisma.subscription.findUnique({

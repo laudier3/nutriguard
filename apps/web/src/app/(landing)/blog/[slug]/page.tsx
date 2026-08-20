@@ -6,7 +6,7 @@ import { ArrowLeft, CalendarDays, Clock, User, Tag } from 'lucide-react';
 const articles: Record<string, any> = {
   'rdc-216-boas-praticas': {
     title: 'RDC 216/2004: Guia Completo de Boas Práticas para Serviços de Alimentação',
-    author: 'Equipe NutriGuard', date: '2026-07-20', readTime: '8 min', category: 'ANVISA',
+    author: 'Equipe NutriGuards', date: '2026-07-20', readTime: '8 min', category: 'ANVISA',
     body: `A RDC 216/2004 é a principal norma da ANVISA que estabelece o Regulamento Técnico de Boas Práticas para Serviços de Alimentação. Ela se aplica a todos os estabelecimentos que manipulam, preparam, fracionam, armazenam, distribuem, transportam, expõem à venda e entregam alimentos preparados ao consumo.
 
 ## Principais Requisitos
@@ -53,7 +53,7 @@ Nem todos os itens têm a mesma criticidade. Atribua pesos maiores para itens re
 Vincule cada item do checklist à respectiva norma (RDC 216, RDC 275, Portarias estaduais/municipais). Isso fortalece o relatório e justifica as não conformidades.
 
 ## Dica Prática
-Com o NutriGuard, você cria checklists personalizados em minutos, com arrastar-e-soltar de seções e perguntas. A plataforma já inclui modelos baseados na RDC 216 e outras normas.`,
+Com o NutriGuards, você cria checklists personalizados em minutos, com arrastar-e-soltar de seções e perguntas. A plataforma já inclui modelos baseados na RDC 216 e outras normas.`,
   },
   'haccp-para-consultores': {
     title: 'HACCP para Consultores: Da Teoria à Prática', author: 'Ana Oliveira', date: '2026-07-10', readTime: '10 min', category: 'HACCP',
@@ -70,7 +70,7 @@ Com o NutriGuard, você cria checklists personalizados em minutos, com arrastar-
 7. **Registros** — Documentação completa de todo o sistema
 
 ## Implementação Prática
-Para o consultor, o desafio é traduzir esses princípios para a realidade de cada cliente. Uma padaria tem PCCs diferentes de um restaurante japonês. O NutriGuard oferece templates customizáveis que se adaptam a cada tipo de estabelecimento.`,
+Para o consultor, o desafio é traduzir esses princípios para a realidade de cada cliente. Uma padaria tem PCCs diferentes de um restaurante japonês. O NutriGuards oferece templates customizáveis que se adaptam a cada tipo de estabelecimento.`,
   },
   'rotulagem-nutricional-2026': {
     title: 'Rotulagem Nutricional 2026: O Que Mudou e Como se Adaptar', author: 'Nutri. Juliana Costa', date: '2026-07-05', readTime: '5 min', category: 'Rotulagem',
@@ -82,11 +82,11 @@ Para o consultor, o desafio é traduzir esses princípios para a realidade de ca
 - **Tabela Nutricional**: Novo formato padronizado com declaração obrigatória de açúcares totais e adicionados
 - **Porções**: Atualização das porções de referência para refletir o consumo real da população
 
-## Como o NutriGuard Ajuda
+## Como o NutriGuards Ajuda
 Nossa ferramenta de rotulagem calcula automaticamente os valores nutricionais e gera a tabela no formato exigido pela ANVISA, incluindo o alerta de rotulagem frontal quando aplicável.`,
   },
   'tendencias-food-safety': {
-    title: 'Tendências em Food Safety para 2026', author: 'Equipe NutriGuard', date: '2026-06-28', readTime: '7 min', category: 'Tendências',
+    title: 'Tendências em Food Safety para 2026', author: 'Equipe NutriGuards', date: '2026-06-28', readTime: '7 min', category: 'Tendências',
     body: `O mercado de segurança alimentar está em rápida transformação. Conheça as principais tendências para 2026.
 
 ## Digitalização de Inspeções
@@ -99,7 +99,7 @@ IA está sendo usada para prever riscos sanitários com base em dados histórico
 Rastreabilidade completa dos alimentos, do campo à mesa, com registros imutáveis em blockchain.
 
 ## Conclusão
-O consultor que abraçar a tecnologia terá vantagem competitiva significativa. O NutriGuard está na vanguarda dessa transformação.`,
+O consultor que abraçar a tecnologia terá vantagem competitiva significativa. O NutriGuards está na vanguarda dessa transformação.`,
   },
   'pop-procedimentos-operacionais': {
     title: 'POPs: Como Elaborar Procedimentos Operacionais Padronizados', author: 'Dr. Carlos Mendes', date: '2026-06-20', readTime: '6 min', category: 'Documentação',
@@ -119,7 +119,7 @@ O consultor que abraçar a tecnologia terá vantagem competitiva significativa. 
 ## Estrutura de um POP
 Cada POP deve conter: objetivo, campo de aplicação, definições, responsabilidades, procedimento detalhado, monitoramento, ações corretivas, registros e anexos.
 
-O NutriGuard oferece templates de POPs personalizáveis que atendem a todos os requisitos da RDC 275.`,
+O NutriGuards oferece templates de POPs personalizáveis que atendem a todos os requisitos da RDC 275.`,
   },
 };
 
@@ -127,7 +127,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const post = articles[slug];
   if (!post) return { title: 'Post não encontrado' };
-  return { title: `${post.title} — Blog NutriGuard`, description: post.excerpt || post.title };
+  return { title: `${post.title} — Blog NutriGuards`, description: post.excerpt || post.title };
 }
 
 export default async function BlogPostPage({ params }: { params: Promise<{ slug: string }> }) {

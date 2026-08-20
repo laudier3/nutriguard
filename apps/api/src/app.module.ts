@@ -27,6 +27,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { LabelingModule } from './modules/labeling/labeling.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { SearchModule } from './modules/search/search.module';
+import { NewsletterModule } from './modules/newsletter/newsletter.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { SearchModule } from './modules/search/search.module';
     AdminModule,
     ChatModule,
     SearchModule,
+    NewsletterModule,
   ],
 })
 export class AppModule {}

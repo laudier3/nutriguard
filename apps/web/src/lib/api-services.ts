@@ -1,7 +1,7 @@
 import { api } from './api';
 
 /**
- * API service layer for the NutriGuard web app.
+ * API service layer for the NutriGuards web app.
  *
  * All services use the shared axios instance from ./api (baseURL `/api/v1`),
  * which handles auth headers and token refresh automatically.
@@ -519,6 +519,12 @@ export const companiesApi = {
   updateSettings: (data: any) => api.patch('/companies/settings', data),
 
   updateLogo: (logo: string) => api.patch('/companies/logo', { logo }),
+
+  getMine: () => api.get('/companies/mine'),
+
+  create: (data: { name: string }) => api.post('/companies', data),
+
+  switch: (id: string) => api.post(`/companies/${id}/switch`),
 };
 
 // ---------------------------------------------------------------------------

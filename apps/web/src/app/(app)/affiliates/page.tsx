@@ -16,7 +16,7 @@ import { toast } from 'sonner';
 const mockAffiliate = {
   name: 'João Silva',
   code: 'AFF-USR001-ABC123',
-  link: 'https://nutriguard.com.br/register?ref=AFF-USR001-ABC123',
+  link: 'https://nutriguards.com.br/register?ref=AFF-USR001-ABC123',
   status: 'APPROVED',
   balance: 1247.50,
   totalEarned: 3247.50,
@@ -47,7 +47,7 @@ export default function AffiliatesPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Afiliados</h1>
-          <p className="text-muted-foreground mt-1">Programa de afiliados NutriGuard</p>
+          <p className="text-muted-foreground mt-1">Programa de afiliados NutriGuards</p>
         </div>
         <Button variant="gradient" onClick={() => router.push('/affiliates/commissions')}>
           <History className="h-4 w-4 mr-1" /> Histórico Completo
