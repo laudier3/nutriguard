@@ -3,7 +3,9 @@ import { AuthService } from './auth.service';
 import { PrismaClient } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { MailService } from '../../common/services/mail.service';
+import { UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -22,6 +24,16 @@ describe('AuthService', () => {
               findFirst: jest.fn(),
               create: jest.fn(),
               update: jest.fn(),
+            },
+            company: {
+              create: jest.fn(),
+              update: jest.fn(),
+            },
+            affiliate: {
+              findUnique: jest.fn(),
+            },
+            subscription: {
+              findUnique: jest.fn(),
             },
             refreshToken: {
               create: jest.fn(),
@@ -58,6 +70,10 @@ describe('AuthService', () => {
             config: { nodeEnv: 'test' },
           },
         },
+        {
+          provide: MailService,
+          useValue: { sendPasswordReset: jest.fn() },
+        },
       ],
     }).compile();
 
@@ -86,6 +102,7 @@ describe('AuthService', () => {
     it('should create user and company successfully', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
       (prisma.company.create as jest.Mock).mockResolvedValue({ id: 'company-1' });
+      (prisma.company.update as jest.Mock).mockResolvedValue({ id: 'company-1' });
       (prisma.user.create as jest.Mock).mockResolvedValue({
         id: 'user-1',
         email: 'test@email.com',
@@ -103,6 +120,63 @@ describe('AuthService', () => {
 
       expect(result.email).toBe('test@email.com');
       expect(result.companyId).toBe('company-1');
+      expect(prisma.company.update).toHaveBeenCalledWith({
+        where: { id: 'company-1' },
+        data: { ownerId: 'user-1' },
+      });
+    });
+
+    it('should set referredByCode when ref belongs to an approved affiliate', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.affiliate.findUnique as jest.Mock).mockResolvedValue({
+        code: 'AFF-TESTE-123',
+        status: 'APPROVED',
+      });
+      (prisma.user.create as jest.Mock).mockResolvedValue({
+        id: 'user-2',
+        email: 'indicado@email.com',
+        name: 'Indicado',
+        role: 'CLIENT',
+        companyId: null,
+      });
+
+      await service.register({
+        email: 'indicado@email.com',
+        password: 'Test@123',
+        name: 'Indicado',
+        ref: 'AFF-TESTE-123',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ referredByCode: 'AFF-TESTE-123' }),
+        }),
+      );
+    });
+
+    it('should silently ignore an invalid or non-approved ref', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.affiliate.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.create as jest.Mock).mockResolvedValue({
+        id: 'user-3',
+        email: 'indicado2@email.com',
+        name: 'Indicado 2',
+        role: 'CLIENT',
+        companyId: null,
+      });
+
+      await service.register({
+        email: 'indicado2@email.com',
+        password: 'Test@123',
+        name: 'Indicado 2',
+        ref: 'AFF-INVALIDO',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ referredByCode: undefined }),
+        }),
+      );
     });
   });
 
@@ -115,10 +189,11 @@ describe('AuthService', () => {
     });
 
     it('should throw if password is wrong', async () => {
+      const realHash = bcrypt.hashSync('senha-correta', 4);
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: '1',
         email: 'test@test.com',
-        passwordHash: '$2a$12$invalidhash',
+        passwordHash: realHash,
         status: 'ACTIVE',
         role: 'ADMIN',
         companyId: null,
@@ -126,7 +201,7 @@ describe('AuthService', () => {
         twoFactorEnabled: false,
       });
       await expect(
-        service.login({ email: 'test@test.com', password: 'wrong' }, '127.0.0.1', 'test'),
+        service.login({ email: 'test@test.com', password: 'senha-errada' }, '127.0.0.1', 'test'),
       ).rejects.toThrow(UnauthorizedException);
     });
   });

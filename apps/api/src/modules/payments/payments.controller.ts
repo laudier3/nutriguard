@@ -4,6 +4,8 @@ import { Request } from 'express';
 import { PaymentsService } from './payments.service';
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { CanManage } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Payments')
@@ -17,7 +19,9 @@ export class PaymentsController {
   async getMethods() { return this.svc.getPaymentMethods(); }
 
   @Get('debug-stripe')
-  @Public()
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @CanManage('admin')
   @ApiOperation({ summary: 'Debug Stripe config' })
   async debugStripe() {
     const key = process.env.STRIPE_SECRET_KEY;

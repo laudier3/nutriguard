@@ -5,18 +5,19 @@ import { usePathname } from 'next/navigation';
 import { NavLink } from '@/components/shared/nav-link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  LayoutDashboard, Users, CalendarDays, ClipboardCheck,
+  LayoutDashboard, Users, Users2, CalendarDays, ClipboardCheck,
   SearchCheck, FileText, FileCheck, ChefHat,
   Tag, Truck, Package, DollarSign,
   LineChart, FileSignature, GraduationCap, CreditCard,
   Bell, Settings, ChevronLeft, ChevronRight,
-  Shield, Lock, X, type LucideIcon
+  Shield, Lock, X, HelpCircle, type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/auth-store';
 import { useMobileSidebar } from '@/stores/mobile-sidebar-store';
 import { hasFeature, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
 import { CompanySwitcher } from '@/components/shared/company-switcher';
+import { HelpModal } from '@/components/shared/help-modal';
 
 interface NavItem {
   label: string;
@@ -47,6 +48,7 @@ const toolsNavItems: NavItem[] = [
   { label: 'Contratos', href: '/contracts', icon: FileSignature, feature: 'contracts' },
   { label: 'Treinamentos', href: '/training', icon: GraduationCap, feature: 'training' },
   { label: 'Assinatura', href: '/subscriptions/plans', icon: CreditCard },
+  { label: 'Afiliados', href: '/affiliates', icon: Users2 },
 ];
 
 const bottomNavItems: NavItem[] = [
@@ -57,6 +59,7 @@ const bottomNavItems: NavItem[] = [
 export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const pathname = usePathname();
   const { user } = useAuth();
   const { setOpen: setMobileOpen } = useMobileSidebar();
@@ -208,7 +211,25 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       {/* Bottom */}
       <div className="border-t border-border px-3 py-3">
         {renderNavSection('', bottomNavItems)}
+        <button
+          onClick={() => {
+            setHelpOpen(true);
+            if (mobile) setMobileOpen(false);
+          }}
+          className={cn(
+            'w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium',
+            'text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-all duration-200',
+            collapsed && !mobile && 'justify-center px-2',
+          )}
+          title={collapsed && !mobile ? 'Ajuda' : undefined}
+        >
+          <HelpCircle className="h-5 w-5 flex-shrink-0" />
+          {(!collapsed || mobile) && <span>Ajuda</span>}
+        </button>
       </div>
+
+      {/* Help modal */}
+      <HelpModal open={helpOpen} onOpenChange={setHelpOpen} />
 
       {/* Collapse toggle — desktop only */}
       {!mobile && (

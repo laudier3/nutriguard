@@ -22,7 +22,7 @@ export default function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
   const [couponCode, setCouponCode] = useState('');
   const [couponValid, setCouponValid] = useState<boolean | null>(null);
-  const [couponDiscount, setCouponDiscount] = useState<number>(0);
+  const [coupon, setCoupon] = useState<{ type: string; value: number; discountAmount: number; message: string } | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
 
   useEffect(() => {
@@ -45,15 +45,20 @@ export default function CheckoutPage() {
   }, [planId]);
 
   const handleValidateCoupon = async () => {
-    if (!couponCode.trim()) return;
+    if (!couponCode.trim() || !plan) return;
     setValidatingCoupon(true);
     try {
-      const { data } = await subscriptionsApi.validateCoupon({ code: couponCode });
+      const { data } = await subscriptionsApi.validateCoupon({ code: couponCode.trim(), planId: plan.id });
       setCouponValid(true);
-      setCouponDiscount(data.discount || 0);
+      setCoupon({
+        type: data.type,
+        value: data.value,
+        discountAmount: data.discountAmount || 0,
+        message: data.message,
+      });
     } catch {
       setCouponValid(false);
-      setCouponDiscount(0);
+      setCoupon(null);
     } finally {
       setValidatingCoupon(false);
     }
@@ -99,8 +104,8 @@ export default function CheckoutPage() {
 
   const price = cycle === 'YEARLY' ? (plan.yearlyPrice || plan.monthlyPrice * 0.8) : plan.monthlyPrice;
   const yearlyTotal = cycle === 'YEARLY' ? price * 12 : 0;
-  const discountAmount = couponDiscount > 0 ? price * (couponDiscount / 100) : 0;
-  const finalPrice = price - discountAmount;
+  const discountAmount = coupon ? coupon.discountAmount : 0;
+  const finalPrice = Math.max(0, price - discountAmount);
   const finalYearlyTotal = cycle === 'YEARLY' ? finalPrice * 12 : 0;
 
   return (
@@ -146,16 +151,22 @@ export default function CheckoutPage() {
           <div className="space-y-2">
             <label className="text-sm font-medium text-foreground flex items-center gap-1"><Tag className="h-3.5 w-3.5" /> Cupom de desconto</label>
             <div className="flex gap-2">
-              <Input placeholder="Código do cupom" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); setCouponValid(null); }} disabled={couponValid === true} />
+              <Input placeholder="Código do cupom" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); setCouponValid(null); setCoupon(null); }} disabled={couponValid === true} />
               <Button variant="outline" size="sm" onClick={handleValidateCoupon} disabled={validatingCoupon || !couponCode.trim() || couponValid === true}>
                 {validatingCoupon ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aplicar'}
               </Button>
             </div>
-            {couponValid === true && <p className="text-xs text-success">{couponDiscount}% de desconto aplicado!</p>}
+            {couponValid === true && coupon && <p className="text-xs text-success">{coupon.message} aplicado!</p>}
             {couponValid === false && <p className="text-xs text-destructive">Cupom inválido ou expirado.</p>}
           </div>
 
           <hr className="border-border" />
+          {couponValid === true && coupon && coupon.discountAmount > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Desconto (cupom {couponCode})</span>
+              <span className="font-medium text-success">- {formatCurrency(coupon.discountAmount)}/mês</span>
+            </div>
+          )}
           {cycle === 'YEARLY' ? (
             <>
               <div className="flex justify-between text-lg font-bold">

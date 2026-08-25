@@ -1,39 +1,72 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { ConfigService } from '../../config/config.service';
 import * as crypto from 'crypto';
+
+// Recompensa fixa por cliente indicado que ativar um plano pago
+export const AFFILIATE_FIXED_COMMISSION = 50; // R$ 50,00
 
 @Injectable()
 export class AffiliatesService {
   private readonly logger = new Logger(AffiliatesService.name);
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly config: ConfigService,
+  ) {}
 
   // ===================================================================
   // APPLICATION
   // ===================================================================
 
-  async apply(userId: string, data: { pixKey: string; bankName?: string; bankAgency?: string; bankAccount?: string }) {
+  // Todo usuário já entra no programa com o link pronto para compartilhar
+  private generateCodeAndLink(userId: string) {
+    const code = `AFF-${userId.slice(0, 6).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const link = `${this.config.get('appUrl')}/register?ref=${code}`;
+    return { code, link };
+  }
+
+  async apply(userId: string, data: { pixKey: string }) {
     const existing = await this.prisma.affiliate.findUnique({ where: { userId } });
     if (existing) throw new BadRequestException('Você já está cadastrado no programa de afiliados');
 
-    const code = `AFF-${userId.slice(0, 6).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const appUrl = process.env.APP_URL || 'http://localhost:3000';
-    const link = `${appUrl}/register?ref=${code}`;
-
+    const { code, link } = this.generateCodeAndLink(userId);
     return this.prisma.affiliate.create({
+      data: { userId, code, link, pixKey: data.pixKey, status: 'APPROVED' },
+    });
+  }
+
+  async updateBankData(userId: string, data: { pixKey: string }) {
+    const affiliate = await this.prisma.affiliate.findUnique({ where: { userId } });
+    if (!affiliate) throw new NotFoundException('Afiliado não encontrado');
+
+    return this.prisma.affiliate.update({
+      where: { id: affiliate.id },
       data: {
-        userId, code, link, pixKey: data.pixKey,
-        bankName: data.bankName, bankAgency: data.bankAgency, bankAccount: data.bankAccount,
-        status: 'PENDING',
+        pixKey: data.pixKey,
+        bankName: null, bankAgency: null, bankAccount: null,
       },
     });
   }
 
   async getMyDashboard(userId: string) {
-    const affiliate = await this.prisma.affiliate.findUnique({
+    const includeRelations = {
+      conversions: { orderBy: { convertedAt: 'desc' as const }, take: 10 },
+      payouts: { orderBy: { createdAt: 'desc' as const }, take: 5 },
+    };
+
+    let affiliate = await this.prisma.affiliate.findUnique({
       where: { userId },
-      include: { conversions: { orderBy: { convertedAt: 'desc' }, take: 10 }, payouts: { orderBy: { createdAt: 'desc' }, take: 5 } },
+      include: includeRelations,
     });
-    if (!affiliate) throw new NotFoundException('Afiliado não encontrado');
+
+    // Cria automaticamente na primeira visita — todo usuário tem seu link de afiliado
+    if (!affiliate) {
+      const { code, link } = this.generateCodeAndLink(userId);
+      affiliate = await this.prisma.affiliate.create({
+        data: { userId, code, link, status: 'APPROVED' },
+        include: includeRelations,
+      });
+    }
 
     const clicksCount = await this.prisma.affiliateClick.count({ where: { affiliateId: affiliate.id } });
     const conversionsCount = await this.prisma.affiliateConversion.count({ where: { affiliateId: affiliate.id, status: 'approved' } });
@@ -61,26 +94,47 @@ export class AffiliatesService {
   }
 
   // ===================================================================
-  // CONVERSION (called after successful payment)
+  // CONVERSION (called after the first real payment of a subscription)
   // ===================================================================
 
-  async registerConversion(clickId: string, subscriptionId: string, amount: number) {
-    const click = await this.prisma.affiliateClick.findUnique({ where: { id: clickId } });
-    if (!click) throw new NotFoundException('Click não encontrado');
+  async registerConversionForSubscription(subscriptionId: string, amount: number) {
+    if (!subscriptionId || amount <= 0) return null;
 
-    const affiliate = await this.prisma.affiliate.findUnique({ where: { id: click.affiliateId } });
-    if (!affiliate) throw new NotFoundException('Afiliado não encontrado');
+    const sub = await this.prisma.subscription.findUnique({
+      where: { id: subscriptionId },
+      include: { company: { include: { users: { select: { id: true } } } } },
+    });
+    if (!sub?.company) return null;
 
-    const commission = (amount * affiliate.commissionRate) / 100;
+    // Comissão segue o dono da empresa (fallback: primeiro usuário)
+    const referredUserId = sub.company.ownerId ?? sub.company.users[0]?.id;
+    if (!referredUserId) return null;
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: referredUserId },
+      select: { id: true, referredByCode: true },
+    });
+    if (!user?.referredByCode) return null;
+
+    const affiliate = await this.prisma.affiliate.findUnique({ where: { code: user.referredByCode } });
+    if (!affiliate || affiliate.status !== 'APPROVED') return null;
+
+    // Anti auto-indicação
+    if (affiliate.userId === user.id) return null;
+
+    // Uma conversão por assinatura (unique index também protege)
+    const existing = await this.prisma.affiliateConversion.findFirst({
+      where: { affiliateId: affiliate.id, subscriptionId },
+    });
+    if (existing) return existing;
 
     const conversion = await this.prisma.affiliateConversion.create({
       data: {
         affiliateId: affiliate.id,
-        clickId,
         subscriptionId,
         amount,
-        commission,
-        commissionRate: affiliate.commissionRate,
+        commission: AFFILIATE_FIXED_COMMISSION,
+        commissionRate: 0,
         status: 'pending',
       },
     });
@@ -88,10 +142,10 @@ export class AffiliatesService {
     // Update affiliate balance
     await this.prisma.affiliate.update({
       where: { id: affiliate.id },
-      data: { balance: { increment: commission }, totalEarned: { increment: commission } },
+      data: { balance: { increment: AFFILIATE_FIXED_COMMISSION }, totalEarned: { increment: AFFILIATE_FIXED_COMMISSION } },
     });
 
-    this.logger.log(`Conversion registered: ${commission} commission for affiliate ${affiliate.code}`);
+    this.logger.log(`Conversion registered: R$${AFFILIATE_FIXED_COMMISSION} fixed commission for affiliate ${affiliate.code} (subscription ${subscriptionId})`);
     return conversion;
   }
 
@@ -113,11 +167,12 @@ export class AffiliatesService {
     const affiliate = await this.prisma.affiliate.findUnique({ where: { userId } });
     if (!affiliate) throw new NotFoundException('Afiliado não encontrado');
     if (affiliate.status !== 'APPROVED') throw new BadRequestException('Afiliado não aprovado');
+    if (!affiliate.pixKey) throw new BadRequestException('Cadastre sua chave PIX antes de solicitar saque');
     if (amount > affiliate.balance) throw new BadRequestException('Saldo insuficiente');
     if (amount < 50) throw new BadRequestException('Valor mínimo de saque: R$ 50,00');
 
     const payout = await this.prisma.affiliatePayout.create({
-      data: { affiliateId: affiliate.id, amount, pixKey: affiliate.pixKey || '', status: 'PENDING' },
+      data: { affiliateId: affiliate.id, amount, pixKey: affiliate.pixKey, status: 'PENDING' },
     });
 
     // Deduct from balance
@@ -150,6 +205,14 @@ export class AffiliatesService {
     return this.prisma.affiliate.findMany({
       where: status ? { status: status as any } : {},
       include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getAllPayouts(status?: string) {
+    return this.prisma.affiliatePayout.findMany({
+      where: status ? { status: status as any } : {},
+      include: { affiliate: { include: { user: { select: { name: true, email: true } } } } },
       orderBy: { createdAt: 'desc' },
     });
   }

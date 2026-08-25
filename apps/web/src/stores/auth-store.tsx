@@ -43,7 +43,7 @@ interface LoginResult {
 
 interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<LoginResult>;
-  register: (data: { email: string; name: string; password: string; companyName?: string }) => Promise<void>;
+  register: (data: { email: string; name: string; password: string; companyName?: string; ref?: string }) => Promise<void>;
   logout: () => Promise<void>;
   completeTwoFactor: (userId: string, token: string) => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -136,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     name: string;
     password: string;
     companyName?: string;
+    ref?: string;
   }) => {
     const { data } = await authApi.register(registerData);
     setState((prev) => ({ ...prev, isLoading: false }));

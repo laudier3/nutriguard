@@ -40,7 +40,7 @@ export class AuthService {
   // ===================================================================
 
   async register(dto: RegisterDto) {
-    const { email, password, name, companyName } = dto;
+    const { email, password, name, companyName, ref } = dto;
 
     // Check existing user
     const existingUser = await this.prisma.user.findUnique({
@@ -57,6 +57,16 @@ export class AuthService {
     // Generate verification token
     const emailVerifyToken = crypto.randomBytes(32).toString('hex');
     const emailVerifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h
+
+    // Resolve affiliate referral (invalid/not-approved codes are silently ignored)
+    let referredByCode: string | undefined;
+    if (ref) {
+      const code = ref.trim();
+      const affiliate = await this.prisma.affiliate.findUnique({ where: { code } });
+      if (affiliate && affiliate.status === 'APPROVED') {
+        referredByCode = affiliate.code;
+      }
+    }
 
     // Create company if name provided
     let companyId: string | null = null;
@@ -81,6 +91,7 @@ export class AuthService {
         passwordHash,
         role: companyId ? 'ADMIN' : 'CLIENT',
         companyId,
+        referredByCode,
         emailVerifyToken,
         emailVerifyExpires,
       },

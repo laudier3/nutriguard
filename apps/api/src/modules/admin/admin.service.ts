@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { PrismaClient, Prisma } from '@prisma/client';
+import { CreateCouponDto, UpdateCouponDto } from './dto/coupon.dto';
 
 @Injectable()
 export class AdminService {
@@ -83,7 +84,7 @@ export class AdminService {
     };
   }
 
-  async getUsers(params: { page?: number; limit?: number; search?: string; role?: string }) {
+  async getUsers(params: { page?: number; limit?: number; search?: string; role?: string; hasPlan?: string }) {
     const page = params.page || 1;
     const limit = params.limit || 10;
     const skip = (page - 1) * limit;
@@ -97,6 +98,11 @@ export class AdminService {
     }
     if (params.role) {
       where.role = params.role;
+    }
+    if (params.hasPlan === 'true') {
+      where.company = { subscriptions: { some: {} } };
+    } else if (params.hasPlan === 'false') {
+      where.company = { subscriptions: { none: {} } };
     }
 
     const [users, total] = await Promise.all([
@@ -115,6 +121,18 @@ export class AdminService {
           lastLoginAt: true,
           companyId: true,
           createdAt: true,
+          company: {
+            select: {
+              id: true,
+              name: true,
+              subscriptions: {
+                select: {
+                  status: true,
+                  plan: { select: { name: true } },
+                },
+              },
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -123,8 +141,18 @@ export class AdminService {
       this.prisma.user.count({ where }),
     ]);
 
+    const data = users.map((u) => {
+      const subscription = u.company?.subscriptions?.[0];
+      return {
+        ...u,
+        planName: subscription?.plan?.name ?? null,
+        planStatus: subscription?.status ?? null,
+        hasPlan: !!subscription,
+      };
+    });
+
     return {
-      data: users,
+      data,
       meta: {
         page,
         limit,
@@ -132,6 +160,155 @@ export class AdminService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  async updateUserStatus(id: string, status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED', actorId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+    if (user.role === 'SUPER_ADMIN') throw new BadRequestException('Não é possível alterar o status de um Super Admin');
+    if (user.id === actorId) throw new BadRequestException('Você não pode alterar o próprio status');
+
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: { status },
+      select: { id: true, name: true, email: true, role: true, status: true },
+    });
+    return updated;
+  }
+
+  async deleteUser(id: string, actorId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+    if (user.role === 'SUPER_ADMIN') throw new BadRequestException('Não é possível excluir um Super Admin');
+    if (user.id === actorId) throw new BadRequestException('Você não pode excluir a própria conta');
+
+    const ownedCompanies = await this.prisma.company.findMany({ where: { ownerId: id } });
+    const affiliate = await this.prisma.affiliate.findUnique({ where: { userId: id } });
+
+    await this.prisma.$transaction(async (tx) => {
+      if (affiliate) {
+        await tx.affiliateConversion.deleteMany({ where: { affiliateId: affiliate.id } });
+        await tx.affiliateClick.deleteMany({ where: { affiliateId: affiliate.id } });
+        await tx.affiliatePayout.deleteMany({ where: { affiliateId: affiliate.id } });
+        await tx.affiliate.delete({ where: { id: affiliate.id } });
+      }
+      // FK Restrict: Enrollment.user
+      await tx.enrollment.deleteMany({ where: { userId: id } });
+
+      // Cascade: RefreshToken, Session, Permission, Notification
+      await tx.user.delete({ where: { id } });
+
+      // Empresas de que o usuário era dono: exclui só as que ficarem sem usuários
+      for (const c of ownedCompanies) {
+        const remaining = await tx.user.count({ where: { companyId: c.id } });
+        if (remaining === 0) {
+          await tx.company.delete({ where: { id: c.id } });
+        }
+      }
+    });
+
+    return { message: 'Usuário excluído com sucesso' };
+  }
+
+  // ===================================================================
+  // COUPONS
+  // ===================================================================
+
+  async getCoupons(params: { page?: number; limit?: number; search?: string; active?: string }) {
+    const page = params.page || 1;
+    const limit = params.limit || 10;
+    const skip = (page - 1) * limit;
+
+    const where: any = {};
+    if (params.search) {
+      where.code = { contains: params.search.toUpperCase(), mode: 'insensitive' };
+    }
+    if (params.active === 'true') {
+      where.isActive = true;
+    } else if (params.active === 'false') {
+      where.isActive = false;
+    }
+
+    const [coupons, total] = await Promise.all([
+      this.prisma.coupon.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.coupon.count({ where }),
+    ]);
+
+    return {
+      data: coupons,
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  private validateCouponData(data: CreateCouponDto | UpdateCouponDto) {
+    if (data.type === 'PERCENTAGE' && data.value !== undefined && data.value > 100) {
+      throw new BadRequestException('Cupom percentual não pode exceder 100%');
+    }
+    if (data.validFrom && isNaN(new Date(data.validFrom).getTime())) {
+      throw new BadRequestException('Data de início inválida');
+    }
+    if (data.validUntil && isNaN(new Date(data.validUntil).getTime())) {
+      throw new BadRequestException('Data de validade inválida');
+    }
+    if (data.validFrom && data.validUntil && new Date(data.validFrom) >= new Date(data.validUntil)) {
+      throw new BadRequestException('Data de validade deve ser posterior à data de início');
+    }
+  }
+
+  private async resolveCouponData(data: CreateCouponDto | UpdateCouponDto): Promise<Prisma.CouponUncheckedCreateInput> {
+    this.validateCouponData(data);
+    if (data.minPlanId) {
+      const plan = await this.prisma.plan.findUnique({ where: { id: data.minPlanId } });
+      if (!plan) throw new BadRequestException('Plano mínimo inválido');
+    }
+    const resolved = {} as Prisma.CouponUncheckedCreateInput;
+    if (data.code !== undefined) resolved.code = data.code.trim().toUpperCase();
+    if (data.type !== undefined) resolved.type = data.type;
+    if (data.value !== undefined) resolved.value = data.value;
+    if (data.maxUses !== undefined) resolved.maxUses = data.maxUses;
+    if (data.minPlanId !== undefined) resolved.minPlanId = data.minPlanId;
+    if (data.validFrom !== undefined) resolved.validFrom = data.validFrom ? new Date(data.validFrom) : null;
+    if (data.validUntil !== undefined) resolved.validUntil = data.validUntil ? new Date(data.validUntil) : null;
+    if (data.isActive !== undefined) resolved.isActive = data.isActive;
+    return resolved;
+  }
+
+  async createCoupon(dto: CreateCouponDto) {
+    const data = await this.resolveCouponData(dto);
+    try {
+      return await this.prisma.coupon.create({ data });
+    } catch (err: any) {
+      if (err?.code === 'P2002') throw new BadRequestException('Já existe um cupom com esse código');
+      throw err;
+    }
+  }
+
+  async updateCoupon(id: string, dto: UpdateCouponDto) {
+    const existing = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Cupom não encontrado');
+
+    const data = await this.resolveCouponData(dto);
+    try {
+      return await this.prisma.coupon.update({ where: { id }, data });
+    } catch (err: any) {
+      if (err?.code === 'P2002') throw new BadRequestException('Já existe um cupom com esse código');
+      throw err;
+    }
+  }
+
+  async deleteCoupon(id: string) {
+    const existing = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Cupom não encontrado');
+    if (existing.currentUses > 0) {
+      throw new BadRequestException('Cupom já utilizado não pode ser excluído; desative-o');
+    }
+    await this.prisma.coupon.delete({ where: { id } });
+    return { message: 'Cupom excluído com sucesso' };
   }
 
   async getCompanies(params: { page?: number; limit?: number; search?: string }) {

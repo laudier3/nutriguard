@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { motion } from 'framer-motion';
 import { Mail, Lock, User, Building2, ArrowRight, ChefHat, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
+import { affiliatesApi } from '@/lib/api-services';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
@@ -32,10 +33,32 @@ const registerSchema = z.object({
 type RegisterForm = z.infer<typeof registerSchema>;
 
 export default function RegisterPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      </div>
+    }>
+      <RegisterForm />
+    </Suspense>
+  );
+}
+
+function RegisterForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [registered, setRegistered] = useState(false);
   const { register: registerUser } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Captura o código de afiliado do link (?ref=AFF-...) e registra o clique
+  useEffect(() => {
+    const refParam = searchParams.get('ref');
+    if (refParam) {
+      localStorage.setItem('affiliate_ref', refParam);
+      affiliatesApi.click(refParam).catch(() => {}); // fire-and-forget
+    }
+  }, [searchParams]);
 
   const {
     register,
@@ -57,12 +80,15 @@ export default function RegisterPage() {
   const onSubmit = async (data: RegisterForm) => {
     setIsLoading(true);
     try {
+      const ref = searchParams.get('ref') || localStorage.getItem('affiliate_ref') || undefined;
       await registerUser({
         email: data.email,
         name: data.name,
         password: data.password,
         companyName: data.companyName,
+        ref,
       });
+      localStorage.removeItem('affiliate_ref');
       setRegistered(true);
       toast.success('Conta criada com sucesso!');
     } catch (error: any) {

@@ -324,6 +324,9 @@ model User {
   company         Company?   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   ownedCompanies  Company[]  @relation("CompanyOwner")
 
+  // Referral
+  referredByCode  String?
+
   // Audit
   lastLoginAt   DateTime?
   lastLoginIp   String?
@@ -348,6 +351,7 @@ model User {
   @@index([email])
   @@index([companyId])
   @@index([role])
+  @@index([referredByCode])
 }
 
 model RefreshToken {
@@ -1600,8 +1604,8 @@ model AffiliateConversion {
   id              String    @id @default(uuid())
   affiliateId     String
   affiliate       Affiliate @relation(fields: [affiliateId], references: [id])
-  clickId         String
-  click           AffiliateClick @relation(fields: [clickId], references: [id])
+  clickId         String?
+  click           AffiliateClick? @relation(fields: [clickId], references: [id])
 
   subscriptionId  String
   subscription    Subscription @relation(fields: [subscriptionId], references: [id])
@@ -1622,6 +1626,7 @@ model AffiliateConversion {
   @@index([affiliateId])
   @@index([subscriptionId])
   @@index([status])
+  @@unique([affiliateId, subscriptionId])
 }
 
 model AffiliatePayout {

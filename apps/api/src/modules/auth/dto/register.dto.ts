@@ -23,4 +23,10 @@ export class RegisterDto {
   @IsString()
   @MaxLength(200)
   companyName?: string;
+
+  @ApiPropertyOptional({ example: 'AFF-ABC123-XY', description: 'Código de afiliado que indicou este cadastro' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  ref?: string;
 }

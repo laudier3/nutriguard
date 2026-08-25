@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Building2, Check, ChevronsUpDown, Plus, Loader2 } from 'lucide-react';
@@ -29,7 +28,6 @@ interface MyCompany {
  */
 export function CompanySwitcher({ collapsed = false }: { collapsed?: boolean }) {
   const { user, switchCompany } = useAuth();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -51,8 +49,8 @@ export function CompanySwitcher({ collapsed = false }: { collapsed?: boolean }) 
     try {
       await switchCompany(company.id);
       queryClient.clear();
-      router.refresh();
-      toast.success(`Agora você está em ${company.name}`);
+      // Recarrega a página para todos os módulos refletirem a nova empresa
+      window.location.reload();
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'Não foi possível trocar de empresa');
     } finally {

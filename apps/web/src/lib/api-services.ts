@@ -470,6 +470,8 @@ export const affiliatesApi = {
 
   apply: (data: any) => api.post('/affiliates/apply', data),
 
+  updateBankData: (data: any) => api.patch('/affiliates/me', data),
+
   getDashboard: () => api.get('/affiliates/dashboard'),
 
   getCommissions: (params?: any) =>
@@ -482,6 +484,9 @@ export const affiliatesApi = {
   // Admin endpoints
   adminGetApplications: (params?: any) =>
     api.get('/affiliates/admin/applications', { params }),
+
+  adminGetPayouts: (params?: any) =>
+    api.get('/affiliates/admin/payouts', { params }),
 
   adminApprove: (id: string) => api.post(`/affiliates/admin/approve/${id}`),
 
@@ -583,11 +588,23 @@ export const adminApi = {
 
   getUsers: (params?: any) => api.get('/admin/users', { params }),
 
+  updateUser: (id: string, data: any) => api.patch(`/admin/users/${id}`, data),
+
+  deleteUser: (id: string) => api.delete(`/admin/users/${id}`),
+
   getCompanies: (params?: any) => api.get('/admin/companies', { params }),
 
   getSubscriptions: (params?: any) => api.get('/admin/subscriptions', { params }),
 
   getPayments: (params?: any) => api.get('/admin/payments', { params }),
+
+  getCoupons: (params?: any) => api.get('/admin/coupons', { params }),
+
+  createCoupon: (data: any) => api.post('/admin/coupons', data),
+
+  updateCoupon: (id: string, data: any) => api.patch(`/admin/coupons/${id}`, data),
+
+  deleteCoupon: (id: string) => api.delete(`/admin/coupons/${id}`),
 };
 
 // ---------------------------------------------------------------------------

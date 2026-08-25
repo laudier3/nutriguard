@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { PrismaClient } from '@prisma/client';
 import { StripeService } from './stripe.service';
 import { ConfigService } from '../../config/config.service';
+import { AffiliatesService } from '../affiliates/affiliates.service';
 
 @Injectable()
 export class PaymentsService {
@@ -11,6 +12,7 @@ export class PaymentsService {
     private readonly prisma: PrismaClient,
     private readonly stripeService: StripeService,
     private readonly config: ConfigService,
+    private readonly affiliates: AffiliatesService,
   ) {}
 
   // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
@@ -184,6 +186,11 @@ export class PaymentsService {
       ? session.amount_total / 100
       : undefined;
     await this.generateInvoice(companyId, plan, sub.id, billingCycle, chargedAmount);
+
+    // Comissão de afiliado: só no primeiro pagamento real da assinatura
+    if (session.payment_status === 'paid' || (session.amount_total || 0) > 0) {
+      await this.affiliates.registerConversionForSubscription(sub.id, (session.amount_total || 0) / 100);
+    }
   }
 
   private async handleInvoicePaid(invoice: any) {
@@ -229,6 +236,9 @@ export class PaymentsService {
       });
       this.logger.log(`Created renewal invoice ${invoiceNumber}`);
     }
+
+    // Comissão de afiliado: cobre trial→pago e é idempotente (uma por assinatura)
+    await this.affiliates.registerConversionForSubscription(sub.id, amount);
   }
 
   private async handleSubscriptionUpdated(subscription: any) {

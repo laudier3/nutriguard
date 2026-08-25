@@ -1,9 +1,12 @@
-import { Controller, Get, Post, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AffiliatesService } from './affiliates.service';
+import { ApplyAffiliateDto } from './dto/apply.dto';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { CanManage } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Affiliates')
@@ -20,7 +23,11 @@ export class AffiliatesController {
   // Authenticated
   @Post('apply')
   @ApiBearerAuth() @UseGuards(JwtAuthGuard)
-  async apply(@CurrentUser() user: JwtPayload, @Body() b: any) { return this.svc.apply(user.sub, b); }
+  async apply(@CurrentUser() user: JwtPayload, @Body() dto: ApplyAffiliateDto) { return this.svc.apply(user.sub, dto); }
+
+  @Patch('me')
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard)
+  async updateBankData(@CurrentUser() user: JwtPayload, @Body() dto: ApplyAffiliateDto) { return this.svc.updateBankData(user.sub, dto); }
 
   @Get('dashboard')
   @ApiBearerAuth() @UseGuards(JwtAuthGuard)
@@ -40,18 +47,22 @@ export class AffiliatesController {
 
   // Admin
   @Get('admin/applications')
-  @ApiBearerAuth() @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
   async applications(@Query('status') status?: string) { return this.svc.getAllApplications(status); }
 
+  @Get('admin/payouts')
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
+  async adminPayouts(@Query('status') status?: string) { return this.svc.getAllPayouts(status); }
+
   @Post('admin/approve/:id')
-  @ApiBearerAuth() @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
   async approve(@Param('id') id: string, @Body('rate') rate?: number) { return this.svc.approveAffiliate(id, rate); }
 
   @Post('admin/reject/:id')
-  @ApiBearerAuth() @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
   async reject(@Param('id') id: string) { return this.svc.rejectAffiliate(id); }
 
   @Post('admin/payouts/:id/process')
-  @ApiBearerAuth() @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
   async processPayout(@Param('id') id: string, @Body('status') status: string) { return this.svc.processPayout(id, status); }
 }

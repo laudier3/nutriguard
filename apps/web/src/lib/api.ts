@@ -152,6 +152,7 @@ export const authApi = {
     name: string;
     password: string;
     companyName?: string;
+    ref?: string;
   }) => api.post("/auth/register", data),
 
   login: (data: { email: string; password: string }) =>

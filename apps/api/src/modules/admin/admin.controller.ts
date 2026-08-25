@@ -1,11 +1,14 @@
 import {
-  Controller, Get, Query, UseGuards,
+  Controller, Get, Post, Patch, Delete, Query, Body, Param, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { CanManage } from '../../common/decorators/permissions.decorator';
+import { CreateCouponDto, UpdateCouponDto } from './dto/coupon.dto';
+import { UpdateUserStatusDto } from './dto/update-user-status.dto';
+import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
@@ -29,13 +32,75 @@ export class AdminController {
     @Query('limit') limit?: string,
     @Query('search') search?: string,
     @Query('role') role?: string,
+    @Query('hasPlan') hasPlan?: string,
   ) {
     return this.adminService.getUsers({
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
       search,
       role,
+      hasPlan,
     });
+  }
+
+  @Patch('users/:id')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Ativar/desativar/suspender um usuário' })
+  async updateUserStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserStatusDto,
+    @CurrentUser() actor: JwtPayload,
+  ) {
+    return this.adminService.updateUserStatus(id, dto.status, actor.sub);
+  }
+
+  @Delete('users/:id')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Excluir definitivamente um usuário' })
+  async deleteUser(@Param('id') id: string, @CurrentUser() actor: JwtPayload) {
+    return this.adminService.deleteUser(id, actor.sub);
+  }
+
+  // ===================================================================
+  // COUPONS
+  // ===================================================================
+
+  @Get('coupons')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Listar cupons de desconto' })
+  async getCoupons(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('active') active?: string,
+  ) {
+    return this.adminService.getCoupons({
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      search,
+      active,
+    });
+  }
+
+  @Post('coupons')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Criar cupom de desconto' })
+  async createCoupon(@Body() dto: CreateCouponDto) {
+    return this.adminService.createCoupon(dto);
+  }
+
+  @Patch('coupons/:id')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Atualizar cupom de desconto' })
+  async updateCoupon(@Param('id') id: string, @Body() dto: UpdateCouponDto) {
+    return this.adminService.updateCoupon(id, dto);
+  }
+
+  @Delete('coupons/:id')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Excluir cupom de desconto (somente não utilizado)' })
+  async deleteCoupon(@Param('id') id: string) {
+    return this.adminService.deleteCoupon(id);
   }
 
   @Get('companies')
