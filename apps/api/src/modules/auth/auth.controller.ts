@@ -151,9 +151,16 @@ export class AuthController {
 
   @Get('sessions')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Listar sessões ativas' })
-  async getSessions(@CurrentUser() user: JwtPayload) {
-    return this.authService.getSessions(user.sub);
+  @ApiOperation({ summary: 'Listar sessões ativas (marca a sessão atual)' })
+  async getSessions(@CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.authService.getSessions(user.sub, this.bearerToken(req));
+  }
+
+  @Delete('sessions')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Encerrar todas as sessões, exceto a atual' })
+  async revokeAllOtherSessions(@CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.authService.revokeAllOtherSessions(user.sub, this.bearerToken(req));
   }
 
   @Delete('sessions/:id')
@@ -164,6 +171,10 @@ export class AuthController {
     @Param('id') sessionId: string,
   ) {
     return this.authService.revokeSession(user.sub, sessionId);
+  }
+
+  private bearerToken(req: Request): string | undefined {
+    return req.headers.authorization?.replace(/^Bearer\s+/i, '') || undefined;
   }
 
   @Post('2fa/enable')

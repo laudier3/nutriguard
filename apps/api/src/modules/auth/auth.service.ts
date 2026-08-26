@@ -171,6 +171,18 @@ export class AuthService {
   // PLAN LOOKUP (shared helper)
   // ===================================================================
 
+  // Limite de sessões simultâneas por plano (sem plano = FREE)
+  private static readonly SESSION_LIMITS: Record<string, number> = {
+    FREE: 2,
+    STARTER: 4,
+    PROFESSIONAL: 5,
+    ENTERPRISE: 6,
+  };
+
+  static getSessionLimit(plan?: string | null): number {
+    return AuthService.SESSION_LIMITS[plan || 'FREE'] ?? 2;
+  }
+
   private async getUserPlan(user: any) {
     if (!user.companyId) return null;
     const subscription = await this.prisma.subscription.findUnique({
@@ -193,6 +205,18 @@ export class AuthService {
 
   private async generateTokens(user: any, ip: string, userAgent: string) {
     const planData = await this.getUserPlan(user);
+
+    // Limite de sessões simultâneas por plano (sem plano = FREE = 2)
+    const sessionLimit = AuthService.getSessionLimit(planData?.plan);
+    const activeSessions = await this.prisma.session.count({
+      where: { userId: user.id, expiresAt: { gt: new Date() } },
+    });
+    if (activeSessions >= sessionLimit) {
+      throw new ForbiddenException(
+        `Limite de ${sessionLimit} sessões simultâneas do seu plano atingido. ` +
+          `Encerre outras sessões em Configurações > Sessões Ativas ou faça upgrade do plano.`,
+      );
+    }
 
     const payload: JwtPayload = {
       sub: user.id,
@@ -319,11 +343,26 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
 
-    // Revoke old session
-    await this.prisma.session.updateMany({
-      where: { userId: token.userId, token: { not: '' } },
-      data: { expiresAt: new Date() },
+    // Expire only the session paired with this refresh token (same device,
+    // created in the same generateTokens call) — other devices stay connected.
+    const pairedSession = await this.prisma.session.findFirst({
+      where: {
+        userId: token.userId,
+        device: token.device,
+        createdAt: {
+          gte: new Date(token.createdAt.getTime() - 60_000),
+          lte: new Date(token.createdAt.getTime() + 60_000),
+        },
+      },
+      select: { id: true },
     });
+
+    if (pairedSession) {
+      await this.prisma.session.updateMany({
+        where: { id: pairedSession.id },
+        data: { expiresAt: new Date() },
+      });
+    }
 
     return this.generateTokens(token.user, ip, userAgent);
   }
@@ -659,8 +698,8 @@ export class AuthService {
     };
   }
 
-  async getSessions(userId: string) {
-    return this.prisma.session.findMany({
+  async getSessions(userId: string, currentToken?: string) {
+    const sessions = await this.prisma.session.findMany({
       where: { userId, expiresAt: { gt: new Date() } },
       orderBy: { lastActiveAt: 'desc' },
       select: {
@@ -668,18 +707,85 @@ export class AuthService {
         device: true,
         ip: true,
         location: true,
+        userAgent: true,
         lastActiveAt: true,
         createdAt: true,
+        token: true,
       },
     });
+
+    // Marca a sessão atual comparando o token da requisição com o da sessão
+    return sessions.map(({ token, ...rest }) => ({
+      ...rest,
+      isCurrent: !!currentToken && token === currentToken,
+    }));
   }
 
   async revokeSession(userId: string, sessionId: string) {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, userId },
+      select: { id: true, createdAt: true, device: true },
+    });
+
+    if (!session) {
+      return { message: 'Sessão não encontrada ou já encerrada', count: 0 };
+    }
+
     await this.prisma.session.deleteMany({
       where: { id: sessionId, userId },
     });
 
-    return { message: 'Sessão encerrada com sucesso' };
+    // Revoga também o refresh token do dispositivo (criado junto com a sessão),
+    // para que o dispositivo não consiga se reconectar em seguida
+    await this.revokeDeviceTokens(userId, session);
+
+    return { message: 'Sessão encerrada com sucesso', count: 1 };
+  }
+
+  // Encerra todas as sessões do usuário, exceto a atual (token da requisição)
+  async revokeAllOtherSessions(userId: string, currentToken?: string) {
+    const others = await this.prisma.session.findMany({
+      where: {
+        userId,
+        expiresAt: { gt: new Date() },
+        ...(currentToken ? { token: { not: currentToken } } : {}),
+      },
+      select: { id: true, createdAt: true, device: true },
+    });
+
+    if (others.length === 0) {
+      return { message: 'Nenhuma outra sessão ativa', count: 0 };
+    }
+
+    const ids = others.map((s) => s.id);
+    await this.prisma.session.deleteMany({ where: { id: { in: ids }, userId } });
+
+    // Revoga os refresh tokens pareados a cada sessão encerrada
+    for (const session of others) {
+      await this.revokeDeviceTokens(userId, session);
+    }
+
+    return { message: `${others.length} sessão(ões) encerrada(s)`, count: others.length };
+  }
+
+  // Sessão e refresh token do mesmo login são criados na mesma chamada
+  // (milissegundos de diferença) — casa por dispositivo + janela de ±60s
+  private async revokeDeviceTokens(
+    userId: string,
+    session: { createdAt: Date; device: string | null },
+  ) {
+    const windowStart = new Date(session.createdAt.getTime() - 60_000);
+    const windowEnd = new Date(session.createdAt.getTime() + 60_000);
+
+    await this.prisma.refreshToken.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+        device: session.device,
+        createdAt: { gte: windowStart, lte: windowEnd },
+      },
+      data: { revokedAt: new Date() },
+    });
   }
 
   // ===================================================================

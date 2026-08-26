@@ -45,10 +45,26 @@ export class JwtAuthGuard {
         this.config.get('jwtSecret'),
       ) as JwtPayload;
 
-      // Check if token is blacklisted (logged out)
-      const isBlacklisted = await this.checkBlacklist(token);
-      if (isBlacklisted) {
-        throw new UnauthorizedException('Token revogado');
+      // Check if the session is still active (revoked/expired sessions = logged out)
+      const session = await this.prisma.session.findFirst({
+        where: { token, expiresAt: { gt: new Date() } },
+        select: { id: true, lastActiveAt: true },
+      });
+
+      if (!session) {
+        throw new UnauthorizedException(
+          'Sessão encerrada — faça login novamente',
+        );
+      }
+
+      // Keep lastActiveAt fresh (throttled to avoid a write per request)
+      if (Date.now() - session.lastActiveAt.getTime() > 5 * 60 * 1000) {
+        this.prisma.session
+          .update({
+            where: { id: session.id },
+            data: { lastActiveAt: new Date() },
+          })
+          .catch((err) => this.logger.warn(`Falha ao atualizar lastActiveAt: ${err?.message}`));
       }
 
       // Verify user exists and is active
@@ -116,12 +132,5 @@ export class JwtAuthGuard {
       return request.cookies.access_token;
     }
     return null;
-  }
-
-  private async checkBlacklist(token: string): Promise<boolean> {
-    // In production, use Redis for token blacklist
-    // For now, check database for revoked refresh tokens
-    // This is a simplified check
-    return false;
   }
 }

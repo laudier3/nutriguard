@@ -180,6 +180,8 @@ export const authApi = {
 
   revokeSession: (id: string) => api.delete(`/auth/sessions/${id}`),
 
+  revokeAllSessions: () => api.delete("/auth/sessions"),
+
   enable2FA: () => api.post("/auth/2fa/enable"),
 
   verify2FA: (token: string) => api.post("/auth/2fa/verify", { token }),
