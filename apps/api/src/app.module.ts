@@ -10,6 +10,7 @@ import { ClientsModule } from './modules/clients/clients.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ChecklistsModule } from './modules/checklists/checklists.module';
 import { InspectionsModule } from './modules/inspections/inspections.module';
+import { EventsModule } from './modules/events/events.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { UploadModule } from './modules/upload/upload.module';
@@ -42,6 +43,7 @@ import { NewsletterModule } from './modules/newsletter/newsletter.module';
     NotificationsModule,
     ChecklistsModule,
     InspectionsModule,
+    EventsModule,
     DocumentsModule,
     ReportsModule,
     UploadModule,

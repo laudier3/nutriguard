@@ -26,9 +26,23 @@ import {
 
 const COLORS = ['#059669', '#3b82f6', '#8b5cf6', '#f59e0b', '#ef4444'];
 
+const monthFormatter = new Intl.DateTimeFormat('pt-BR', { month: 'short' });
+
+/** 'YYYY-MM' -> 'Mar' */
+function formatMonthLabel(month: string) {
+  const [year, monthIndex] = month.split('-').map(Number);
+  const label = monthFormatter.format(new Date(year, monthIndex - 1, 1)).replace('.', '');
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export default function DashboardPage() {
   const { stats, recentInspections, isLoading, error, refetch } = useDashboard();
   const { data: usage } = usePlanUsage();
+
+  const monthlyData = (stats?.monthly ?? []).map((point) => ({
+    ...point,
+    month: formatMonthLabel(point.month),
+  }));
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -176,14 +190,7 @@ export default function DashboardPage() {
         {/* Inspections over time */}
         <ChartWrapper title="Inspeções (últimos 6 meses)" description="Inspeções realizadas por mês" className="lg:col-span-2" loading={isLoading}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={[
-              { month: 'Mar', completed: 12, scheduled: 4 },
-              { month: 'Abr', completed: 19, scheduled: 6 },
-              { month: 'Mai', completed: 15, scheduled: 8 },
-              { month: 'Jun', completed: 22, scheduled: 3 },
-              { month: 'Jul', completed: 18, scheduled: 7 },
-              { month: 'Ago', completed: 14, scheduled: 5 },
-            ]}>
+            <BarChart data={monthlyData}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
               <XAxis dataKey="month" className="text-xs" />
               <YAxis className="text-xs" />

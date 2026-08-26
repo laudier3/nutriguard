@@ -83,6 +83,14 @@ enum InspectionStatus {
   CANCELLED
 }
 
+enum EventType {
+  INSPECTION
+  MEETING
+  TRAINING
+  VISIT
+  REPORT
+}
+
 enum NonConformitySeverity {
   LOW
   MEDIUM
@@ -273,6 +281,7 @@ model Company {
   clients         Client[]
   checklists      Checklist[]
   inspections     Inspection[]
+  events          Event[]
   documents       Document[]
   reports         Report[]
   recipes         Recipe[]
@@ -616,6 +625,7 @@ model Inspection {
   actionPlans     ActionPlan[]
   attachments     InspectionAttachment[]
   reports         Report[]
+  events          Event[]
 
   generalNotes    String?
 
@@ -627,6 +637,29 @@ model Inspection {
   @@index([status])
   @@index([scheduledAt])
   @@index([inspectorId])
+}
+
+model Event {
+  id           String     @id @default(uuid())
+  companyId    String
+  company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  inspectionId String?
+  inspection   Inspection? @relation(fields: [inspectionId], references: [id], onDelete: SetNull)
+
+  title       String
+  description String?
+  type        EventType  @default(MEETING)
+  startAt     DateTime
+  endAt       DateTime?
+  location    String?
+  allDay      Boolean    @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([inspectionId])
+  @@index([startAt])
 }
 
 model InspectionAnswer {
@@ -919,6 +952,7 @@ model NutritionalInfo {
   carbs       Float?
   fiber       Float?
   sugar       Float?
+  addedSugar  Float?
   sodium      Float?
 
   // Additional
@@ -956,6 +990,14 @@ model Label {
   brandName     String?
   netWeight     Float?
   netUnit       String?
+
+  // Comercial / validade
+  productionDate DateTime?
+  expiryDate     DateTime?
+  salePrice      Float?
+
+  // Mostrar ingredientes/receita no rótulo
+  showRecipe    Boolean  @default(true)
 
   // Regulatory (ANVISA RDC 429 / IN 75)
   ingredients   Json?    // Ordered list of ingredients

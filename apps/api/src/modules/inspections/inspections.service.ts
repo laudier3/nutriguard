@@ -390,12 +390,51 @@ export class InspectionsService {
   }
 
   // ===================================================================
+  // CALENDAR
+  // ===================================================================
+
+  // Inspeções agendadas dentro de um intervalo de datas (agenda do calendário).
+  // from/to chegam como 'YYYY-MM-DD' no fuso local do usuário — interpretados
+  // como data local, não como UTC (new Date('YYYY-MM-DD') seria UTC meia-noite
+  // e deslocaria a janela em ~3h para o Brasil).
+  async calendar(companyId: string, query: { from: string; to: string }) {
+    const parseLocalDate = (dateStr: string) => {
+      const [year, month, day] = dateStr.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    };
+
+    const where: any = {
+      ...this.cw(companyId),
+      status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+      scheduledAt: {
+        gte: parseLocalDate(query.from),
+        lt: parseLocalDate(query.to),
+      },
+    };
+
+    return this.prisma.inspection.findMany({
+      where,
+      include: {
+        client: { select: { id: true, name: true } },
+        checklist: { select: { id: true, name: true } },
+        inspector: { select: { id: true, name: true } },
+      },
+      orderBy: { scheduledAt: 'asc' },
+    });
+  }
+
+  // ===================================================================
   // STATS
   // ===================================================================
 
   async getStats(companyId: string) {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    // Janela do gráfico: 6 meses, do início do mês -5 até o fim do mês atual
+    const TIMELINE_MONTHS = 6;
+    const timelineStart = new Date(now.getFullYear(), now.getMonth() - (TIMELINE_MONTHS - 1), 1);
+    const timelineEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
     const whereCompany = this.cw(companyId);
 
@@ -406,6 +445,7 @@ export class InspectionsService {
       pending,
       avgScore,
       topNonConformities,
+      timelineRows,
     ] = await Promise.all([
       this.prisma.inspection.count({ where: whereCompany }),
       this.prisma.inspection.count({
@@ -426,7 +466,43 @@ export class InspectionsService {
         orderBy: { _count: { category: 'desc' } },
         take: 5,
       }),
+      this.prisma.inspection.findMany({
+        where: {
+          ...whereCompany,
+          status: { not: 'CANCELLED' },
+          OR: [
+            { completedAt: { gte: timelineStart, lt: timelineEnd } },
+            { scheduledAt: { gte: timelineStart, lt: timelineEnd } },
+          ],
+        },
+        select: { status: true, completedAt: true, scheduledAt: true },
+      }),
     ]);
+
+    // Buckets do mais antigo para o mais recente, chaveados por YYYY-MM
+    // (o label em pt-BR é formatado no client)
+    const bucketKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+    const monthly = Array.from({ length: TIMELINE_MONTHS }, (_, i) => ({
+      month: bucketKey(new Date(timelineStart.getFullYear(), timelineStart.getMonth() + i, 1)),
+      completed: 0,
+      scheduled: 0,
+    }));
+    const bucketIndex = new Map(monthly.map((b, i) => [b.month, i]));
+
+    for (const row of timelineRows) {
+      // Conta pela data do evento: concluídas por completedAt, agendadas por scheduledAt.
+      // Uma inspeção agendada em um mês e concluída em outro aparece nos dois.
+      if (row.status === 'COMPLETED' && row.completedAt) {
+        const i = bucketIndex.get(bucketKey(row.completedAt));
+        if (i !== undefined) monthly[i].completed++;
+      }
+      if (row.scheduledAt) {
+        const i = bucketIndex.get(bucketKey(row.scheduledAt));
+        if (i !== undefined) monthly[i].scheduled++;
+      }
+    }
 
     return {
       total,
@@ -436,6 +512,7 @@ export class InspectionsService {
       completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
       avgScore: avgScore._avg.score ? Math.round(avgScore._avg.score * 10) / 10 : null,
       topNonConformities,
+      monthly,
     };
   }
 }

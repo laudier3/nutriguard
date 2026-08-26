@@ -13,6 +13,14 @@ export class LabelingService {
     return companyId ? { companyId } : {};
   }
 
+  // 'YYYY-MM-DD' chega como data LOCAL do usuário (não interpretar como UTC)
+  private parseDateField(value?: string): Date | undefined {
+    if (!value) return undefined;
+    const [datePart] = value.split('T');
+    const [year, month, day] = datePart.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+
 
   async findAll(companyId: string, query: LabelQueryDto) {
     const { search, status, page = 1, limit = 20 } = query;
@@ -33,7 +41,7 @@ export class LabelingService {
       this.prisma.label.findMany({
         where,
         include: {
-          recipe: { select: { id: true, name: true } },
+          recipe: { select: { id: true, name: true, portionWeight: true, nutritionalInfo: true } },
         },
         orderBy: { updatedAt: 'desc' },
         skip: (page - 1) * limit,
@@ -57,7 +65,7 @@ export class LabelingService {
     const label = await this.prisma.label.findFirst({
       where: companyId ? { id, companyId } : { id },
       include: {
-        recipe: { select: { id: true, name: true, nutritionalInfo: true } },
+        recipe: { select: { id: true, name: true, portionWeight: true, nutritionalInfo: true } },
       },
     });
 
@@ -94,6 +102,10 @@ export class LabelingService {
             storageInstructions: dto.storageInstructions,
             preparationInstructions: dto.preparationInstructions,
             barcode: dto.barcode,
+            productionDate: this.parseDateField(dto.productionDate),
+            expiryDate: this.parseDateField(dto.expiryDate),
+            salePrice: dto.salePrice ?? recipe.salePrice ?? undefined,
+            showRecipe: dto.showRecipe ?? true,
             status: 'draft',
           },
           include: { recipe: { select: { id: true, name: true } } },
@@ -105,6 +117,8 @@ export class LabelingService {
       data: {
         ...dto,
         companyId,
+        productionDate: this.parseDateField(dto.productionDate),
+        expiryDate: this.parseDateField(dto.expiryDate),
         status: 'draft',
       },
       include: { recipe: { select: { id: true, name: true } } },
@@ -116,7 +130,11 @@ export class LabelingService {
 
     return this.prisma.label.update({
       where: { id },
-      data: dto,
+      data: {
+        ...dto,
+        productionDate: this.parseDateField(dto.productionDate),
+        expiryDate: this.parseDateField(dto.expiryDate),
+      },
       include: { recipe: { select: { id: true, name: true } } },
     });
   }

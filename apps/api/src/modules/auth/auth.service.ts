@@ -20,6 +20,7 @@ import { LoginDto } from './dto/login.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import { MailService } from '../../common/services/mail.service';
 import { generateSlug } from '../../common/utils/slug.util';
@@ -97,8 +98,13 @@ export class AuthService {
       },
     });
 
-    // TODO: Send verification email
-    this.logger.log(`Verification token for ${email}: ${emailVerifyToken}`);
+    // Envia o email de boas-vindas com o link único de verificação (24h)
+    const verifyLink = `${this.config.get('appUrl')}/verify-email?token=${emailVerifyToken}`;
+    await this.mailService.sendWelcome({
+      to: user.email,
+      name: user.name,
+      verifyLink,
+    });
 
     // Set company owner (user is created after the company)
     if (companyId) {
@@ -394,8 +400,13 @@ export class AuthService {
       data: { emailVerifyToken, emailVerifyExpires },
     });
 
-    // TODO: Send verification email
-    this.logger.log(`New verification token for ${email}: ${emailVerifyToken}`);
+    // Reenvia o email de verificação com o novo link único
+    const verifyLink = `${this.config.get('appUrl')}/verify-email?token=${emailVerifyToken}`;
+    await this.mailService.sendWelcome({
+      to: user.email,
+      name: user.name,
+      verifyLink,
+    });
 
     return { message: 'Email de verificação reenviado' };
   }
@@ -471,7 +482,51 @@ export class AuthService {
       where: { userId: user.id },
     });
 
+    // Confirma a alteração por email (medida de segurança)
+    await this.mailService.sendPasswordChanged({
+      to: user.email,
+      name: user.name,
+    });
+
     return { message: 'Senha redefinida com sucesso' };
+  }
+
+  // Troca de senha autenticada (usada em Configurações > Segurança)
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado');
+    }
+
+    const isCurrentValid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+    if (!isCurrentValid) {
+      throw new BadRequestException('Senha atual incorreta');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    // Encerra todas as sessões por segurança (o usuário loga novamente)
+    await this.prisma.refreshToken.updateMany({
+      where: { userId: user.id },
+      data: { revokedAt: new Date() },
+    });
+
+    await this.prisma.session.deleteMany({
+      where: { userId: user.id },
+    });
+
+    await this.mailService.sendPasswordChanged({
+      to: user.email,
+      name: user.name,
+    });
+
+    return { message: 'Senha alterada com sucesso' };
   }
 
   // ===================================================================

@@ -233,3 +233,30 @@ body {
   background-color: var(--primary);
   color: var(--primary-foreground);
 }
+
+/* Impressão — mostra apenas a área marcada como imprimível */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible !important;
+  }
+  .print-area {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    display: block !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

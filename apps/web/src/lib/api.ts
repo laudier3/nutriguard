@@ -188,4 +188,7 @@ export const authApi = {
 
   completeTwoFactorLogin: (userId: string, token: string) =>
     api.post("/auth/2fa/verify-login", { userId, token }),
+
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    api.post("/auth/change-password", data),
 };

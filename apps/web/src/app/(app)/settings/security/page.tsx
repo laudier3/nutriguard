@@ -13,6 +13,9 @@ import { toast } from 'sonner';
 export default function SecuritySettingsPage() {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const { user, refreshUser } = useAuth();
 
   // 2FA state
@@ -26,11 +29,27 @@ export default function SecuritySettingsPage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      toast.error('Preencha todos os campos');
+      return;
+    }
+    if (newPassword.length < 8) {
+      toast.error('A nova senha deve ter pelo menos 8 caracteres');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('As senhas não coincidem');
+      return;
+    }
     setIsLoading(true);
     try {
-      toast.success('Senha alterada com sucesso!');
-    } catch {
-      toast.error('Erro ao alterar senha');
+      await authApi.changePassword({ currentPassword, newPassword });
+      toast.success('Senha alterada com sucesso! Você receberá um email de confirmação.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao alterar senha');
     } finally {
       setIsLoading(false);
     }
@@ -105,10 +124,10 @@ export default function SecuritySettingsPage() {
         <CardContent>
           <form onSubmit={handleChangePassword} className="space-y-4">
             <div className="relative">
-              <Input label="Senha atual" type={showCurrentPassword ? 'text' : 'password'} icon={<Lock className="h-4 w-4" />} />
+              <Input label="Senha atual" type={showCurrentPassword ? 'text' : 'password'} icon={<Lock className="h-4 w-4" />} value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
             </div>
-            <Input label="Nova senha" type="password" icon={<Lock className="h-4 w-4" />} />
-            <Input label="Confirmar nova senha" type="password" icon={<Lock className="h-4 w-4" />} />
+            <Input label="Nova senha" type="password" icon={<Lock className="h-4 w-4" />} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+            <Input label="Confirmar nova senha" type="password" icon={<Lock className="h-4 w-4" />} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
             <Button variant="gradient" type="submit" loading={isLoading}>Atualizar Senha</Button>
           </form>
         </CardContent>

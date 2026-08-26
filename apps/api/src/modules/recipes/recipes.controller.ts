@@ -70,6 +70,12 @@ export class RecipesController {
     return this.recipesService.calculateCost(id, companyId);
   }
 
+  @Post(':id/nutritional')
+  @CanUpdate('recipes')
+  async saveNutritional(@Param('id') id: string, @CurrentCompanyId() companyId: string, @Body() body: any) {
+    return this.recipesService.saveNutritional(id, companyId, body);
+  }
+
   @Post(':id/calculate-nutritional')
   @CanUpdate('recipes')
   async calculateNutritional(@Param('id') id: string, @CurrentCompanyId() companyId: string) {

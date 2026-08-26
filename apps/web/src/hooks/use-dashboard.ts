@@ -3,6 +3,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
+interface MonthlyInspections {
+  /** Bucket no formato YYYY-MM */
+  month: string;
+  completed: number;
+  scheduled: number;
+}
+
 interface DashboardStats {
   totalClients?: number;
   clientsGrowth?: number;
@@ -14,6 +21,7 @@ interface DashboardStats {
   pending?: number;
   revenue?: number;
   expenses?: number;
+  monthly?: MonthlyInspections[];
 }
 
 interface DashboardData {

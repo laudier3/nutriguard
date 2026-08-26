@@ -80,7 +80,7 @@ export class ConfigService {
       appUrl: process.env.APP_URL || 'http://localhost:3000',
       apiUrl: process.env.API_URL || 'http://localhost:3001',
 
-      resendApiKey: process.env.RESEND_API_KEY || '',
+      resendApiKey: process.env.KEY_RESEND || process.env.RESEND_API_KEY || '',
       mailFrom: process.env.MAIL_FROM || 'noreply@nutriguards.com.br',
 
       mercadoPagoAccessToken: process.env.MERCADO_PAGO_ACCESS_TOKEN || '',

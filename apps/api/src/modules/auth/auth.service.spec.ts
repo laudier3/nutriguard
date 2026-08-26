@@ -72,7 +72,11 @@ describe('AuthService', () => {
         },
         {
           provide: MailService,
-          useValue: { sendPasswordReset: jest.fn() },
+          useValue: {
+            sendPasswordReset: jest.fn(),
+            sendWelcome: jest.fn(),
+            sendPasswordChanged: jest.fn(),
+          },
         },
       ],
     }).compile();

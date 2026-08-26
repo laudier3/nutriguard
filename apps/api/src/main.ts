@@ -3,6 +3,9 @@ import { resolve } from 'path';
 
 // Load .env from apps/api (CWD when running nest start)
 config({ path: resolve(__dirname, '..', '.env') });
+// Fallback: .env da raiz do monorepo (chaves compartilhadas, ex.: KEY_RESEND).
+// dotenv não sobrescreve variáveis já definidas, então apps/api/.env tem prioridade.
+config({ path: resolve(__dirname, '..', '..', '.env') });
 
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';

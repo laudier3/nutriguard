@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsString, IsOptional, IsArray, IsNumber, IsUUID,
+  IsString, IsOptional, IsArray, IsNumber, IsUUID, IsBoolean,
 } from 'class-validator';
 
 export class CreateLabelDto {
@@ -62,6 +62,26 @@ export class CreateLabelDto {
   @IsString()
   @IsOptional()
   barcode?: string;
+
+  @ApiPropertyOptional({ description: 'Data de produção (ISO ou YYYY-MM-DD)' })
+  @IsString()
+  @IsOptional()
+  productionDate?: string;
+
+  @ApiPropertyOptional({ description: 'Data de validade (ISO ou YYYY-MM-DD)' })
+  @IsString()
+  @IsOptional()
+  expiryDate?: string;
+
+  @ApiPropertyOptional({ description: 'Preço de venda' })
+  @IsNumber()
+  @IsOptional()
+  salePrice?: number;
+
+  @ApiPropertyOptional({ description: 'Mostrar ingredientes/receita no rótulo' })
+  @IsBoolean()
+  @IsOptional()
+  showRecipe?: boolean;
 }
 
 export class UpdateLabelDto {
@@ -120,6 +140,26 @@ export class UpdateLabelDto {
   @IsString()
   @IsOptional()
   barcode?: string;
+
+  @ApiPropertyOptional({ description: 'Data de produção (ISO ou YYYY-MM-DD)' })
+  @IsString()
+  @IsOptional()
+  productionDate?: string;
+
+  @ApiPropertyOptional({ description: 'Data de validade (ISO ou YYYY-MM-DD)' })
+  @IsString()
+  @IsOptional()
+  expiryDate?: string;
+
+  @ApiPropertyOptional({ description: 'Preço de venda' })
+  @IsNumber()
+  @IsOptional()
+  salePrice?: number;
+
+  @ApiPropertyOptional({ description: 'Mostrar ingredientes/receita no rótulo' })
+  @IsBoolean()
+  @IsOptional()
+  showRecipe?: boolean;
 
   @ApiPropertyOptional({ description: 'URL da imagem gerada' })
   @IsString()

@@ -113,10 +113,25 @@ export const checklistsApi = {
 };
 
 // ---------------------------------------------------------------------------
+// Events (agenda)
+// ---------------------------------------------------------------------------
+export const eventsApi = {
+  list: (params?: { from: string; to: string }) => api.get('/events', { params }),
+
+  create: (data: any) => api.post('/events', data),
+
+  update: (id: string, data: any) => api.patch(`/events/${id}`, data),
+
+  remove: (id: string) => api.delete(`/events/${id}`),
+};
+
+// ---------------------------------------------------------------------------
 // Inspections
 // ---------------------------------------------------------------------------
 export const inspectionsApi = {
   getAll: (params?: any) => api.get('/inspections', { params }),
+
+  calendar: (params?: { from: string; to: string }) => api.get('/inspections/calendar', { params }),
 
   getById: (id: string) => api.get(`/inspections/${id}`),
 
@@ -250,6 +265,9 @@ export const recipesApi = {
 
   calculateNutritional: (id: string, data?: any) =>
     api.post(`/recipes/${id}/calculate-nutritional`, data),
+
+  saveNutritional: (id: string, data: any) =>
+    api.post(`/recipes/${id}/nutritional`, data),
 };
 
 // ---------------------------------------------------------------------------
@@ -605,6 +623,14 @@ export const adminApi = {
   updateCoupon: (id: string, data: any) => api.patch(`/admin/coupons/${id}`, data),
 
   deleteCoupon: (id: string) => api.delete(`/admin/coupons/${id}`),
+
+  sendPromotion: (data: {
+    subject: string;
+    title: string;
+    bodyText: string;
+    buttonText?: string;
+    buttonUrl?: string;
+  }) => api.post('/newsletter/send-promotion', data),
 };
 
 // ---------------------------------------------------------------------------
@@ -614,6 +640,7 @@ export const apiServices = {
   clients: clientsApi,
   checklists: checklistsApi,
   inspections: inspectionsApi,
+  events: eventsApi,
   documents: documentsApi,
   reports: reportsApi,
   recipes: recipesApi,

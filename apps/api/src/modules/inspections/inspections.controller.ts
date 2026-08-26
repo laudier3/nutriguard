@@ -29,6 +29,16 @@ export class InspectionsController {
     return this.inspectionsService.getStats(companyId);
   }
 
+  @Get('calendar')
+  @CanRead('inspections')
+  @ApiOperation({ summary: 'Inspeções agendadas no intervalo (agenda)' })
+  async calendar(
+    @CurrentCompanyId() companyId: string,
+    @Query() query: { from: string; to: string },
+  ) {
+    return this.inspectionsService.calendar(companyId, query);
+  }
+
   @Get()
   @CanRead('inspections')
   @ApiOperation({ summary: 'Listar inspeções' })

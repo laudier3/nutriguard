@@ -37,7 +37,26 @@ export class RecipesService {
   }
 
   async create(companyId: string, data: any) {
-    return this.prisma.recipe.create({ data: { ...data, companyId }, include: { ingredients: true } });
+    // Se vier `ingredients` (array de {name, quantity, unit, unitCost}), calcula
+    // o totalCost de cada um e cria em cascata (nested create do Prisma).
+    const { ingredients, ...rest } = data;
+    const payload: any = { ...rest, companyId };
+    if (Array.isArray(ingredients) && ingredients.length > 0) {
+      payload.ingredients = {
+        create: ingredients.map((ing: any) => {
+          const loss = ing.lossPercent || 0;
+          return {
+            name: ing.name,
+            quantity: ing.quantity,
+            unit: ing.unit || 'g',
+            unitCost: ing.unitCost,
+            lossPercent: ing.lossPercent,
+            totalCost: ing.unitCost ? ing.quantity * ing.unitCost * (1 + loss / 100) : null,
+          };
+        }),
+      };
+    }
+    return this.prisma.recipe.create({ data: payload, include: { ingredients: true } });
   }
 
   async update(id: string, companyId: string, data: any) {
@@ -124,8 +143,11 @@ export class RecipesService {
       protein: Math.round(5 * (recipe.portions || 1) * per100g * 100) / 100,
       totalFat: Math.round(3 * (recipe.portions || 1) * per100g * 100) / 100,
       saturatedFat: Math.round(1 * (recipe.portions || 1) * per100g * 100) / 100,
+      transFat: 0,
       carbs: Math.round(20 * (recipe.portions || 1) * per100g * 100) / 100,
       fiber: Math.round(2 * (recipe.portions || 1) * per100g * 100) / 100,
+      sugar: Math.round(8 * (recipe.portions || 1) * per100g * 100) / 100,
+      addedSugar: Math.round(4 * (recipe.portions || 1) * per100g * 100) / 100,
       sodium: Math.round(300 * (recipe.portions || 1) * per100g),
     };
 
@@ -133,6 +155,26 @@ export class RecipesService {
       where: { recipeId: id },
       create: { ...nutritionalInfo, recipeId: id, source: 'calculated' },
       update: { ...nutritionalInfo, source: 'calculated' },
+    });
+  }
+
+  // Entrada manual (laudo laboratorial, TACO ou dados do fabricante) — por 100 g
+  async saveNutritional(id: string, companyId: string, data: any) {
+    await this.findById(id, companyId);
+    const numericFields = [
+      'calories', 'protein', 'totalFat', 'saturatedFat', 'transFat',
+      'carbs', 'fiber', 'sugar', 'addedSugar', 'sodium',
+      'calcium', 'iron', 'vitaminA', 'vitaminC',
+    ];
+    const payload: any = {};
+    for (const field of numericFields) {
+      const value = data[field];
+      payload[field] = value != null && value !== '' && !isNaN(Number(value)) ? Number(value) : null;
+    }
+    return this.prisma.nutritionalInfo.upsert({
+      where: { recipeId: id },
+      create: { ...payload, recipeId: id, source: data.source || 'manual' },
+      update: { ...payload, source: data.source || 'manual' },
     });
   }
 }

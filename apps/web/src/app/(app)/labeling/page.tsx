@@ -1,22 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  Barcode, ChefHat, Eye, Loader2,
-  Plus, Sparkles, Tag, Weight,
+  Barcode, ChefHat, Eye, Loader2, Pencil,
+  Plus, Printer, Sparkles, Tag, Trash2, Weight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { useLabels, useCreateLabel } from '@/hooks/use-labels';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { NutritionalTable, LupaAltoEm, getFrontalWarnings, isLiquidLabel } from '@/components/shared/nutritional-label';
+import { useLabels, useCreateLabel, useUpdateLabel, useDeleteLabel } from '@/hooks/use-labels';
 import { useRecipes } from '@/hooks/use-recipes';
-import { cn, formatDate } from '@/lib/utils';
+import { cn, formatDate, formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
 
 const statusConfig: Record<string, { label: string; variant: 'warning' | 'success' | 'secondary' | 'default' }> = {
@@ -26,15 +29,33 @@ const statusConfig: Record<string, { label: string; variant: 'warning' | 'succes
   archived:  { label: 'Arquivado', variant: 'secondary' },
 };
 
+// ingredients chegam como { list: string } (Json) — normaliza para string
+function ingredientsText(label: any): string {
+  const ing = label?.ingredients;
+  if (!ing) return '';
+  if (typeof ing === 'string') return ing;
+  if (Array.isArray(ing)) return ing.map((i: any) => i.name || i).filter(Boolean).join(', ');
+  return ing.list || '';
+}
+
 export default function LabelingPage() {
   const router = useRouter();
   const [showGenerate, setShowGenerate] = useState(false);
   const [selectedRecipeId, setSelectedRecipeId] = useState('');
   const [previewLabel, setPreviewLabel] = useState<any>(null);
+  const [printLabel, setPrintLabel] = useState<any>(null);
+  const [editLabel, setEditLabel] = useState<any>(null);
+  const [deleteLabel, setDeleteLabel] = useState<any>(null);
+  const [productionDate, setProductionDate] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [salePrice, setSalePrice] = useState('');
+  const [showRecipe, setShowRecipe] = useState(true);
 
   const { data: labelsData, isLoading, error, refetch } = useLabels();
   const { data: recipesData, isLoading: isLoadingRecipes } = useRecipes({ limit: 50 });
   const createLabel = useCreateLabel();
+  const updateLabel = useUpdateLabel();
+  const deleteLabelMutation = useDeleteLabel();
 
   const labels = labelsData?.data || [];
   const recipes = recipesData?.data || [];
@@ -45,10 +66,18 @@ export default function LabelingPage() {
       recipeId: recipe.id,
       productName: recipe.name,
       name: recipe.name,
+      productionDate: productionDate || undefined,
+      expiryDate: expiryDate || undefined,
+      salePrice: salePrice ? parseFloat(salePrice.replace(',', '.')) : undefined,
+      showRecipe,
     }, {
       onSuccess: () => {
         setShowGenerate(false);
         setSelectedRecipeId('');
+        setProductionDate('');
+        setExpiryDate('');
+        setSalePrice('');
+        setShowRecipe(true);
       },
     });
   };
@@ -144,6 +173,7 @@ export default function LabelingPage() {
             <p className="font-semibold text-foreground">Legislação Aplicável</p>
             <p>• RDC nº 429/2020 ANVISA — Rotulagem nutricional de alimentos embalados</p>
             <p>• IN nº 75/2020 ANVISA — Requisitos técnicos para declaração da tabela nutricional</p>
+            <p>• RDC nº 727/2022 ANVISA — Complementa as regras de rotulagem nutricional</p>
             <p>• RDC nº 26/2015 ANVISA — Rotulagem de alergênicos</p>
             <p>• Lei nº 10.674/2003 — Declaração de glúten (contém/não contém)</p>
           </div>
@@ -208,6 +238,36 @@ export default function LabelingPage() {
                       <span>{formatDate(label.createdAt)}</span>
                     </div>
 
+                    {(label.salePrice != null || label.expiryDate || label.productionDate) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs">
+                        {label.salePrice != null && (
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            {formatCurrency(label.salePrice)}
+                          </span>
+                        )}
+                        {label.productionDate && (
+                          <span className="text-muted-foreground">
+                            Prod.: {formatDate(label.productionDate)}
+                          </span>
+                        )}
+                        {label.expiryDate && (
+                          <span className="text-muted-foreground">
+                            Val.: {formatDate(label.expiryDate)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {getFrontalWarnings(label.recipe?.nutritionalInfo, isLiquidLabel(label.netUnit)).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-3">
+                        {getFrontalWarnings(label.recipe?.nutritionalInfo, isLiquidLabel(label.netUnit)).map((w) => (
+                          <span key={w.key} className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-black text-black">
+                            ALTO EM {w.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     {label.allergens?.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-3">
                         {label.allergens.slice(0, 3).map((allergen: string) => (
@@ -231,6 +291,30 @@ export default function LabelingPage() {
                         onClick={() => setPreviewLabel(label)}
                       >
                         <Eye className="h-4 w-4 mr-1.5" /> Prévia
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => setEditLabel(label)}
+                      >
+                        <Pencil className="h-4 w-4 mr-1.5" /> Editar
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => setPrintLabel(label)}
+                      >
+                        <Printer className="h-4 w-4 mr-1.5" /> Imprimir
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        onClick={() => setDeleteLabel(label)}
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </CardContent>
@@ -280,7 +364,10 @@ export default function LabelingPage() {
                       name="recipe"
                       value={recipe.id}
                       checked={selectedRecipeId === recipe.id}
-                      onChange={() => setSelectedRecipeId(recipe.id)}
+                      onChange={() => {
+                        setSelectedRecipeId(recipe.id);
+                        if (recipe.salePrice != null) setSalePrice(String(recipe.salePrice));
+                      }}
                       className="sr-only"
                     />
                     <div className={cn(
@@ -299,6 +386,49 @@ export default function LabelingPage() {
                     </div>
                   </label>
                 ))}
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-border">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium text-foreground">Data de produção</label>
+                    <input
+                      type="date"
+                      value={productionDate}
+                      onChange={(e) => setProductionDate(e.target.value)}
+                      className="w-full h-10 rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium text-foreground">Data de validade</label>
+                    <input
+                      type="date"
+                      value={expiryDate}
+                      onChange={(e) => setExpiryDate(e.target.value)}
+                      className="w-full h-10 rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Preço de venda (R$)</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Ex: 25.90"
+                    value={salePrice}
+                    onChange={(e) => setSalePrice(e.target.value)}
+                  />
+                </div>
+                <label className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showRecipe}
+                    onChange={(e) => setShowRecipe(e.target.checked)}
+                    className="h-4 w-4 rounded border-input accent-primary"
+                  />
+                  Mostrar a receita (ingredientes) no rótulo
+                </label>
               </div>
 
               <Button
@@ -341,6 +471,23 @@ export default function LabelingPage() {
                   Peso líquido: {previewLabel.netWeight} {previewLabel.netUnit || 'g'}
                 </p>
               )}
+              {previewLabel?.salePrice != null && (
+                <p className="text-lg font-extrabold text-black mt-2">
+                  {formatCurrency(previewLabel.salePrice)}
+                </p>
+              )}
+              {(previewLabel?.productionDate || previewLabel?.expiryDate) && (
+                <p className="text-xs text-black/70 mt-1">
+                  {previewLabel.productionDate && `Produção: ${formatDate(previewLabel.productionDate)}`}
+                  {previewLabel.productionDate && previewLabel.expiryDate && ' · '}
+                  {previewLabel.expiryDate && `Validade: ${formatDate(previewLabel.expiryDate)}`}
+                </p>
+              )}
+              {previewLabel?.showRecipe && ingredientsText(previewLabel) && (
+                <p className="text-xs text-black/80 mt-3 text-left">
+                  <span className="font-bold">Ingredientes:</span> {ingredientsText(previewLabel)}
+                </p>
+              )}
               {previewLabel?.allergens?.length > 0 && (
                 <div className="flex flex-wrap justify-center gap-1.5 mt-4">
                   {previewLabel.allergens.map((allergen: string) => (
@@ -355,6 +502,17 @@ export default function LabelingPage() {
                   {previewLabel.barcode}
                 </p>
               )}
+              {previewLabel?.recipe?.nutritionalInfo && (
+                <div className="mt-5 space-y-3">
+                  <LupaAltoEm warnings={getFrontalWarnings(previewLabel.recipe.nutritionalInfo, isLiquidLabel(previewLabel.netUnit))} />
+                  <NutritionalTable
+                    info={previewLabel.recipe.nutritionalInfo}
+                    portionWeight={previewLabel.recipe.portionWeight}
+                    netWeight={previewLabel.netWeight}
+                    netUnit={previewLabel.netUnit}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -365,6 +523,269 @@ export default function LabelingPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Edit Dialog */}
+      <EditLabelDialog
+        label={editLabel}
+        onClose={() => setEditLabel(null)}
+        onSave={(variables: any) => updateLabel.mutate(variables, { onSuccess: () => setEditLabel(null) })}
+        saving={updateLabel.isPending}
+      />
+
+      {/* Print Dialog */}
+      <Dialog open={!!printLabel} onOpenChange={(open) => { if (!open) setPrintLabel(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Imprimir Rótulo</DialogTitle>
+            <DialogDescription>
+              Use o botão abaixo para abrir a impressão do navegador.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div data-print-label className="rounded-xl border-2 border-foreground/80 bg-white p-6 text-center">
+            <p className="text-xs font-semibold uppercase tracking-wide text-black/60">
+              {printLabel?.brandName || 'Informação Nutricional'}
+            </p>
+            <p className="text-lg font-extrabold text-black mt-2">
+              {printLabel?.productName || printLabel?.name}
+            </p>
+            {printLabel?.netWeight != null && (
+              <p className="text-sm text-black/70 mt-1">
+                Peso líquido: {printLabel.netWeight} {printLabel.netUnit || 'g'}
+              </p>
+            )}
+            {printLabel?.salePrice != null && (
+              <p className="text-lg font-extrabold text-black mt-2">
+                {formatCurrency(printLabel.salePrice)}
+              </p>
+            )}
+            {(printLabel?.productionDate || printLabel?.expiryDate) && (
+              <p className="text-xs text-black/70 mt-1">
+                {printLabel.productionDate && `Produção: ${formatDate(printLabel.productionDate)}`}
+                {printLabel.productionDate && printLabel.expiryDate && ' · '}
+                {printLabel.expiryDate && `Validade: ${formatDate(printLabel.expiryDate)}`}
+              </p>
+            )}
+            {printLabel?.showRecipe && ingredientsText(printLabel) && (
+              <p className="text-xs text-black/80 mt-3 text-left">
+                <span className="font-bold">Ingredientes:</span> {ingredientsText(printLabel)}
+              </p>
+            )}
+            {printLabel?.allergens?.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-1.5 mt-4">
+                {printLabel.allergens.map((allergen: string) => (
+                  <span key={allergen} className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+                    {allergen}
+                  </span>
+                ))}
+              </div>
+            )}
+            {printLabel?.barcode && (
+              <p className="font-mono text-xs tracking-[0.3em] text-black mt-5">
+                {printLabel.barcode}
+              </p>
+            )}
+            {printLabel?.recipe?.nutritionalInfo && (
+              <div className="mt-5 space-y-3">
+                <LupaAltoEm warnings={getFrontalWarnings(printLabel.recipe.nutritionalInfo, isLiquidLabel(printLabel.netUnit))} />
+                <NutritionalTable
+                  info={printLabel.recipe.nutritionalInfo}
+                  portionWeight={printLabel.recipe.portionWeight}
+                  netWeight={printLabel.netWeight}
+                  netUnit={printLabel.netUnit}
+                />
+              </div>
+            )}
+          </div>
+
+          <Button
+            variant="gradient"
+            className="w-full mt-2 no-print"
+            onClick={() => {
+              // Marca o rótulo como imprimível e chama a impressão do navegador
+              const area = document.querySelector('[data-print-label]');
+              if (area) {
+                area.classList.add('print-area');
+                window.print();
+                area.classList.remove('print-area');
+              } else {
+                window.print();
+              }
+            }}
+          >
+            <Printer className="h-4 w-4 mr-2" /> Imprimir
+          </Button>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Label Confirm */}
+      <ConfirmDialog
+        open={!!deleteLabel}
+        onOpenChange={(open) => { if (!open) setDeleteLabel(null); }}
+        title="Excluir rótulo?"
+        description={deleteLabel ? `"${deleteLabel.productName || deleteLabel.name}" será excluído permanentemente.` : ''}
+        confirmLabel="Excluir"
+        variant="destructive"
+        loading={deleteLabelMutation.isPending}
+        onConfirm={() => {
+          deleteLabelMutation.mutate(deleteLabel.id, {
+            onSuccess: () => setDeleteLabel(null),
+          });
+        }}
+      />
     </motion.div>
+  );
+}
+
+// ============================================================
+// Edit Label Dialog
+// ============================================================
+function EditLabelDialog({ label, onClose, onSave, saving }: {
+  label: any;
+  onClose: () => void;
+  onSave: (variables: any) => void;
+  saving: boolean;
+}) {
+  const [form, setForm] = useState<any>(null);
+
+  // Sincroniza o form quando o label muda
+  useEffect(() => {
+    if (!label) return;
+    setForm({
+      name: label.name || '',
+      productName: label.productName || '',
+      brandName: label.brandName || '',
+      netWeight: label.netWeight != null ? String(label.netWeight) : '',
+      netUnit: label.netUnit || 'g',
+      productionDate: label.productionDate ? label.productionDate.slice(0, 10) : '',
+      expiryDate: label.expiryDate ? label.expiryDate.slice(0, 10) : '',
+      salePrice: label.salePrice != null ? String(label.salePrice) : '',
+      barcode: label.barcode || '',
+      ingredients: ingredientsText(label),
+      showRecipe: label.showRecipe !== false,
+    });
+  }, [label]);
+
+  if (!label || !form) return null;
+
+  const set = (field: string, value: any) => setForm((p: any) => ({ ...p, [field]: value }));
+
+  const handleSave = () => {
+    onSave({
+      id: label.id,
+      name: form.name || undefined,
+      productName: form.productName || undefined,
+      brandName: form.brandName || undefined,
+      netWeight: form.netWeight ? parseFloat(form.netWeight.replace(',', '.')) : undefined,
+      netUnit: form.netUnit || undefined,
+      productionDate: form.productionDate || undefined,
+      expiryDate: form.expiryDate || undefined,
+      salePrice: form.salePrice ? parseFloat(form.salePrice.replace(',', '.')) : undefined,
+      barcode: form.barcode || undefined,
+      ingredients: form.ingredients.trim() ? { list: form.ingredients.trim() } : undefined,
+      showRecipe: form.showRecipe,
+    });
+  };
+
+  return (
+    <Dialog open={!!label} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Editar Rótulo</DialogTitle>
+          <DialogDescription>
+            Atualize os dados do rótulo e salve.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Nome do rótulo</label>
+              <Input value={form.name} onChange={(e) => set('name', e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Produto</label>
+              <Input value={form.productName} onChange={(e) => set('productName', e.target.value)} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Marca</label>
+              <Input value={form.brandName} onChange={(e) => set('brandName', e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Código de barras</label>
+              <Input value={form.barcode} onChange={(e) => set('barcode', e.target.value)} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Peso líquido</label>
+              <Input type="number" step="0.01" min="0" value={form.netWeight} onChange={(e) => set('netWeight', e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Unidade</label>
+              <select
+                className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
+                value={form.netUnit}
+                onChange={(e) => set('netUnit', e.target.value)}
+              >
+                <option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="L">L</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Produção</label>
+              <input
+                type="date"
+                value={form.productionDate}
+                onChange={(e) => set('productionDate', e.target.value)}
+                className="w-full h-10 rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Validade</label>
+              <input
+                type="date"
+                value={form.expiryDate}
+                onChange={(e) => set('expiryDate', e.target.value)}
+                className="w-full h-10 rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">Preço (R$)</label>
+              <Input type="number" step="0.01" min="0" value={form.salePrice} onChange={(e) => set('salePrice', e.target.value)} />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground">Ingredientes (receita)</label>
+            <textarea
+              rows={3}
+              value={form.ingredients}
+              onChange={(e) => set('ingredients', e.target.value)}
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              placeholder="Ex: farinha de trigo, açúcar, ovos..."
+            />
+          </div>
+          <label className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.showRecipe}
+              onChange={(e) => set('showRecipe', e.target.checked)}
+              className="h-4 w-4 rounded border-input accent-primary"
+            />
+            Mostrar a receita (ingredientes) no rótulo
+          </label>
+        </div>
+
+        <div className="flex gap-2 pt-2">
+          <Button onClick={handleSave} loading={saving} disabled={!form.productName.trim()}>
+            <Loader2 className="h-4 w-4 mr-2" /> Salvar
+          </Button>
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

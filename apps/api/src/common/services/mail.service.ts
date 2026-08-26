@@ -2,16 +2,51 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '../../config/config.service';
 import { Resend } from 'resend';
 
-interface SendPasswordResetParams {
+interface BaseParams {
   to: string;
   name?: string | null;
+}
+
+interface SendWelcomeParams extends BaseParams {
+  verifyLink: string;
+}
+
+interface SendPasswordResetParams extends BaseParams {
   link: string;
 }
 
+interface SendPlanActivatedParams extends BaseParams {
+  planName: string;
+  billingCycle: string;
+  companyName?: string | null;
+  dashboardUrl: string;
+  previousPlan?: string | null;
+}
+
+interface SendPromotionParams extends BaseParams {
+  subject: string;
+  title: string;
+  bodyText: string;
+  buttonText?: string;
+  buttonUrl?: string;
+}
+
+// Cores da marca NutriGuards (tema emerald)
+const BRAND = {
+  primary: '#059669',
+  primaryLight: '#10b981',
+  gradient: 'linear-gradient(135deg,#059669,#10b981)',
+  text: '#18181b',
+  muted: '#71717a',
+  border: '#e4e4e7',
+  background: '#f4f4f5',
+};
+
 /**
- * Envio de emails transacionais via Resend (API key em RESEND_API_KEY).
- * Sem chave configurada (dev), não envia nada — apenas registra o link
- * no log da API para que o fluxo possa ser testado localmente.
+ * Envio de emails transacionais e de marketing via Resend.
+ * Chave lida de KEY_RESEND (fallback RESEND_API_KEY) — ver ConfigService.
+ * Sem chave configurada (dev), não envia nada — apenas registra os dados
+ * no log da API para que os fluxos possam ser testados localmente.
  */
 @Injectable()
 export class MailService {
@@ -23,19 +58,14 @@ export class MailService {
     this.resend = apiKey ? new Resend(apiKey) : null;
     if (!apiKey) {
       this.logger.warn(
-        'RESEND_API_KEY não configurada — emails serão apenas logados (modo dev)',
+        'KEY_RESEND não configurada — emails serão apenas logados (modo dev)',
       );
     }
   }
 
-  async sendPasswordReset(params: SendPasswordResetParams): Promise<{ sent: boolean }> {
-    const { to, name, link } = params;
-    const safeName = this.escapeHtml(name || 'usuário');
-    const subject = 'Redefinição de senha — NutriGuards';
-    const html = this.passwordResetHtml(safeName, link);
-
+  private async send(to: string, subject: string, html: string, devLog?: string): Promise<{ sent: boolean }> {
     if (!this.resend) {
-      this.logger.log(`[DEV] Email de recuperação para ${to}: ${link}`);
+      this.logger.log(`[DEV] ${devLog || `Email "${subject}"`} → ${to}`);
       return { sent: false };
     }
 
@@ -47,39 +77,185 @@ export class MailService {
         html,
       });
       if (error) {
-        this.logger.error(`Falha ao enviar email de recuperação para ${to}: ${error.message}`);
+        this.logger.error(`Falha ao enviar "${subject}" para ${to}: ${error.message}`);
         return { sent: false };
       }
-      this.logger.log(`Email de recuperação enviado para ${to}`);
+      this.logger.log(`Email "${subject}" enviado para ${to}`);
       return { sent: true };
     } catch (err: any) {
-      this.logger.error(`Falha ao enviar email de recuperação para ${to}: ${err?.message || err}`);
+      this.logger.error(`Falha ao enviar "${subject}" para ${to}: ${err?.message || err}`);
       return { sent: false };
     }
   }
 
-  private passwordResetHtml(safeName: string, link: string): string {
+  // ---------------------------------------------------------------
+  // Boas-vindas — envio do link único de verificação de email (24h)
+  // ---------------------------------------------------------------
+  async sendWelcome(params: SendWelcomeParams): Promise<{ sent: boolean }> {
+    const { to, name, verifyLink } = params;
+    const safeName = this.escapeHtml(name || 'usuário');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Seja bem-vindo(a) à <strong>NutriGuards</strong>! 🎉 Sua conta foi criada com sucesso e já está quase pronta para uso.</p>
+      <p style="margin:0 0 16px">Para começar, confirme seu email clicando no botão abaixo. É rápido e garante a segurança da sua conta:</p>
+      ${this.button(verifyLink, 'Confirmar meu email')}
+      <p style="margin:0 0 16px;font-size:13px;color:${BRAND.muted}">O link expira em <strong>24 horas</strong>.</p>
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Se o botão não funcionar, copie e cole este link no navegador:<br/>
+        <a href="${verifyLink}" style="color:${BRAND.primary};word-break:break-all">${verifyLink}</a>
+      </p>`;
+    return this.send(
+      to,
+      'Bem-vindo(a) à NutriGuards! Confirme seu email',
+      this.layout('Boas-vindas à NutriGuards', content),
+      `Boas-vindas para ${to} — link de verificação: ${verifyLink}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Recuperação de senha — link único válido por 1 hora
+  // ---------------------------------------------------------------
+  async sendPasswordReset(params: SendPasswordResetParams): Promise<{ sent: boolean }> {
+    const { to, name, link } = params;
+    const safeName = this.escapeHtml(name || 'usuário');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Recebemos uma solicitação para redefinir a senha da sua conta NutriGuards. Clique no botão abaixo para criar uma nova senha:</p>
+      ${this.button(link, 'Redefinir senha')}
+      <p style="margin:0 0 16px;font-size:13px;color:${BRAND.muted}">O link é único e expira em <strong>1 hora</strong>. Se você não solicitou a redefinição, ignore este email — sua senha atual continua valendo.</p>
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Se o botão não funcionar, copie e cole este link no navegador:<br/>
+        <a href="${link}" style="color:${BRAND.primary};word-break:break-all">${link}</a>
+      </p>`;
+    return this.send(
+      to,
+      'Redefinição de senha — NutriGuards',
+      this.layout('Redefinição de senha', content),
+      `Recuperação de senha para ${to}: ${link}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Confirmação de alteração de senha (medida de segurança)
+  // ---------------------------------------------------------------
+  async sendPasswordChanged(params: BaseParams): Promise<{ sent: boolean }> {
+    const { to, name } = params;
+    const safeName = this.escapeHtml(name || 'usuário');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">A senha da sua conta NutriGuards foi <strong>alterada com sucesso</strong>.</p>
+      <p style="margin:0 0 16px">Se você não fez essa alteração, entre em contato com nosso suporte imediatamente ou use a opção &ldquo;Esqueci minha senha&rdquo; para redefini-la.</p>
+      ${this.infoBox('Por segurança, todas as suas sessões ativas foram encerradas.')}`;
+    return this.send(
+      to,
+      'Sua senha foi alterada — NutriGuards',
+      this.layout('Senha alterada', content),
+      `Aviso de alteração de senha para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Confirmação de plano (ativação ou upgrade)
+  // ---------------------------------------------------------------
+  async sendPlanActivated(params: SendPlanActivatedParams): Promise<{ sent: boolean }> {
+    const { to, name, planName, billingCycle, companyName, dashboardUrl, previousPlan } = params;
+    const safeName = this.escapeHtml(name || 'usuário');
+    const isUpgrade = !!previousPlan;
+    const cycleLabel = billingCycle === 'MONTHLY' ? 'mensal' : billingCycle === 'YEARLY' ? 'anual' : billingCycle.toLowerCase();
+
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">
+        ${isUpgrade
+          ? `Seu plano foi atualizado de <strong>${this.escapeHtml(previousPlan!)}</strong> para <strong>${this.escapeHtml(planName)}</strong> com sucesso! 🚀`
+          : `Parabéns! Seu plano <strong>${this.escapeHtml(planName)}</strong> foi ativado com sucesso! 🎉`}
+      </p>
+      ${this.summaryBox([
+        ['Plano', this.escapeHtml(planName)],
+        ['Cobrança', cycleLabel],
+        ...(companyName ? ([['Empresa', this.escapeHtml(companyName)]] as [string, string][]) : []),
+      ])}
+      <p style="margin:0 0 16px">Todos os recursos do seu plano já estão liberados para uso imediato.</p>
+      ${this.button(dashboardUrl, 'Ir para o painel')}`;
+    return this.send(
+      to,
+      isUpgrade ? 'Plano atualizado — NutriGuards' : 'Plano ativado — NutriGuards',
+      this.layout(isUpgrade ? 'Plano atualizado' : 'Plano ativado', content),
+      `Confirmação de plano para ${to} (${planName}${isUpgrade ? `, anterior: ${previousPlan}` : ''})`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Promoções / newsletter — envio em massa para assinantes
+  // ---------------------------------------------------------------
+  async sendPromotion(params: SendPromotionParams): Promise<{ sent: boolean }> {
+    const { to, name, subject, title, bodyText, buttonText, buttonUrl } = params;
+    const safeName = this.escapeHtml(name || 'assinante');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px;font-size:17px;font-weight:bold;color:${BRAND.primary}">${this.escapeHtml(title)}</p>
+      <p style="margin:0 0 16px;white-space:pre-line">${this.nl2br(this.escapeHtml(bodyText))}</p>
+      ${buttonText && buttonUrl ? this.button(buttonUrl, this.escapeHtml(buttonText)) : ''}`;
+    return this.send(
+      to,
+      subject,
+      this.layout('Novidade NutriGuards', content),
+      `Promoção para ${to} — "${subject}"`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Layout compartilhado (tema NutriGuards)
+  // ---------------------------------------------------------------
+  private layout(heroTitle: string, content: string): string {
     return `<!DOCTYPE html>
 <html lang="pt-BR">
-<body style="margin:0;padding:32px 16px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif">
-  <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e4e4e7">
-    <div style="background:linear-gradient(135deg,#059669,#10b981);padding:24px;text-align:center">
-      <span style="color:#ffffff;font-size:20px;font-weight:bold">🌿 NutriGuards</span>
+<body style="margin:0;padding:32px 16px;background:${BRAND.background};font-family:Arial,Helvetica,sans-serif">
+  <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid ${BRAND.border}">
+    <div style="background:${BRAND.gradient};padding:28px 24px;text-align:center">
+      <span style="color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:0.5px">🌿 NutriGuards</span>
+      <div style="color:#d1fae5;font-size:13px;margin-top:6px">${this.escapeHtml(heroTitle)}</div>
     </div>
-    <div style="padding:32px 24px;color:#18181b;font-size:15px;line-height:1.6">
-      <p style="margin:0 0 16px">Olá, ${safeName}!</p>
-      <p style="margin:0 0 16px">Recebemos uma solicitação para redefinir a senha da sua conta NutriGuards. Clique no botão abaixo para criar uma nova senha:</p>
-      <p style="text-align:center;margin:32px 0">
-        <a href="${link}" style="background:#059669;color:#ffffff;text-decoration:none;padding:12px 32px;border-radius:8px;font-weight:bold;display:inline-block">Redefinir senha</a>
-      </p>
-      <p style="margin:0 0 16px;font-size:13px;color:#71717a">O link expira em <strong>1 hora</strong>. Se você não solicitou a redefinição, ignore este email — sua senha atual continua valendo.</p>
-      <p style="margin:0;font-size:13px;color:#71717a">Se o botão não funcionar, copie e cole este link no navegador:<br/>
-        <a href="${link}" style="color:#059669;word-break:break-all">${link}</a>
-      </p>
+    <div style="padding:32px 24px;color:${BRAND.text};font-size:15px;line-height:1.6">
+      ${content}
+    </div>
+    <div style="background:#fafafa;border-top:1px solid ${BRAND.border};padding:20px 24px;text-align:center;font-size:12px;color:${BRAND.muted};line-height:1.6">
+      <strong style="color:${BRAND.primary}">🌿 NutriGuards</strong> — Gestão de segurança de alimentos<br/>
+      Este é um email automático. Para dúvidas, fale com nosso suporte.<br/>
+      <span style="font-size:11px">Você recebe este email porque possui uma conta ativa na NutriGuards.</span>
     </div>
   </div>
 </body>
 </html>`;
+  }
+
+  private greeting(safeName: string): string {
+    return `<p style="margin:0 0 16px">Olá, ${safeName}!</p>`;
+  }
+
+  private button(href: string, label: string): string {
+    return `<p style="text-align:center;margin:28px 0">
+      <a href="${href}" style="background:${BRAND.primary};color:#ffffff;text-decoration:none;padding:12px 36px;border-radius:8px;font-weight:bold;display:inline-block">${label}</a>
+    </p>`;
+  }
+
+  private infoBox(text: string): string {
+    return `<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-left:4px solid ${BRAND.primary};border-radius:8px;padding:12px 16px;margin:0 0 16px;font-size:13px;color:${BRAND.text}">${text}</div>`;
+  }
+
+  private summaryBox(rows: [string, string][]): string {
+    const items = rows
+      .map(
+        ([label, value]) => `
+      <tr>
+        <td style="padding:8px 12px;border-bottom:1px solid ${BRAND.border};color:${BRAND.muted};font-size:13px">${label}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid ${BRAND.border};font-weight:bold;font-size:13px;text-align:right">${value}</td>
+      </tr>`,
+      )
+      .join('');
+    return `<table style="width:100%;border-collapse:collapse;background:#fafafa;border:1px solid ${BRAND.border};border-radius:8px;margin:0 0 20px">${items}</table>`;
+  }
+
+  private nl2br(text: string): string {
+    return text.replace(/\n/g, '<br/>');
   }
 
   private escapeHtml(text: string): string {

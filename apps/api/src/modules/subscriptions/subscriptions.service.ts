@@ -1,14 +1,45 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { StripeService } from '../payments/stripe.service';
+import { MailService } from '../../common/services/mail.service';
+import { ConfigService } from '../../config/config.service';
 
 @Injectable()
 export class SubscriptionsService {
   private readonly logger = new Logger(SubscriptionsService.name);
   constructor(
     private readonly prisma: PrismaClient,
+    private readonly mailService: MailService,
+    private readonly config: ConfigService,
     @Inject(forwardRef(() => StripeService)) private readonly stripeService?: StripeService,
   ) {}
+
+  // Envia a confirmação de plano para o dono da empresa (não bloqueia o fluxo em caso de falha)
+  private async sendPlanEmail(companyId: string, planName: string, billingCycle: string, previousPlan?: string) {
+    try {
+      const company = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        include: { owner: { select: { email: true, name: true } } },
+      });
+
+      if (!company?.owner?.email) {
+        this.logger.warn(`Empresa ${companyId} sem owner — email de plano não enviado`);
+        return;
+      }
+
+      await this.mailService.sendPlanActivated({
+        to: company.owner.email,
+        name: company.owner.name,
+        planName,
+        billingCycle,
+        companyName: company.name,
+        dashboardUrl: this.config.get('appUrl'),
+        previousPlan,
+      });
+    } catch (err: any) {
+      this.logger.error(`Falha ao enviar email de plano: ${err?.message || err}`);
+    }
+  }
 
   // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
   private cw(companyId: string | null): { companyId?: string } {
@@ -95,6 +126,11 @@ export class SubscriptionsService {
     // Update company status
     await this.prisma.company.update({ where: { id: companyId }, data: { status: trialEndsAt ? 'TRIALING' : 'ACTIVE', trialEndsAt } });
 
+    // Confirmação de ativação do plano por email
+    if (subscription.status === 'ACTIVE') {
+      await this.sendPlanEmail(companyId, plan.name, subscription.billingCycle);
+    }
+
     return subscription;
   }
 
@@ -147,6 +183,9 @@ export class SubscriptionsService {
     const newPrice = sub.billingCycle === 'YEARLY' ? (newPlan.yearlyPrice || newPlan.monthlyPrice || 0) : (newPlan.monthlyPrice || 0);
 
     await this.prisma.subscription.update({ where: { companyId }, data: { planId: newPlanId } });
+
+    // Confirmação do upgrade por email
+    await this.sendPlanEmail(companyId, newPlan.name, sub.billingCycle, oldPlan.name);
 
     return { message: 'Plano atualizado com sucesso', previousPlan: oldPlan.name, newPlan: newPlan.name };
   }
