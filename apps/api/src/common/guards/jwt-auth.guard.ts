@@ -106,7 +106,14 @@ export class JwtAuthGuard {
             plan: subscription.plan.plan,
             features: subscription.plan.features,
           };
+        } else {
+          // Sem assinatura ativa → remove plano "fantasma" do token
+          // (os guards aplicam o fallback do plano Free)
+          delete payload.plan;
         }
+      } else {
+        // Sem empresa → sem plano
+        delete payload.plan;
       }
 
       request.user = payload;

@@ -86,6 +86,7 @@ export class ChecklistsController {
 
   @Post(':id/duplicate')
   @CanCreate('checklists')
+  @CheckPlanLimit('checklists')
   @ApiOperation({ summary: 'Duplicar checklist' })
   async duplicate(
     @Param('id') id: string,

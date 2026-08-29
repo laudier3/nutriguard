@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { PLAN_LIMIT_KEY } from '../decorators/plan-limit.decorator';
 import { JwtPayload } from '../decorators/current-user.decorator';
+import { FREE_PLAN_FEATURES } from '../constants/free-plan';
 
 @Injectable()
 export class PlanLimitGuard {
@@ -39,13 +40,8 @@ export class PlanLimitGuard {
     const companyId = user.companyId;
     if (!companyId) return true;
 
-    const features = user.plan?.features;
-    if (!features) {
-      throw new HttpException(
-        'Nenhum plano ativo. Assine um plano para continuar.',
-        HttpStatus.PAYMENT_REQUIRED,
-      );
-    }
+    // Sem assinatura ativa → aplica os limites do plano Free (nunca 402)
+    const features = user.plan?.features ?? FREE_PLAN_FEATURES;
 
     const max = features[resource];
 

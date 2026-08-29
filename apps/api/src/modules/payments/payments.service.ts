@@ -145,7 +145,6 @@ export class PaymentsService {
     });
 
     const existingSub = await this.prisma.subscription.findFirst({ where: { companyId } });
-    if (existingSub) return;
 
     const plan = await this.prisma.plan.findUnique({ where: { slug: planSlug } });
     if (!plan) return;
@@ -153,23 +152,41 @@ export class PaymentsService {
     const now = new Date();
     const billingCycle = session.metadata?.billingCycle || 'MONTHLY';
     const trialEnd = plan.trialDays > 0 ? new Date(now.getTime() + plan.trialDays * 86400000) : undefined;
+    const periodEnd = new Date(
+      now.getTime() + (billingCycle === 'YEARLY' ? 365 : 30) * 86400000,
+    );
 
-    const sub = await this.prisma.subscription.create({
-      data: {
-        companyId,
-        planId: plan.id,
-        status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
-        billingCycle,
-        currentPeriodStart: now,
-        // Período de vigência: 1 ano no ciclo anual, 30 dias no mensal
-        currentPeriodEnd: new Date(
-          now.getTime() + (billingCycle === 'YEARLY' ? 365 : 30) * 86400000,
-        ),
-        trialEndsAt: trialEnd,
-        stripeSubscriptionId: session.subscription,
-        stripeCustomerId: session.customer,
-      },
-    });
+    // Upgrade/downgrade: se a empresa já tem assinatura, atualiza em vez de
+    // retornar (bug antigo: usuário pagava pelo novo plano e nunca o recebia).
+    // Follow-up: proration/cancelamento da subscription antiga no Stripe.
+    const sub = existingSub
+      ? await this.prisma.subscription.update({
+          where: { id: existingSub.id },
+          data: {
+            planId: plan.id,
+            status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
+            billingCycle,
+            currentPeriodStart: now,
+            currentPeriodEnd: periodEnd,
+            trialEndsAt: trialEnd,
+            stripeSubscriptionId: session.subscription,
+            stripeCustomerId: session.customer,
+          },
+        })
+      : await this.prisma.subscription.create({
+          data: {
+            companyId,
+            planId: plan.id,
+            status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
+            billingCycle,
+            currentPeriodStart: now,
+            // Período de vigência: 1 ano no ciclo anual, 30 dias no mensal
+            currentPeriodEnd: periodEnd,
+            trialEndsAt: trialEnd,
+            stripeSubscriptionId: session.subscription,
+            stripeCustomerId: session.customer,
+          },
+        });
 
     await this.prisma.company.update({
       where: { id: companyId },

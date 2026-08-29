@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Body, Param, Req, UseGuards,
+  Controller, Delete, Get, Post, Patch, Body, Param, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -89,5 +89,14 @@ export class CompaniesController {
     @Body() body: { logo: string },
   ) {
     return this.companiesService.updateLogo(companyId, body.logo);
+  }
+
+  @Delete()
+  @ApiOperation({ summary: 'Apagar a empresa ativa (apenas o dono ou SUPER_ADMIN)' })
+  async remove(
+    @CurrentUser() user: JwtPayload,
+    @CurrentCompanyId() companyId: string,
+  ) {
+    return this.companiesService.deleteCompany(user.sub, companyId, user.role);
   }
 }

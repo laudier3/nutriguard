@@ -10,6 +10,7 @@ import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
+import { FREE_PLAN_FEATURES } from '../../common/constants/free-plan';
 
 @ApiTags('Upload')
 @ApiBearerAuth()
@@ -57,8 +58,9 @@ export class UploadController {
 
   private async checkStorageLimit(user: JwtPayload | undefined, incomingSize: number) {
     if (!user || user.role === 'SUPER_ADMIN') return;
-    const features = user.plan?.features;
-    if (!features?.storage) return;
+    // Sem assinatura ativa → aplica o storage do plano Free (100MB)
+    const features = user.plan?.features ?? FREE_PLAN_FEATURES;
+    if (!features.storage) return;
 
     const limit = this.limits.parseStorageLimit(features.storage);
     if (limit === null || limit <= 0) return;
@@ -90,8 +92,12 @@ export class UploadController {
   }
 
   @Post('upload-url')
-  @ApiOperation({ summary: 'Gerar URL assinada para upload direto' })
-  async getUploadUrl(@Body() body: { key: string; contentType: string }) {
+  @ApiOperation({ summary: 'Gerar URL assinada para upload direto (envie `size` em bytes para validar o limite de storage)' })
+  async getUploadUrl(
+    @Body() body: { key: string; contentType: string; size?: number },
+    @CurrentUser() user?: JwtPayload,
+  ) {
+    await this.checkStorageLimit(user, body.size || 0);
     return {
       url: await this.uploadService.getUploadSignedUrl(body.key, body.contentType),
       key: body.key,

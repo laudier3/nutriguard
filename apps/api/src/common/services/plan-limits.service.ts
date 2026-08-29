@@ -45,7 +45,9 @@ export class PlanLimitsService {
     const value = features[feature];
     if (typeof value === 'boolean') return value;
     if (typeof value === 'number') return value !== 0;
-    if (typeof value === 'string') return value === 'full' || value === 'priority';
+    // Strings são níveis (ex.: reports: 'basic' | 'full') — qualquer valor
+    // que não seja explicitamente "none" habilita a feature.
+    if (typeof value === 'string') return value.length > 0 && value !== 'none';
     return false;
   }
 

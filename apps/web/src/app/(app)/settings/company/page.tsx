@@ -13,10 +13,23 @@ import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/com
 import { toast } from 'sonner';
 import { validateCnpj, formatCnpjInput, getFileViewUrl } from '@/lib/utils';
 import { companiesApi, uploadApi } from '@/lib/api-services';
+import { useAuth } from '@/stores/auth-store';
+import { useQueryClient } from '@tanstack/react-query';
+import { Info, Trash2, AlertTriangle } from 'lucide-react';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog';
 
 export default function CompanySettingsPage() {
+  const { refreshUser, switchCompany } = useAuth();
+  const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [hasCompany, setHasCompany] = useState(true);
+  const [companyName, setCompanyName] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteName, setDeleteName] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [loadingCnpj, setLoadingCnpj] = useState(false);
   const [loadingCep, setLoadingCep] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -43,6 +56,8 @@ export default function CompanySettingsPage() {
     companiesApi.getProfile()
       .then(({ data }: any) => {
         if (data) {
+          setHasCompany(true);
+          setCompanyName(data.name || '');
           reset({
             name: data.name || '',
             cnpj: data.cnpj ? formatCnpjInput(data.cnpj) : '',
@@ -61,7 +76,7 @@ export default function CompanySettingsPage() {
           if (data.logo) setCompanyLogo(data.logo);
         }
       })
-      .catch(() => { /* no profile yet */ })
+      .catch(() => { setHasCompany(false); /* sem empresa ainda */ })
       .finally(() => setLoadingProfile(false));
   }, [reset]);
 
@@ -178,6 +193,29 @@ export default function CompanySettingsPage() {
       toast.error('CNPJ inválido');
       return;
     }
+
+    // Sem empresa: cria primeiro, depois aplica o restante do perfil
+    let createdCompany = false;
+    if (!hasCompany) {
+      const name = data.name?.trim();
+      if (!name || name.length < 2) {
+        toast.error('Informe o nome da empresa para continuar');
+        return;
+      }
+      setIsLoading(true);
+      try {
+        await companiesApi.create({ name });
+        createdCompany = true;
+        setHasCompany(true);
+        await refreshUser();
+        queryClient.invalidateQueries({ queryKey: ['my-companies'] });
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message || 'Erro ao criar a empresa');
+        setIsLoading(false);
+        return;
+      }
+    }
+
     setIsLoading(true);
     try {
       await companiesApi.updateProfile({
@@ -195,11 +233,36 @@ export default function CompanySettingsPage() {
         state: data.state?.trim() || undefined,
         zipCode: (data.zipCode || '').replace(/\D/g, '') || undefined,
       });
-      toast.success('Dados da empresa atualizados!');
+      toast.success(createdCompany ? 'Empresa criada com sucesso!' : 'Dados da empresa atualizados!');
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Erro ao atualizar');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // ── Apagar empresa ────────────────────────────────────────────────────
+  const handleDeleteCompany = async () => {
+    setDeleting(true);
+    try {
+      await companiesApi.delete();
+      toast.success('Empresa apagada com sucesso!');
+      queryClient.clear();
+      setDeleteOpen(false);
+
+      // Se restarem outras empresas, troca para a primeira; senão o
+      // company gate assume e mostra o banner de criação.
+      const { data: mine } = await companiesApi.getMine();
+      if (Array.isArray(mine) && mine.length > 0) {
+        await switchCompany(mine[0].id);
+        window.location.reload();
+      } else {
+        await refreshUser();
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao apagar a empresa');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -222,6 +285,22 @@ export default function CompanySettingsPage() {
         <h2 className="text-2xl font-bold text-foreground">Empresa</h2>
         <p className="text-muted-foreground mt-1">Dados do seu estabelecimento</p>
       </div>
+
+      {/* Banner: usuário sem empresa precisa criar uma antes de usar o app */}
+      {!hasCompany && (
+        <div className="flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/10 p-4">
+          <Info className="h-5 w-5 shrink-0 text-primary mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              Complete o cadastro da sua empresa
+            </p>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Para liberar todas as funcionalidades do NutriGuards, cadastre
+              sua empresa abaixo antes de continuar.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Logo */}
       <Card>
@@ -377,6 +456,75 @@ export default function CompanySettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      {/* Zona de perigo — apenas quando a empresa existe */}
+      {hasCompany && (
+        <Card className="border-destructive/40">
+          <CardHeader>
+            <CardTitle className="text-destructive">Zona de perigo</CardTitle>
+            <CardDescription>
+              Apagar a empresa remove definitivamente todos os dados dela:
+              clientes, receitas, checklists, inspeções, documentos e assinatura.
+              As contas dos usuários são preservadas.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              variant="destructive"
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="h-4 w-4 mr-2" /> Apagar empresa
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Confirmação de exclusão */}
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent className="sm:max-w-[450px]">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-destructive/10">
+                <AlertTriangle className="h-5 w-5 text-destructive" />
+              </div>
+              <DialogTitle>Apagar empresa</DialogTitle>
+            </div>
+            <DialogDescription className="pt-2">
+              Esta ação é <strong>irreversível</strong>. Todos os dados da empresa
+              serão apagados definitivamente. Digite o nome da empresa para confirmar:
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-foreground">{companyName}</p>
+            <Input
+              value={deleteName}
+              onChange={(e) => setDeleteName(e.target.value)}
+              placeholder="Digite o nome da empresa"
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="mt-4">
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => { setDeleteOpen(false); setDeleteName(''); }}
+              disabled={deleting}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              type="button"
+              onClick={handleDeleteCompany}
+              loading={deleting}
+              disabled={deleteName.trim() !== companyName}
+            >
+              Apagar definitivamente
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

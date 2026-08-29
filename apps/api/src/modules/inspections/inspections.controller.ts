@@ -13,7 +13,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
 import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
-import { CanRead, CanCreate, CanUpdate, CanDelete } from '../../common/decorators/permissions.decorator';
+import { CanRead, CanCreate, CanUpdate, CanDelete, RequirePlanFeature } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('Inspections')
 @ApiBearerAuth()
@@ -168,6 +168,7 @@ export class InspectionsController {
   // Attachments
   @Post(':id/attachments')
   @CanUpdate('inspections')
+  @RequirePlanFeature('photos')
   async addAttachment(
     @Param('id') id: string, @CurrentCompanyId() companyId: string, @Body() body: any,
   ) {

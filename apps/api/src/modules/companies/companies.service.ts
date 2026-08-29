@@ -1,11 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { generateSlug } from '../../common/utils/slug.util';
 import { CreateCompanyDto } from './dto/create-company.dto';
+import { StripeService } from '../payments/stripe.service';
 
 @Injectable()
 export class CompaniesService {
-  constructor(private readonly prisma: PrismaClient) {}
+  private readonly logger = new Logger(CompaniesService.name);
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly stripeService: StripeService,
+  ) {}
 
   /**
    * Cria uma nova empresa sob a conta do usuário.
@@ -58,6 +64,56 @@ export class CompaniesService {
         data: { companyId },
       });
     }
+  }
+
+  /**
+   * Apaga definitivamente a empresa ativa (apenas o dono ou SUPER_ADMIN).
+   *
+   * Ordem de segurança:
+   * 1. Cancela a assinatura no Stripe (evita cobranças futuras).
+   * 2. Desvincula os usuários ANTES do delete — `User.company` tem
+   *    `onDelete: Cascade` no schema; sem isso, as contas dos membros
+   *    (e a do dono) seriam apagadas junto com a empresa.
+   * 3. Deleta a empresa — o restante das relações já é Cascade
+   *    (clients, recipes, checklists, inspections, inventory, documents,
+   *    subscription).
+   */
+  async deleteCompany(userId: string, companyId: string, role: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, ownerId: true },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    if (role !== 'SUPER_ADMIN' && company.ownerId !== userId) {
+      throw new ForbiddenException('Apenas o dono da empresa pode apagá-la');
+    }
+
+    // Cancela no Stripe (tolerante: o delete local não depende disso)
+    try {
+      const subscription = await this.prisma.subscription.findFirst({
+        where: { companyId },
+        select: { stripeSubscriptionId: true },
+      });
+      if (subscription?.stripeSubscriptionId) {
+        await this.stripeService.cancelSubscription(subscription.stripeSubscriptionId);
+        this.logger.log(`Assinatura Stripe cancelada para a empresa ${companyId}`);
+      }
+    } catch (error: any) {
+      this.logger.warn(`Falha ao cancelar assinatura Stripe: ${error?.message}`);
+    }
+
+    await this.prisma.user.updateMany({
+      where: { companyId },
+      data: { companyId: null },
+    });
+
+    await this.prisma.company.delete({ where: { id: companyId } });
+
+    return { message: 'Empresa apagada com sucesso' };
   }
 
   async getProfile(companyId: string) {

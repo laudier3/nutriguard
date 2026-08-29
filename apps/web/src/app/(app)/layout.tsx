@@ -10,7 +10,26 @@ import { NavigationProvider } from '@/stores/navigation-store';
 import { MobileSidebarContext } from '@/stores/mobile-sidebar-store';
 import { useAuth } from '@/stores/auth-store';
 import { hasFeature, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
+import { shouldRequireCompany } from '@/lib/company-gate';
 import { toast } from 'sonner';
+
+// ── Company gate ─────────────────────────────────────────────────────────
+// Usuário sem empresa só pode acessar /settings/company (criação).
+// Qualquer outra rota mostra a mensagem e redireciona.
+function useCompanyGate() {
+  const { user, isAuthenticated } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (!shouldRequireCompany(pathname, user)) return;
+    toast.error('Cadastre sua empresa para começar a usar o NutriGuards.', {
+      id: 'company-gate',
+    });
+    router.replace('/settings/company');
+  }, [pathname, user, isAuthenticated, router]);
+}
 
 // ── Plan gate ───────────────────────────────────────────────────────────
 function usePlanGate() {
@@ -52,6 +71,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const needsUpgrade =
     !!user &&
     user.role !== 'SUPER_ADMIN' &&
+    user.companyId !== null &&
     (!user.plan || user.plan.plan === 'FREE');
 
   useEffect(() => {
@@ -73,6 +93,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   // Plan gate
   usePlanGate();
+
+  // Company gate (usuário sem empresa → criar empresa primeiro)
+  useCompanyGate();
 
   if (isLoading) {
     return (

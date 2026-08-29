@@ -85,6 +85,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               twoFactorUserId: null,
               tempToken: null,
             });
+            // Sincroniza em background o usuário real do servidor
+            // (plano/empresa podem ter mudado desde o último login —
+            // ex.: checkout/upgrade concluído em outra aba)
+            authApi.getMe()
+              .then(({ data }) => {
+                if (data) {
+                  localStorage.setItem('user_data', JSON.stringify(data));
+                  setState((prev) => ({ ...prev, user: data }));
+                }
+              })
+              .catch(() => {
+                // Silently fail — keep stored user
+              });
             return;
           } catch {
             // Invalid stored data

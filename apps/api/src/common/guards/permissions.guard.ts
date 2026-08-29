@@ -5,12 +5,16 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERMISSIONS_KEY, PermissionRequirement } from '../decorators/permissions.decorator';
+import { PERMISSIONS_KEY, PLAN_FEATURE_KEY, PermissionRequirement } from '../decorators/permissions.decorator';
 import { JwtPayload } from '../decorators/current-user.decorator';
+import { FREE_PLAN_FEATURES } from '../constants/free-plan';
 
 /**
  * Recursos que são bloqueados por feature flag do plano.
  * Se a feature for false/0 no plano, o acesso é negado (mesmo para ADMIN).
+ *
+ * Nota: o labeling.controller usa o resource `'labels'` — ambos apontam
+ * para a feature `labeling` do plano.
  */
 const PLAN_FEATURE_MAP: Record<string, string> = {
   financial: 'financial',
@@ -19,6 +23,8 @@ const PLAN_FEATURE_MAP: Record<string, string> = {
   training: 'training',
   recipes: 'recipes',
   labeling: 'labeling',
+  labels: 'labeling',
+  photos: 'photos',
   reports: 'reports',
   documents: 'signature',
 };
@@ -35,8 +41,16 @@ export class PermissionsGuard {
       [context.getHandler(), context.getClass()],
     );
 
+    const requiredPlanFeature = this.reflector.getAllAndOverride<string>(
+      PLAN_FEATURE_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
     // No specific permissions required
-    if (!requiredPermissions || requiredPermissions.length === 0) {
+    if (
+      (!requiredPermissions || requiredPermissions.length === 0) &&
+      !requiredPlanFeature
+    ) {
       return true;
     }
 
@@ -52,13 +66,25 @@ export class PermissionsGuard {
       return true;
     }
 
+    // ── Feature-only check (sem RBAC) ────────────────────────────
+    if (requiredPlanFeature) {
+      const features = user.plan?.features ?? FREE_PLAN_FEATURES;
+      const featureKey = PLAN_FEATURE_MAP[requiredPlanFeature] || requiredPlanFeature;
+      if (!this.checkPlanFeature(features, featureKey)) {
+        throw new ForbiddenException(
+          `O recurso "${requiredPlanFeature}" não está disponível no seu plano. Faça upgrade para acessar.`,
+        );
+      }
+    }
+
     // For each required permission, check if user has it
-    for (const perm of requiredPermissions) {
+    for (const perm of requiredPermissions || []) {
       // ── Plan feature check ──────────────────────────────────────
       const featureKey = PLAN_FEATURE_MAP[perm.resource];
       if (featureKey) {
-        const features = user.plan?.features;
-        if (!features || !this.checkPlanFeature(features, featureKey)) {
+        // Sem assinatura ativa → aplica as features do plano Free
+        const features = user.plan?.features ?? FREE_PLAN_FEATURES;
+        if (!this.checkPlanFeature(features, featureKey)) {
           throw new ForbiddenException(
             `O módulo "${perm.resource}" não está disponível no seu plano. Faça upgrade para acessar.`,
           );
@@ -84,7 +110,9 @@ export class PermissionsGuard {
     const value = features[key];
     if (typeof value === 'boolean') return value;
     if (typeof value === 'number') return value !== 0;
-    if (typeof value === 'string') return value === 'full' || value === 'priority';
+    // Strings são níveis (ex.: reports: 'basic' | 'full') — qualquer valor
+    // que não seja explicitamente "none" habilita o módulo.
+    if (typeof value === 'string') return value.length > 0 && value !== 'none';
     return false;
   }
 

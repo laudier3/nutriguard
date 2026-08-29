@@ -8,6 +8,8 @@
  *   - string:  'none' | 'basic' | 'full' | 'priority' etc.
  */
 
+import { FREE_PLAN_FEATURES } from './free-plan';
+
 // ---------------------------------------------------------------------------
 // Tipos
 // ---------------------------------------------------------------------------
@@ -23,7 +25,7 @@ export interface PlanFeatures {
 
   // Qualidade / nível
   reports: 'basic' | 'full';
-  support: 'email' | 'email+chat' | 'priority';
+  support: 'email' | 'email+chat' | 'priority' | 'dedicated';
 
   // Feature flags (boolean)
   signature: boolean;
@@ -94,11 +96,16 @@ export function hasFeature(
   features: PlanFeatures | null | undefined,
   module: string,
   role?: string,
+  // Legado: mantido por compatibilidade de assinatura. O gating agora
+  // respeita o valor real da feature — nenhum plano desbloqueia "tudo".
   planSlug?: string,
 ): boolean {
   // SUPER_ADMIN bypasses all plan gating
   if (role === 'SUPER_ADMIN') return true;
-  if (!features) return false;
+
+  // Sem plano/features → aplica o fallback do plano Free
+  // (espelha o comportamento da API em plan-limit/permissions guards)
+  const effective = features ?? FREE_PLAN_FEATURES;
 
   const access = MODULE_ACCESS[module];
   if (!access || access.always) return true;
@@ -106,22 +113,19 @@ export function hasFeature(
   const featureKey = access.feature;
   if (!featureKey) return true;
 
-  // Se o usuário tem um plano pago ATIVO, desbloqueia todos os módulos (boolean flags = true)
-  // Limites numéricos (users, clients, etc.) continuam sendo respeitados do plano
-  const isPaidPlan = planSlug && planSlug !== 'free';
+  const value = effective[featureKey];
 
-  const value = features[featureKey];
+  // boolean → valor real (Starter não libera módulos que não paga)
+  if (typeof value === 'boolean') return value;
 
-  // boolean → se plano pago, sempre true
-  if (typeof value === 'boolean') return isPaidPlan || value;
+  // number → -1 (ilimitado) ou >0 significa acesso; 0 bloqueia
+  if (typeof value === 'number') return value !== 0;
 
-  // number → >0 ou -1 (ilimitado) significa acesso
-  if (typeof value === 'number') return isPaidPlan || value !== 0;
+  // string → nível ('basic' | 'full' | 'priority'...) — qualquer valor
+  // que não seja explicitamente 'none' habilita o módulo
+  if (typeof value === 'string') return value.length > 0 && value !== 'none';
 
-  // string → 'basic' | 'full' etc → full significa acesso premium
-  if (typeof value === 'string') return isPaidPlan || value === 'full' || value === 'priority';
-
-  return !!isPaidPlan;
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -145,4 +149,51 @@ export function getFeatureLabel(feature: keyof PlanFeatures): string {
     whiteLabel: 'White label',
   };
   return labels[feature] || feature;
+}
+
+// ---------------------------------------------------------------------------
+// Helper: formata uma feature do plano para exibição PT-BR
+// Retorna null quando a feature não deve ser exibida (false/0/desconhecida).
+// ---------------------------------------------------------------------------
+
+export function formatPlanFeature(key: string, value: any): string | null {
+  const limited = (singular: string, plural: string, max: number) => {
+    if (max === -1) return `${plural} ilimitados`;
+    if (max === 1) return `1 ${singular.toLowerCase()}`;
+    return `Até ${max} ${plural.toLowerCase()}`;
+  };
+
+  switch (key) {
+    case 'users': return limited('Usuário', 'Usuários', value);
+    case 'clients': return limited('Cliente', 'Clientes', value);
+    case 'checklists': return limited('Checklist', 'Checklists', value);
+    case 'inspections': return value === -1 ? 'Inspeções ilimitadas' : `Até ${value} inspeções/mês`;
+    case 'companies': return limited('Empresa', 'Empresas', value);
+    case 'recipes':
+      if (value === false) return null;
+      return value === -1 ? 'Receitas ilimitadas' : `${value} receitas`;
+    case 'storage': return `${value} de armazenamento`;
+    case 'reports':
+      return value === 'basic' ? 'Relatórios básicos' : 'Relatórios premium';
+    case 'support': {
+      const map: Record<string, string> = {
+        email: 'Suporte por email',
+        'email+chat': 'Suporte por email e chat',
+        priority: 'Suporte prioritário',
+        dedicated: 'Suporte dedicado',
+      };
+      return map[value] || null;
+    }
+    default: {
+      if (typeof value === 'boolean') {
+        return value ? getFeatureLabel(key as keyof PlanFeatures) : null;
+      }
+      if (typeof value === 'number') {
+        return value === -1
+          ? `${getFeatureLabel(key as keyof PlanFeatures)} ilimitado`
+          : `${getFeatureLabel(key as keyof PlanFeatures)}: ${value}`;
+      }
+      return null;
+    }
+  }
 }

@@ -7,6 +7,7 @@ import { CheckCircle2, Sparkles, ArrowRight, Shield, Zap, Building2, Loader2, Al
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { subscriptionsApi } from '@/lib/api-services';
+import { formatPlanFeature } from '@/lib/access-control';
 import { cn, formatCurrency } from '@/lib/utils';
 
 const PLAN_ICONS: Record<string, any> = {
@@ -90,8 +91,11 @@ export default function PlansPage() {
           displayPlans.map((plan: any, i: number) => {
             const Icon = PLAN_ICONS[plan.plan] || Sparkles;
             const price = billingCycle === 'YEARLY' ? (plan.yearlyPrice || plan.monthlyPrice * 0.8) : plan.monthlyPrice;
-            const features: string[] = Array.isArray(plan.features) ? plan.features
-              : typeof plan.features === 'object' ? Object.entries(plan.features).map(([k, v]) => typeof v === 'boolean' ? (v ? k : null) : `${k}: ${v}`).filter(Boolean) as string[]
+            // Features do JSON do plano formatadas em PT-BR (sem duplicação)
+            const features: string[] = typeof plan.features === 'object' && plan.features !== null
+              ? Object.entries(plan.features)
+                  .map(([k, v]) => formatPlanFeature(k, v))
+                  .filter((f): f is string => typeof f === 'string')
               : [];
 
             return (
@@ -101,7 +105,7 @@ export default function PlansPage() {
                   plan.highlighted ? 'border-2 border-primary bg-card shadow-xl shadow-primary/10 scale-105' : 'border border-border bg-card',
                 )}>
                   {plan.highlighted && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold">Mais Popular</div>
+                    <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold">Mais Popular</div>
                   )}
                   <div className="flex items-center gap-3 mb-4">
                     <div className={cn('flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br text-white', PLAN_COLORS[plan.plan] || 'from-primary to-primary')}>
@@ -138,10 +142,6 @@ export default function PlansPage() {
                         <span className="text-muted-foreground">{f}</span>
                       </li>
                     ))}
-                    {plan.maxUsers && <li className="flex items-start gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" /><span className="text-muted-foreground">Até {plan.maxUsers} usuários</span></li>}
-                    {plan.maxClients && <li className="flex items-start gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" /><span className="text-muted-foreground">{plan.maxClients} clientes</span></li>}
-                    {plan.maxInspections && <li className="flex items-start gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" /><span className="text-muted-foreground">{plan.maxInspections} inspeções/mês</span></li>}
-                    {plan.maxStorage && <li className="flex items-start gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" /><span className="text-muted-foreground">{plan.maxStorage}GB storage</span></li>}
                     {plan.trialDays > 0 && <li className="flex items-start gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" /><span className="text-muted-foreground">{plan.trialDays} dias de teste grátis</span></li>}
                   </ul>
                   <Button

@@ -1,6 +1,7 @@
 import { SetMetadata } from '@nestjs/common';
 
 export const PERMISSIONS_KEY = 'permissions';
+export const PLAN_FEATURE_KEY = 'plan-feature';
 
 export interface PermissionRequirement {
   resource: string;
@@ -25,3 +26,11 @@ export const CanDelete = (resource: string) =>
 
 export const CanManage = (resource: string) =>
   RequirePermissions({ resource, action: 'manage' });
+
+/**
+ * Exige apenas que o plano tenha a feature habilitada (sem RBAC).
+ * Ex.: `photos` — qualquer role com acesso à rota pode anexar,
+ * desde que o plano libere fotos/anexos.
+ */
+export const RequirePlanFeature = (feature: string) =>
+  SetMetadata(PLAN_FEATURE_KEY, feature);

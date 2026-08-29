@@ -547,6 +547,8 @@ export const companiesApi = {
 
   create: (data: { name: string }) => api.post('/companies', data),
 
+  delete: () => api.delete('/companies'),
+
   switch: (id: string) => api.post(`/companies/${id}/switch`),
 };
 
@@ -594,7 +596,7 @@ export const uploadApi = {
   getSignedUrl: (data: { key: string; expiresIn?: number }) =>
     api.post('/upload/signed-url', data),
 
-  getUploadUrl: (data: { key: string; contentType: string }) =>
+  getUploadUrl: (data: { key: string; contentType: string; size?: number }) =>
     api.post('/upload/upload-url', data),
 };
 
