@@ -99,22 +99,37 @@ else
   printf "Webhook secret do Stripe — Enter para pular: "
   read -rs STRIPE_WEBHOOK; echo
 
-  printf "Usa armazenamento S3 para uploads (AWS / Cloudflare R2 / MinIO)? [s/N] "
-  read -r USE_S3
+  printf "Armazenamento de uploads:\n  [1] MinIO local na VPS (recomendado)\n  [2] AWS S3 / Cloudflare R2\n  [N] Nenhum\nEscolha [1]: "
+  read -r STORAGE
+  STORAGE="${STORAGE:-1}"
   S3_ENDPOINT=""; S3_ACCESS=""; S3_SECRET=""; S3_BUCKET=""; S3_REGION="us-east-1"
-  if [ "$USE_S3" = "s" ] || [ "$USE_S3" = "S" ]; then
-    printf "Endpoint S3 (ex.: https://s3.amazonaws.com): "
-    read -r S3_ENDPOINT
-    printf "Access key: "
-    read -rs S3_ACCESS; echo
-    printf "Secret key: "
-    read -rs S3_SECRET; echo
-    printf "Bucket: "
-    read -r S3_BUCKET
-    printf "Região (Enter = us-east-1): "
-    read -r S3_REGION_IN
-    [ -n "$S3_REGION_IN" ] && S3_REGION="$S3_REGION_IN"
-  fi
+  MINIO_ROOT_USER=""; MINIO_ROOT_PASSWORD=""
+  case "$STORAGE" in
+    1)
+      S3_ENDPOINT="https://minio.${DOMAIN}"
+      S3_ACCESS=$(openssl rand -hex 16)
+      S3_SECRET=$(openssl rand -hex 32)
+      S3_BUCKET="nutriguard"
+      MINIO_ROOT_USER="$S3_ACCESS"
+      MINIO_ROOT_PASSWORD="$S3_SECRET"
+      ;;
+    2)
+      printf "Endpoint S3 (ex.: https://s3.amazonaws.com): "
+      read -r S3_ENDPOINT
+      printf "Access key: "
+      read -rs S3_ACCESS; echo
+      printf "Secret key: "
+      read -rs S3_SECRET; echo
+      printf "Bucket: "
+      read -r S3_BUCKET
+      printf "Região (Enter = us-east-1): "
+      read -r S3_REGION_IN
+      [ -n "$S3_REGION_IN" ] && S3_REGION="$S3_REGION_IN"
+      ;;
+    *)
+      echo "  ⚠ Sem armazenamento S3 os uploads de arquivos não funcionam."
+      ;;
+  esac
 
   umask 077
   cat > .env <<EOF
@@ -159,6 +174,10 @@ S3_SECRET_KEY=${S3_SECRET}
 S3_BUCKET=${S3_BUCKET}
 S3_REGION=${S3_REGION}
 
+# MinIO local (rodando na própria VPS)
+MINIO_ROOT_USER=${MINIO_ROOT_USER}
+MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+
 TWO_FACTOR_APP_NAME=NutriGuards
 EOF
   ok ".env criado (segredos gerados — nada foi exibido na tela)"
@@ -168,16 +187,32 @@ EOF
   fi
 fi
 
-# ── 6. Certificado SSL bootstrap (self-signed — troque pelo certbot) ─
-if [ ! -f docker/nginx/ssl/fullchain.pem ]; then
-  info "Gerando certificado self-signed (provisório)..."
-  mkdir -p docker/nginx/ssl
-  openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-    -keyout docker/nginx/ssl/privkey.pem \
-    -out docker/nginx/ssl/fullchain.pem \
-    -subj "/CN=${DOMAIN:-localhost}" >/dev/null 2>&1
-  ok "Certificado provisório criado"
+# ── 6. Nginx do host (reverse proxy fora do Docker) ─────────────────
+if ! command -v nginx >/dev/null 2>&1; then
+  info "Instalando nginx..."
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -y
+  apt-get install -y nginx
 fi
+
+info "Configurando o vhost do NutriGuards no nginx do host..."
+install -m 644 docker/nginx/nginx.host.conf /etc/nginx/sites-available/nutriguards.conf
+ln -sf /etc/nginx/sites-available/nutriguards.conf /etc/nginx/sites-enabled/nutriguards.conf
+mkdir -p /var/cache/nginx /etc/nginx/ssl
+
+# Certificado real do certbot, se já existir
+if [ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]; then
+  sed -i "s|/etc/nginx/ssl/fullchain.pem|/etc/letsencrypt/live/${DOMAIN}/fullchain.pem|g; s|/etc/nginx/ssl/privkey.pem|/etc/letsencrypt/live/${DOMAIN}/privkey.pem|g" /etc/nginx/sites-available/nutriguards.conf
+elif [ ! -f /etc/nginx/ssl/fullchain.pem ]; then
+  info "Sem certificado ainda — gerando self-signed provisório..."
+  openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+    -keyout /etc/nginx/ssl/privkey.pem \
+    -out /etc/nginx/ssl/fullchain.pem \
+    -subj "/CN=${DOMAIN}" >/dev/null 2>&1
+fi
+
+nginx -t && systemctl reload nginx
+ok "Nginx do host configurado (vhost nutriguards.conf)"
 
 # ── 7. Build + subir o stack ────────────────────────────────────────
 info "Construindo as imagens (api, web) — pode levar alguns minutos..."
@@ -216,8 +251,10 @@ echo "  Status:        docker-compose --env-file .env -f $COMPOSE_FILE ps"
 echo "  Logs:          docker-compose --env-file .env -f $COMPOSE_FILE logs -f api"
 echo
 [ -n "${DOMAIN:-}" ] && echo "  Acesso:        https://$DOMAIN" || echo "  Acesso:        http://$PUBLIC_IP (aceite o aviso do certificado)"
+[ "$STORAGE" = "1" ] && echo "  MinIO console: ssh -L 9001:localhost:9001 root@$PUBLIC_IP  →  http://localhost:9001"
 echo "  Atualizar:     cd $REPO_DIR && git pull && sudo bash deploy-vps.sh"
 echo
-echo "  Próximo passo (HTTPS real): aponte o DNS do domínio para $PUBLIC_IP"
-echo "  e use o certbot para emitir o certificado em docker/nginx/ssl/."
+echo "  HTTPS real:     aponte o DNS ($DOMAIN, www.$DOMAIN e minio.$DOMAIN)"
+echo "                  para $PUBLIC_IP e rode:"
+echo "                  certbot --nginx -d $DOMAIN -d www.$DOMAIN -d minio.$DOMAIN"
 echo "════════════════════════════════════════════════════════════════"
