@@ -42,8 +42,8 @@ if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
 
-if ! docker compose version >/dev/null 2>&1; then
-  fail "Plugin 'docker compose' não encontrado — instale com: apt-get install -y docker-compose-plugin"
+if ! docker-compose version >/dev/null 2>&1; then
+  fail "Plugin 'docker-compose' não encontrado — instale com: apt-get install -y docker-compose-plugin"
 fi
 ok "Docker $(docker --version | awk '{print $3}') pronto"
 
@@ -181,14 +181,14 @@ fi
 
 # ── 7. Build + subir o stack ────────────────────────────────────────
 info "Construindo as imagens (api, web) — pode levar alguns minutos..."
-docker compose --env-file .env -f "$COMPOSE_FILE" up -d --build
+docker-compose --env-file .env -f "$COMPOSE_FILE" up -d --build
 ok "Containers no ar"
 
 # ── 8. Migrations do banco ──────────────────────────────────────────
 info "Aplicando migrações do Prisma..."
 MIGRATED=0
 for i in $(seq 1 15); do
-  if docker compose --env-file .env -f "$COMPOSE_FILE" exec -T api npx prisma migrate deploy; then
+  if docker-compose --env-file .env -f "$COMPOSE_FILE" exec -T api npx prisma migrate deploy; then
     MIGRATED=1
     break
   fi
@@ -202,7 +202,7 @@ ok "Migrações aplicadas"
 printf "\nRodar o seed (planos de exemplo, permissões)? [s/N] "
 read -r SEED
 if [ "$SEED" = "s" ] || [ "$SEED" = "S" ]; then
-  docker compose --env-file .env -f "$COMPOSE_FILE" exec -T api npx ts-node prisma/seed.ts
+  docker-compose --env-file .env -f "$COMPOSE_FILE" exec -T api npx ts-node prisma/seed.ts
   ok "Seed executado"
 fi
 
@@ -212,8 +212,8 @@ echo
 echo "════════════════════════════════════════════════════════════════"
 echo "  NutriGuards instalado! 🎉"
 echo
-echo "  Status:        docker compose --env-file .env -f $COMPOSE_FILE ps"
-echo "  Logs:          docker compose --env-file .env -f $COMPOSE_FILE logs -f api"
+echo "  Status:        docker-compose --env-file .env -f $COMPOSE_FILE ps"
+echo "  Logs:          docker-compose --env-file .env -f $COMPOSE_FILE logs -f api"
 echo
 [ -n "${DOMAIN:-}" ] && echo "  Acesso:        https://$DOMAIN" || echo "  Acesso:        http://$PUBLIC_IP (aceite o aviso do certificado)"
 echo "  Atualizar:     cd $REPO_DIR && git pull && sudo bash deploy-vps.sh"
