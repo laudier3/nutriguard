@@ -1,6 +1,10 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Build standalone — obrigatório para o Dockerfile.web em produção
+  // (a imagem copia .next/standalone e roda node server.js)
+  output: 'standalone',
+
   // Compressão em produção
   compress: true,
 

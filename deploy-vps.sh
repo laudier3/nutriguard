@@ -78,18 +78,12 @@ if [ -f .env ]; then
   ok "Arquivo .env já existe — mantendo as configurações atuais"
 else
   info "Configuração inicial — responda as perguntas (segredos não são exibidos)"
-  printf "Domínio (ex.: app.meusite.com) — Enter para usar o IP da VPS: "
+  printf "Domínio (Enter = nutriguards.com.br): "
   read -r DOMAIN
-  if [ -z "$DOMAIN" ]; then
-    PUBLIC_IP=$(curl -fsSL --max-time 10 https://api.ipify.org || echo "SEU-IP")
-    APP_URL="http://${PUBLIC_IP}"
-    API_URL="http://${PUBLIC_IP}"
-    MAIL_FROM_ADDR="noreply@nutriguards.com.br"
-  else
-    APP_URL="https://${DOMAIN}"
-    API_URL="https://${DOMAIN}"
-    MAIL_FROM_ADDR="no-reply@${DOMAIN}"
-  fi
+  DOMAIN="${DOMAIN:-nutriguards.com.br}"
+  APP_URL="https://${DOMAIN}"
+  API_URL="https://${DOMAIN}"
+  MAIL_FROM_ADDR="no-reply@${DOMAIN}"
 
   printf "Chave do Resend (KEY_RESEND, começa com re_) — Enter para pular: "
   read -rs KEY_RESEND; echo
