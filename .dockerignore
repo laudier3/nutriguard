@@ -1,0 +1,25 @@
+# Git — nunca entra na imagem
+.git
+.gitignore
+
+# Dependências (npm ci instala do zero dentro da imagem)
+**/node_modules
+
+# Builds locais (a imagem gera o próprio build)
+**/.next
+**/dist
+**/coverage
+**/.turbo
+
+# Segredos — nunca entram na imagem
+.env
+.env.*
+
+# Editor/OS
+.DS_Store
+.idea
+.vscode
+*.log
+
+# Claude Code
+.claude
