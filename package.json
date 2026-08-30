@@ -22,6 +22,7 @@
     "db:seed": "turbo db:seed",
     "db:cleanup-demo": "turbo db:cleanup-demo",
     "db:studio": "turbo db:studio",
+    "db:seed:prod": "docker-compose --env-file .env -f docker/docker-compose.prod.yml exec -T api npx ts-node prisma/seed.ts",
     "docker:dev": "docker compose -f docker/docker-compose.dev.yml up -d",
     "docker:down": "docker compose -f docker/docker-compose.dev.yml down",
     "clean": "turbo clean && rm -rf node_modules",
