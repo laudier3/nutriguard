@@ -25,24 +25,29 @@ interface SseEvent {
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
-  private readonly client: OpenAI;
+  private readonly client: OpenAI | null = null;
   private readonly model: string;
 
   constructor(private readonly config: ConfigService) {
-    if (!config.get('deepSeekApiKey')) {
+    this.model = config.get('deepSeekModel');
+
+    // Sem chave, o assistente fica desligado mas a API sobe normalmente —
+    // o SDK do OpenAI lança exceção se receber apiKey vazia.
+    const apiKey = config.get('deepSeekApiKey');
+    if (apiKey) {
+      this.client = new OpenAI({
+        apiKey,
+        baseURL: config.get('deepSeekBaseUrl'),
+      });
+    } else {
       this.logger.warn(
         'DEEPSEEK_API_KEY não configurada — assistente indisponível',
       );
     }
-    this.model = config.get('deepSeekModel');
-    this.client = new OpenAI({
-      apiKey: config.get('deepSeekApiKey'),
-      baseURL: config.get('deepSeekBaseUrl'),
-    });
   }
 
   async streamChat(messages: ChatMessageDto[], res: Response): Promise<void> {
-    if (!this.config.get('deepSeekApiKey')) {
+    if (!this.client) {
       throw new ServiceUnavailableException(
         'O assistente ainda não foi configurado. Tente novamente mais tarde.',
       );

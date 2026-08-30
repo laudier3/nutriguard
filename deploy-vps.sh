@@ -99,6 +99,9 @@ else
   printf "Webhook secret do Stripe — Enter para pular: "
   read -rs STRIPE_WEBHOOK; echo
 
+  printf "Chave da DeepSeek (assistente IA, começa com sk-) — Enter para pular: "
+  read -rs DEEPSEEK_KEY; echo
+
   printf "Armazenamento de uploads:\n  [1] MinIO local na VPS (recomendado)\n  [2] AWS S3 / Cloudflare R2\n  [N] Nenhum\nEscolha [1]: "
   read -r STORAGE
   STORAGE="${STORAGE:-1}"
@@ -177,6 +180,11 @@ S3_REGION=${S3_REGION}
 # MinIO local (rodando na própria VPS)
 MINIO_ROOT_USER=${MINIO_ROOT_USER}
 MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+
+# IA — DeepSeek (Assistente IA); sem chave o app sobe, mas sem o assistente
+DEEPSEEK_API_KEY=${DEEPSEEK_KEY}
+DEEPSEEK_MODEL=deepseek-v4-flash
+DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 TWO_FACTOR_APP_NAME=NutriGuards
 EOF
