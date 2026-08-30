@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useNavigationLoading } from "@/stores/navigation-store";
+import { shouldTrackLink } from "@/lib/navigation";
 
 /**
  * Barra de loading fininha no topo da página.
@@ -28,21 +29,6 @@ const MIN_VISIBLE_MS = 500; // tempo mínimo visível — evita piscar
 const FALLBACK_MS = 650; // se nada aconteceu (sem navegação, sem request), completa
 const SAFETY_MS = 8000; // trava de segurança: nunca fica presa
 const TRICKLE_MAX = 90; // a animação "trickle" nunca passa de 90%
-
-const shouldTrackLink = (anchor: HTMLAnchorElement) => {
-  const href = anchor.getAttribute("href") || "";
-  if (!href || href.startsWith("#")) return false;
-  if (
-    href.startsWith("http://") ||
-    href.startsWith("https://") ||
-    href.startsWith("//")
-  )
-    return false;
-  if (href.startsWith("mailto:") || href.startsWith("tel:")) return false;
-  if (anchor.hasAttribute("download")) return false;
-  if (anchor.target === "_blank") return false;
-  return true;
-};
 
 export function TopLoader() {
   const pathname = usePathname();

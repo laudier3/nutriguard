@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth-store";
 import { TopLoader } from "@/components/shared/top-loader";
+import { PageLoading } from "@/components/shared/page-loading";
 import { NavigationProvider } from "@/stores/navigation-store";
 
 const adminNavItems = [
@@ -68,6 +69,7 @@ export default function AdminLayout({
   return (
     <NavigationProvider>
       <TopLoader />
+      <PageLoading />
       <div className="flex min-h-screen">
         {/* Admin sidebar */}
         <aside className="w-64 border-r border-border bg-sidebar sticky top-0 h-screen overflow-y-auto">

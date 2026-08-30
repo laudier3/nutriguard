@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/shared/sidebar';
 import { Header } from '@/components/shared/header';
 import { TopLoader } from '@/components/shared/top-loader';
+import { PageLoading } from '@/components/shared/page-loading';
 import { UpgradePlanModal } from '@/components/shared/upgrade-plan-modal';
 import { NavigationProvider } from '@/stores/navigation-store';
 import { MobileSidebarContext } from '@/stores/mobile-sidebar-store';
@@ -118,6 +119,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     >
       <NavigationProvider>
         <TopLoader />
+        <PageLoading />
         {/* Convite de upgrade para quem está no Free / sem plano */}
         <UpgradePlanModal
           open={upgradeOpen}
