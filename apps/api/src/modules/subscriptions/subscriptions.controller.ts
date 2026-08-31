@@ -24,7 +24,9 @@ export class SubscriptionsController {
   async getPlanById(@Param('id') id: string) { return this.svc.getPlanById(id); }
 
   @Post('validate-coupon') @Public()
-  async validateCoupon(@Body() body: { code: string; planId?: string }) { return this.svc.validateCoupon(body.code, body.planId); }
+  async validateCoupon(@Body() body: { code: string; planId?: string; billingCycle?: 'MONTHLY' | 'YEARLY' }) {
+    return this.svc.validateCoupon(body.code, body.planId, body.billingCycle);
+  }
 
   // Authenticated endpoints
   @Get('current')
@@ -32,10 +34,9 @@ export class SubscriptionsController {
   @UseGuards(JwtAuthGuard)
   async getCurrent(@CurrentCompanyId() cId: string) { return this.svc.getCurrentSubscription(cId); }
 
-  @Post()
-  @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
-  async create(@CurrentCompanyId() cId: string, @Body() b: any) { return this.svc.createSubscription(cId, b); }
+  // POST /subscriptions foi REMOVIDO de propósito: criava assinatura local sem
+  // pagamento (plano grátis). A única porta de entrada é o checkout Stripe
+  // (payments/create-checkout) confirmado pelos webhooks.
 
   @Post('cancel')
   @ApiBearerAuth()

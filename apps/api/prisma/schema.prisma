@@ -1501,6 +1501,10 @@ model Coupon {
   validFrom       DateTime?
   validUntil      DateTime?
   isActive        Boolean    @default(true)
+  // ID do cupom criado no painel do Stripe (com duração configurável: once/repeating/forever).
+  // Quando preenchido, o Stripe aplica o desconto via `discounts` — o preço NÃO é
+  // descontado localmente (evita desconto duplo). Vazio → desconto embutido no price_data.
+  stripeCouponId  String?
 
   // Relations
   subscriptions   Subscription[]

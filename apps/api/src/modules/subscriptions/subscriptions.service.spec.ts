@@ -6,7 +6,7 @@ import { ConfigService } from '../../config/config.service';
 import { StripeService } from '../payments/stripe.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
-describe('SubscriptionsService — emails de plano', () => {
+describe('SubscriptionsService', () => {
   let service: SubscriptionsService;
   let prisma: PrismaClient;
   let mail: MailService;
@@ -66,95 +66,106 @@ describe('SubscriptionsService — emails de plano', () => {
     mail = module.get<MailService>(MailService);
   });
 
-  describe('createSubscription', () => {
-    it('envia confirmação quando o plano é ativado sem trial', async () => {
+  describe('validateCoupon', () => {
+    const validCoupon = {
+      id: 'coupon-1',
+      code: 'WELCOME10',
+      type: 'PERCENTAGE',
+      value: 10,
+      isActive: true,
+      maxUses: null,
+      validFrom: null,
+      validUntil: null,
+      minPlanId: null,
+    };
+
+    it('mensal: percentual sobre o preço mensal', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(validCoupon);
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
         id: 'plan-1',
-        name: 'Profissional',
-        trialDays: 0,
-        monthlyPrice: 99,
-      });
-      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(null);
-      (prisma.subscription.create as jest.Mock).mockResolvedValue({
-        status: 'ACTIVE',
-        billingCycle: 'MONTHLY',
-      });
-      (prisma.company.update as jest.Mock).mockResolvedValue({});
-      (prisma.company.findUnique as jest.Mock).mockResolvedValue(companyWithOwner);
-
-      await service.createSubscription('company-1', {
-        planId: 'plan-1',
-        billingCycle: 'MONTHLY',
+        monthlyPrice: 247,
+        yearlyPrice: 197,
       });
 
-      expect(mail.sendPlanActivated).toHaveBeenCalledWith(
-        expect.objectContaining({
-          to: 'dono@email.com',
-          name: 'Dono',
-          planName: 'Profissional',
-          billingCycle: 'MONTHLY',
-          companyName: 'Empresa Teste',
-          dashboardUrl: 'http://localhost:3000',
-          previousPlan: undefined,
-        }),
+      const result = await service.validateCoupon('WELCOME10', 'plan-1');
+
+      expect(result.valid).toBe(true);
+      expect(result.discountAmount).toBeCloseTo(24.7);
+    });
+
+    it('anual: percentual sobre o TOTAL do ano (não sobre o mensal)', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(validCoupon);
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+        id: 'plan-1',
+        monthlyPrice: 247,
+        yearlyPrice: 197,
+      });
+
+      const result = await service.validateCoupon('WELCOME10', 'plan-1', 'YEARLY');
+
+      // base anual = 197 × 12 = 2364 → 10% = 236,40
+      expect(result.discountAmount).toBeCloseTo(236.4);
+    });
+
+    it('fixo: nunca desconta mais que o preço do período', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        ...validCoupon,
+        type: 'FIXED',
+        value: 500,
+      });
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
+        id: 'plan-1',
+        monthlyPrice: 247,
+        yearlyPrice: 197,
+      });
+
+      const result = await service.validateCoupon('ANUAL50', 'plan-1');
+
+      expect(result.discountAmount).toBe(247);
+    });
+
+    it('rejeita cupom com plano mínimo diferente do plano escolhido', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        ...validCoupon,
+        minPlanId: 'plan-outro',
+      });
+
+      await expect(service.validateCoupon('WELCOME10', 'plan-1')).rejects.toThrow(
+        BadRequestException,
       );
     });
 
-    it('não envia confirmação em período de trial', async () => {
-      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
-        id: 'plan-1',
-        name: 'Profissional',
-        trialDays: 7,
-        monthlyPrice: 99,
-      });
-      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(null);
-      (prisma.subscription.create as jest.Mock).mockResolvedValue({
-        status: 'TRIALING',
-        billingCycle: 'MONTHLY',
-      });
-      (prisma.company.update as jest.Mock).mockResolvedValue({});
-
-      await service.createSubscription('company-1', {
-        planId: 'plan-1',
-        billingCycle: 'MONTHLY',
+    it('rejeita cupom expirado', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        ...validCoupon,
+        validUntil: new Date(Date.now() - 86400000),
       });
 
-      expect(mail.sendPlanActivated).not.toHaveBeenCalled();
+      await expect(service.validateCoupon('WELCOME10', 'plan-1')).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
-    it('rejeita empresa que já possui assinatura', async () => {
-      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ id: 'plan-1', trialDays: 0 });
-      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue({ id: 'sub-1' });
+    it('rejeita cupom esgotado', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
+        ...validCoupon,
+        maxUses: 10,
+        currentUses: 10,
+      });
 
-      await expect(
-        service.createSubscription('company-1', { planId: 'plan-1', billingCycle: 'MONTHLY' }),
-      ).rejects.toThrow(BadRequestException);
-      expect(mail.sendPlanActivated).not.toHaveBeenCalled();
+      await expect(service.validateCoupon('WELCOME10', 'plan-1')).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
-    it('não quebra o fluxo se a empresa não tem owner', async () => {
-      (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
-        id: 'plan-1',
-        name: 'Profissional',
-        trialDays: 0,
-        monthlyPrice: 99,
-      });
-      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(null);
-      (prisma.subscription.create as jest.Mock).mockResolvedValue({
-        status: 'ACTIVE',
-        billingCycle: 'MONTHLY',
-      });
-      (prisma.company.update as jest.Mock).mockResolvedValue({});
-      (prisma.company.findUnique as jest.Mock).mockResolvedValue({
-        id: 'company-1',
-        name: 'Empresa Teste',
-        owner: null,
-      });
+    it('cupom válido sem planId retorna sem discountAmount', async () => {
+      (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(validCoupon);
 
-      await expect(
-        service.createSubscription('company-1', { planId: 'plan-1', billingCycle: 'MONTHLY' }),
-      ).resolves.toBeDefined();
-      expect(mail.sendPlanActivated).not.toHaveBeenCalled();
+      const result = await service.validateCoupon('WELCOME10');
+
+      expect(result.valid).toBe(true);
+      expect(result.discountAmount).toBe(0);
+      expect(prisma.plan.findUnique).not.toHaveBeenCalled();
     });
   });
 

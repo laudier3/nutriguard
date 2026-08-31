@@ -48,7 +48,9 @@ export class PaymentsService {
       coupon = await this.prisma.coupon.findUnique({ where: { code: data.couponCode } });
       if (!coupon || !coupon.isActive) throw new BadRequestException('Cupom inválido ou expirado');
       if (coupon.validUntil && new Date(coupon.validUntil) < new Date()) throw new BadRequestException('Cupom expirado');
+      if (coupon.validFrom && new Date(coupon.validFrom) > new Date()) throw new BadRequestException('Cupom ainda não válido');
       if (coupon.maxUses && coupon.currentUses >= coupon.maxUses) throw new BadRequestException('Cupom esgotado');
+      if (coupon.minPlanId && coupon.minPlanId !== data.planId) throw new BadRequestException('Cupom não é válido para este plano');
     }
 
     let finalMonthly = plan.monthlyPrice || 0;
@@ -57,7 +59,10 @@ export class PaymentsService {
     const yearlyMonthly = plan.yearlyPrice ?? (plan.monthlyPrice || 0) * 0.8;
     let finalYearlyTotal = yearlyMonthly * 12;
 
-    if (coupon) {
+    // Desconto local só quando o Stripe NÃO vai aplicar o cupom via `discounts`
+    // (cupom sem stripeCouponId). Com stripeCouponId, o Stripe aplica o desconto
+    // por cima do preço — embutir aqui também causaria desconto duplo.
+    if (coupon && !coupon.stripeCouponId) {
       if (coupon.type === 'PERCENTAGE') {
         finalMonthly = finalMonthly * (1 - coupon.value / 100);
         finalYearlyTotal = finalYearlyTotal * (1 - coupon.value / 100);
@@ -83,7 +88,10 @@ export class PaymentsService {
         successUrl: `${appUrl}/subscriptions?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${appUrl}/subscriptions?checkout=cancelled`,
         trialDays: plan.trialDays,
+        // ID do cupom no Stripe (aplica o desconto no Checkout); vazio = sem desconto Stripe
         couponCode: coupon?.stripeCouponId || undefined,
+        // Código local do cupom vai no metadata para vincular a sub ao cupom no webhook
+        localCouponCode: data.couponCode,
       });
 
       await this.prisma.payment.create({
@@ -97,9 +105,9 @@ export class PaymentsService {
         },
       });
 
-      if (coupon) {
-        await this.prisma.coupon.update({ where: { id: coupon.id }, data: { currentUses: { increment: 1 } } });
-      }
+      // currentUses só é incrementado quando o pagamento REALMENTE acontece
+      // (webhook checkout.session.completed pago ou invoice.paid) — não na criação
+      // do checkout, para cliente que desiste não consumir o cupom.
 
       return { sessionId: session.sessionId, url: session.url };
     } catch (err: any) {
@@ -135,62 +143,87 @@ export class PaymentsService {
     return { received: true };
   }
 
-  private async handleCheckoutCompleted(session: any) {
-    const { companyId, planSlug } = session.metadata || {};
-    if (!companyId) return;
-
-    await this.prisma.payment.updateMany({
-      where: { stripeSessionId: session.id },
-      data: { status: 'APPROVED', stripePaymentIntentId: session.payment_intent },
-    });
-
-    const existingSub = await this.prisma.subscription.findFirst({ where: { companyId } });
-
-    const plan = await this.prisma.plan.findUnique({ where: { slug: planSlug } });
-    if (!plan) return;
+  // Cria/atualiza a subscription local a partir de um checkout Stripe.
+  // Usado por handleCheckoutCompleted e como fallback de corrida no handleInvoicePaid
+  // (invoice.paid pode chegar antes de checkout.session.completed).
+  private async upsertLocalSubscription(params: {
+    companyId: string;
+    planSlug: string;
+    billingCycle: string;
+    stripeSubscriptionId?: string;
+    stripeCustomerId?: string;
+    couponId?: string | null;
+  }) {
+    const plan = await this.prisma.plan.findUnique({ where: { slug: params.planSlug } });
+    if (!plan) return null;
 
     const now = new Date();
-    const billingCycle = session.metadata?.billingCycle || 'MONTHLY';
-    const trialEnd = plan.trialDays > 0 ? new Date(now.getTime() + plan.trialDays * 86400000) : undefined;
-    const periodEnd = new Date(
-      now.getTime() + (billingCycle === 'YEARLY' ? 365 : 30) * 86400000,
-    );
+    const trialDays = plan.trialDays || 0;
+    const trialEnd = trialDays > 0 ? new Date(now.getTime() + trialDays * 86400000) : undefined;
+    // Período de vigência conta a partir do FIM do trial (não do checkout)
+    const periodDays = params.billingCycle === 'YEARLY' ? 365 : 30;
+    const periodEnd = new Date(now.getTime() + (trialDays + periodDays) * 86400000);
+
+    const data: any = {
+      planId: plan.id,
+      status: trialEnd ? 'TRIALING' : 'ACTIVE',
+      billingCycle: params.billingCycle || 'MONTHLY',
+      currentPeriodStart: now,
+      currentPeriodEnd: periodEnd,
+      trialEndsAt: trialEnd,
+    };
+    if (params.stripeSubscriptionId) data.stripeSubscriptionId = params.stripeSubscriptionId;
+    if (params.stripeCustomerId) data.stripeCustomerId = params.stripeCustomerId;
+    if (params.couponId) data.couponId = params.couponId;
 
     // Upgrade/downgrade: se a empresa já tem assinatura, atualiza em vez de
     // retornar (bug antigo: usuário pagava pelo novo plano e nunca o recebia).
     // Follow-up: proration/cancelamento da subscription antiga no Stripe.
-    const sub = existingSub
-      ? await this.prisma.subscription.update({
-          where: { id: existingSub.id },
-          data: {
-            planId: plan.id,
-            status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
-            billingCycle,
-            currentPeriodStart: now,
-            currentPeriodEnd: periodEnd,
-            trialEndsAt: trialEnd,
-            stripeSubscriptionId: session.subscription,
-            stripeCustomerId: session.customer,
-          },
-        })
-      : await this.prisma.subscription.create({
-          data: {
-            companyId,
-            planId: plan.id,
-            status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
-            billingCycle,
-            currentPeriodStart: now,
-            // Período de vigência: 1 ano no ciclo anual, 30 dias no mensal
-            currentPeriodEnd: periodEnd,
-            trialEndsAt: trialEnd,
-            stripeSubscriptionId: session.subscription,
-            stripeCustomerId: session.customer,
-          },
-        });
+    const existingSub = await this.prisma.subscription.findFirst({ where: { companyId: params.companyId } });
+    return existingSub
+      ? await this.prisma.subscription.update({ where: { id: existingSub.id }, data })
+      : await this.prisma.subscription.create({ data: { companyId: params.companyId, ...data } });
+  }
+
+  private async handleCheckoutCompleted(session: any) {
+    const { companyId, planSlug, couponCode } = session.metadata || {};
+    if (!companyId) return;
+
+    // Pagamento real? Com trial, o checkout completa SEM cobrança
+    // (payment_status: 'unpaid', amount_total: 0) — nada de fatura "paga" fantasma.
+    const charged = session.payment_status === 'paid' || (session.amount_total || 0) > 0;
+    const chargedAmount = (session.amount_total || 0) > 0 ? session.amount_total / 100 : undefined;
+
+    const paymentData: Record<string, any> = { stripePaymentIntentId: session.payment_intent };
+    if (charged) paymentData.status = 'APPROVED';
+    if (chargedAmount !== undefined) paymentData.amount = chargedAmount;
+    await this.prisma.payment.updateMany({
+      where: { stripeSessionId: session.id },
+      data: paymentData,
+    });
+
+    let localCoupon: any = null;
+    if (couponCode) {
+      localCoupon = await this.prisma.coupon.findUnique({ where: { code: couponCode } });
+    }
+
+    const billingCycle = session.metadata?.billingCycle || 'MONTHLY';
+    const sub = await this.upsertLocalSubscription({
+      companyId,
+      planSlug,
+      billingCycle,
+      stripeSubscriptionId: session.subscription,
+      stripeCustomerId: session.customer,
+      couponId: localCoupon?.id,
+    });
+    if (!sub) return;
 
     await this.prisma.company.update({
       where: { id: companyId },
-      data: { status: trialEnd ? 'TRIALING' : 'ACTIVE', trialEndsAt: trialEnd },
+      data: {
+        status: sub.status === 'TRIALING' ? 'TRIALING' : 'ACTIVE',
+        trialEndsAt: sub.trialEndsAt ?? null,
+      },
     });
 
     await this.prisma.payment.updateMany({
@@ -198,46 +231,69 @@ export class PaymentsService {
       data: { subscriptionId: sub.id },
     });
 
-    // Fatura com o valor realmente cobrado pelo Stripe (em centavos)
-    const chargedAmount = session.amount_total
-      ? session.amount_total / 100
-      : undefined;
-    await this.generateInvoice(companyId, plan, sub.id, billingCycle, chargedAmount);
+    // Sem geração de fatura aqui: fatura só existe para PAGAMENTO REAL,
+    // criada no webhook invoice.paid com o valor efetivamente cobrado.
 
-    // Comissão de afiliado: só no primeiro pagamento real da assinatura
-    if (session.payment_status === 'paid' || (session.amount_total || 0) > 0) {
-      await this.affiliates.registerConversionForSubscription(sub.id, (session.amount_total || 0) / 100);
+    // Uso do cupom e comissão de afiliado: só quando houve pagamento de verdade
+    if (charged) {
+      if (localCoupon) {
+        await this.prisma.coupon.update({
+          where: { id: localCoupon.id },
+          data: { currentUses: { increment: 1 } },
+        });
+      }
+      await this.affiliates.registerConversionForSubscription(sub.id, chargedAmount ?? 0);
     }
   }
 
   private async handleInvoicePaid(invoice: any) {
-    const sub = await this.prisma.subscription.findFirst({
+    let sub = await this.prisma.subscription.findFirst({
       where: { stripeSubscriptionId: invoice.subscription },
     });
-    if (!sub) return;
+
+    // Corrida: invoice.paid pode chegar ANTES de checkout.session.completed criar
+    // a subscription local. Nesse caso, busca a sub no Stripe pelo metadata.
+    if (!sub && invoice.subscription && this.stripeService) {
+      try {
+        const stripeSub = await this.stripeService.retrieveSubscription(invoice.subscription);
+        const meta = (stripeSub as any)?.metadata || {};
+        if (meta.companyId && meta.planSlug) {
+          sub = await this.upsertLocalSubscription({
+            companyId: meta.companyId,
+            planSlug: meta.planSlug,
+            billingCycle: meta.billingCycle || 'MONTHLY',
+            stripeSubscriptionId: invoice.subscription,
+          });
+          if (sub) {
+            this.logger.warn(`invoice.paid chegou antes do checkout — subscription criada via fallback (${sub.id})`);
+          }
+        }
+      } catch (err: any) {
+        this.logger.error(`Falha ao resolver corrida invoice.paid: ${err?.message || err}`);
+      }
+    }
+    if (!sub) {
+      this.logger.warn(`invoice.paid ignorado: subscription ${invoice.subscription} não encontrada`);
+      return;
+    }
 
     await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'ACTIVE' } });
 
+    // Fatura SEMPRE com os dados reais do Stripe (valor realmente cobrado, em centavos)
     const pdfUrl = invoice.hosted_invoice_url || invoice.invoice_pdf || null;
     const invoiceNumber = invoice.number || `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
-    const amountCents = invoice.amount_paid || invoice.total || 0;
-    const amount = amountCents / 100;
+    const amount = (invoice.amount_paid ?? invoice.total ?? 0) / 100;
 
-    // Try to find an existing invoice for this subscription that lacks a PDF URL
-    // (created by handleCheckoutCompleted before the webhook fires)
-    const existingWithoutPdf = await this.prisma.invoice.findFirst({
-      where: { subscriptionId: sub.id, pdfUrl: null, status: 'PAID' },
-      orderBy: { createdAt: 'desc' },
+    // Idempotência: número da fatura Stripe é único — webhook reenviado não duplica
+    const existing = await this.prisma.invoice.findFirst({
+      where: { subscriptionId: sub.id, number: invoiceNumber },
     });
 
-    if (existingWithoutPdf) {
-      await this.prisma.invoice.update({
-        where: { id: existingWithoutPdf.id },
-        data: { pdfUrl, number: invoiceNumber },
-      });
-      this.logger.log(`Updated invoice ${existingWithoutPdf.id} with Stripe PDF URL`);
+    if (existing) {
+      if (!existing.pdfUrl && pdfUrl) {
+        await this.prisma.invoice.update({ where: { id: existing.id }, data: { pdfUrl } });
+      }
     } else {
-      // New renewal invoice — create fresh
       await this.prisma.invoice.create({
         data: {
           companyId: sub.companyId,
@@ -251,7 +307,26 @@ export class PaymentsService {
           pdfUrl,
         },
       });
-      this.logger.log(`Created renewal invoice ${invoiceNumber}`);
+      this.logger.log(`Fatura real criada: ${invoiceNumber} (${amount})`);
+    }
+
+    // Primeira cobrança real (ex.: fim do trial): confirma o pagamento PENDING do
+    // checkout com o valor efetivo e conta o uso do cupom só agora.
+    const pendingPayment = await this.prisma.payment.findFirst({
+      where: { subscriptionId: sub.id, status: 'PENDING' },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (pendingPayment) {
+      await this.prisma.payment.update({
+        where: { id: pendingPayment.id },
+        data: { status: 'APPROVED', amount },
+      });
+      if (sub.couponId) {
+        await this.prisma.coupon.update({
+          where: { id: sub.couponId },
+          data: { currentUses: { increment: 1 } },
+        });
+      }
     }
 
     // Comissão de afiliado: cobre trial→pago e é idempotente (uma por assinatura)
@@ -287,41 +362,6 @@ export class PaymentsService {
     if (sub) {
       await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
     }
-  }
-
-  private async generateInvoice(
-    companyId: string,
-    plan: any,
-    subscriptionId: string,
-    billingCycle: 'MONTHLY' | 'YEARLY',
-    chargedAmount?: number,
-  ) {
-    const year = new Date().getFullYear();
-    const count = await this.prisma.invoice.count();
-    const number = `INV-${year}-${String(count + 1).padStart(5, '0')}`;
-
-    // Valor real cobrado (Stripe) ou, sem essa info, o preço do ciclo
-    const fallback =
-      billingCycle === 'YEARLY'
-        ? (plan.yearlyPrice ?? (plan.monthlyPrice || 0) * 0.8) * 12
-        : plan.monthlyPrice || 0;
-    const amount = chargedAmount ?? fallback;
-    const taxAmount = amount * 0.05;
-
-    return this.prisma.invoice.create({
-      data: {
-        companyId,
-        subscriptionId,
-        number,
-        amount,
-        taxAmount,
-        status: 'PAID',
-        dueDate: new Date(
-          Date.now() + (billingCycle === 'YEARLY' ? 365 : 30) * 86400000,
-        ),
-        paidAt: new Date(),
-      },
-    });
   }
 
   async getPaymentMethods() {

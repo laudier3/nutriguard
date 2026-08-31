@@ -83,56 +83,9 @@ export class SubscriptionsService {
     return sub;
   }
 
-  async createSubscription(companyId: string, data: { planId: string; billingCycle: string; couponCode?: string }) {
-    const plan = await this.getPlanById(data.planId);
-
-    // Check existing subscription
-    const existing = await this.prisma.subscription.findFirst({ where: { companyId } });
-    if (existing) throw new BadRequestException('Empresa já possui assinatura');
-
-    // Validate coupon
-    let couponId: string | null = null;
-    if (data.couponCode) {
-      const coupon = await this.prisma.coupon.findUnique({ where: { code: data.couponCode } });
-      if (!coupon || !coupon.isActive) throw new BadRequestException('Cupom inválido');
-      if (coupon.maxUses && coupon.currentUses >= coupon.maxUses) throw new BadRequestException('Cupom esgotado');
-      if (coupon.validUntil && new Date(coupon.validUntil) < new Date()) throw new BadRequestException('Cupom expirado');
-      couponId = coupon.id;
-    }
-
-    const trialEndsAt = plan.trialDays > 0 ? new Date(Date.now() + plan.trialDays * 86400000) : null;
-    const periodEnd = new Date();
-    periodEnd.setMonth(periodEnd.getMonth() + 1);
-
-    const subscription = await this.prisma.subscription.create({
-      data: {
-        companyId,
-        planId: data.planId,
-        billingCycle: data.billingCycle as any || 'MONTHLY',
-        status: plan.trialDays > 0 ? 'TRIALING' : 'ACTIVE',
-        currentPeriodStart: new Date(),
-        currentPeriodEnd: periodEnd,
-        trialEndsAt,
-        couponId,
-      },
-      include: { plan: true },
-    });
-
-    // Increment coupon usage
-    if (couponId) {
-      await this.prisma.coupon.update({ where: { id: couponId }, data: { currentUses: { increment: 1 } } });
-    }
-
-    // Update company status
-    await this.prisma.company.update({ where: { id: companyId }, data: { status: trialEndsAt ? 'TRIALING' : 'ACTIVE', trialEndsAt } });
-
-    // Confirmação de ativação do plano por email
-    if (subscription.status === 'ACTIVE') {
-      await this.sendPlanEmail(companyId, plan.name, subscription.billingCycle);
-    }
-
-    return subscription;
-  }
+  // createSubscription foi REMOVIDO de propósito: criava assinatura local sem
+  // pagamento (backdoor de plano grátis). Assinatura só nasce via checkout
+  // Stripe confirmado pelos webhooks (payments.service.handleCheckoutCompleted).
 
   async cancelSubscription(companyId: string, reason?: string) {
     const sub = await this.getCurrentSubscription(companyId);
@@ -194,7 +147,7 @@ export class SubscriptionsService {
   // COUPONS
   // ===================================================================
 
-  async validateCoupon(code: string, planId?: string) {
+  async validateCoupon(code: string, planId?: string, billingCycle: 'MONTHLY' | 'YEARLY' = 'MONTHLY') {
     const coupon = await this.prisma.coupon.findUnique({ where: { code } });
     if (!coupon || !coupon.isActive) throw new BadRequestException('Cupom inválido ou inativo');
     if (coupon.maxUses && coupon.currentUses >= coupon.maxUses) throw new BadRequestException('Cupom esgotado');
@@ -203,8 +156,12 @@ export class SubscriptionsService {
 
     let discountAmount = 0;
     if (planId) {
+      if (coupon.minPlanId && coupon.minPlanId !== planId) throw new BadRequestException('Cupom não é válido para este plano');
       const plan = await this.getPlanById(planId);
-      const basePrice = plan.monthlyPrice || 0;
+      // Base do desconto conforme o ciclo: anual desconta sobre o total do ano
+      const basePrice = billingCycle === 'YEARLY'
+        ? (plan.yearlyPrice ?? (plan.monthlyPrice || 0) * 0.8) * 12
+        : plan.monthlyPrice || 0;
       discountAmount = coupon.type === 'PERCENTAGE' ? (basePrice * coupon.value) / 100 : Math.min(coupon.value, basePrice);
     }
 
@@ -239,16 +196,5 @@ export class SubscriptionsService {
     const invoice = await this.prisma.invoice.findFirst({ where: { id, ...this.cw(companyId) }, include: { payments: true } });
     if (!invoice) throw new NotFoundException('Fatura não encontrada');
     return invoice;
-  }
-
-  async generateInvoice(companyId: string, subscriptionId: string, amount: number, dueDate: Date) {
-    const number = `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
-
-    return this.prisma.invoice.create({
-      data: {
-        companyId, subscriptionId, number, amount, dueDate,
-        taxAmount: amount * 0.05,
-      },
-    });
   }
 }

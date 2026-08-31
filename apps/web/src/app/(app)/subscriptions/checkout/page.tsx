@@ -48,7 +48,7 @@ export default function CheckoutPage() {
     if (!couponCode.trim() || !plan) return;
     setValidatingCoupon(true);
     try {
-      const { data } = await subscriptionsApi.validateCoupon({ code: couponCode.trim(), planId: plan.id });
+      const { data } = await subscriptionsApi.validateCoupon({ code: couponCode.trim(), planId: plan.id, billingCycle: cycle });
       setCouponValid(true);
       setCoupon({
         type: data.type,

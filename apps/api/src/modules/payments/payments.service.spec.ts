@@ -6,18 +6,9 @@ import { AffiliatesService } from '../affiliates/affiliates.service';
 import { PaymentsService } from './payments.service';
 
 // ===================================================================
-// Testes do PaymentsService — checkout webhook aplica upgrade de plano
+// Testes do PaymentsService — checkout/webhook: só pagamento REAL gera
+// fatura; trial não cria fatura fantasma; cupom conta uso só quando paga.
 // ===================================================================
-
-const session = {
-  id: 'cs_1',
-  metadata: { companyId: 'company-1', planSlug: 'professional', billingCycle: 'MONTHLY' },
-  payment_intent: 'pi_1',
-  amount_total: 24700,
-  payment_status: 'paid',
-  subscription: 'sub_stripe_new',
-  customer: 'cus_1',
-};
 
 const plan = {
   id: 'plan-prof',
@@ -28,9 +19,41 @@ const plan = {
   trialDays: 7,
 };
 
-describe('PaymentsService — handleCheckoutCompleted', () => {
+const sessionPaid = {
+  id: 'cs_1',
+  metadata: { companyId: 'company-1', planSlug: 'professional', billingCycle: 'MONTHLY' },
+  payment_intent: 'pi_1',
+  amount_total: 24700,
+  payment_status: 'paid',
+  subscription: 'sub_stripe_new',
+  customer: 'cus_1',
+};
+
+const sessionTrial = {
+  ...sessionPaid,
+  id: 'cs_2',
+  amount_total: 0,
+  payment_status: 'unpaid',
+};
+
+const stripeInvoice = {
+  subscription: 'sub_stripe_1',
+  number: 'INV-STRIPE-0001',
+  amount_paid: 19760,
+  total: 19760,
+  hosted_invoice_url: 'https://invoice.stripe.com/i/abc',
+  invoice_pdf: null,
+  tax: 0,
+  due_date: 1725235200,
+};
+
+const DAY = 86400000;
+
+describe('PaymentsService — webhooks', () => {
   let service: PaymentsService;
-  let prisma: PrismaClient;
+  let prisma: any;
+  let stripe: any;
+  let affiliates: any;
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -40,21 +63,36 @@ describe('PaymentsService — handleCheckoutCompleted', () => {
         {
           provide: PrismaClient,
           useValue: {
-            payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+            payment: {
+              updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+              update: jest.fn().mockResolvedValue({ id: 'pay-1' }),
+              findFirst: jest.fn().mockResolvedValue(null),
+            },
             plan: { findUnique: jest.fn().mockResolvedValue(plan) },
             subscription: {
               findFirst: jest.fn(),
-              create: jest.fn().mockImplementation(({ data }) => ({ id: 'sub-1', ...data })),
-              update: jest.fn().mockImplementation(({ data }) => ({ id: 'sub-1', ...data })),
+              create: jest.fn().mockImplementation(({ data }: any) => ({ id: 'sub-1', ...data })),
+              update: jest.fn().mockImplementation(({ data }: any) => ({ id: 'sub-1', ...data })),
             },
             company: { update: jest.fn().mockResolvedValue({ id: 'company-1' }) },
+            coupon: {
+              findUnique: jest.fn().mockResolvedValue(null),
+              update: jest.fn().mockResolvedValue({}),
+            },
             invoice: {
-              count: jest.fn().mockResolvedValue(3),
+              findFirst: jest.fn().mockResolvedValue(null),
               create: jest.fn().mockResolvedValue({ id: 'inv-1' }),
+              update: jest.fn().mockResolvedValue({}),
             },
           },
         },
-        { provide: StripeService, useValue: { cancelSubscription: jest.fn() } },
+        {
+          provide: StripeService,
+          useValue: {
+            cancelSubscription: jest.fn(),
+            retrieveSubscription: jest.fn(),
+          },
+        },
         { provide: ConfigService, useValue: { get: jest.fn(() => ''), config: { nodeEnv: 'test' } } },
         {
           provide: AffiliatesService,
@@ -64,70 +102,230 @@ describe('PaymentsService — handleCheckoutCompleted', () => {
     }).compile();
 
     service = module.get<PaymentsService>(PaymentsService);
-    prisma = module.get<PrismaClient>(PrismaClient);
+    prisma = module.get<PrismaClient>(PrismaClient) as any;
+    stripe = module.get<StripeService>(StripeService) as any;
+    affiliates = module.get<AffiliatesService>(AffiliatesService) as any;
   });
 
-  it('sem subscription existente → cria a subscription', async () => {
-    (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(null);
+  describe('handleCheckoutCompleted', () => {
+    it('sem subscription existente → cria a subscription', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
 
-    await (service as any).handleCheckoutCompleted(session);
+      await (service as any).handleCheckoutCompleted(sessionTrial);
 
-    expect(prisma.subscription.create).toHaveBeenCalled();
-    expect(prisma.subscription.update).not.toHaveBeenCalled();
-    const data = (prisma.subscription.create as jest.Mock).mock.calls[0][0].data;
-    expect(data.companyId).toBe('company-1');
-    expect(data.planId).toBe('plan-prof');
-    expect(data.status).toBe('TRIALING'); // trialDays: 7
-    expect(data.stripeSubscriptionId).toBe('sub_stripe_new');
-  });
-
-  it('com subscription existente → faz UPGRADE (update), não retorna cedo', async () => {
-    (prisma.subscription.findFirst as jest.Mock).mockResolvedValue({ id: 'sub-old' });
-
-    await (service as any).handleCheckoutCompleted(session);
-
-    // Bug antigo: `if (existingSub) return` — o usuário pagava e ficava no plano antigo
-    expect(prisma.subscription.update).toHaveBeenCalledWith({
-      where: { id: 'sub-old' },
-      data: expect.objectContaining({
-        planId: 'plan-prof',
-        billingCycle: 'MONTHLY',
-        stripeSubscriptionId: 'sub_stripe_new',
-        stripeCustomerId: 'cus_1',
-      }),
+      expect(prisma.subscription.create).toHaveBeenCalled();
+      expect(prisma.subscription.update).not.toHaveBeenCalled();
+      const data = prisma.subscription.create.mock.calls[0][0].data;
+      expect(data.companyId).toBe('company-1');
+      expect(data.planId).toBe('plan-prof');
+      expect(data.status).toBe('TRIALING'); // trialDays: 7
+      expect(data.stripeSubscriptionId).toBe('sub_stripe_new');
     });
-    expect(prisma.subscription.create).not.toHaveBeenCalled();
 
-    // Fluxo segue normalmente após o upgrade
-    expect(prisma.payment.updateMany).toHaveBeenCalled();
-    expect(prisma.company.update).toHaveBeenCalled();
-    expect(prisma.invoice.create).toHaveBeenCalled();
+    it('período de vigência conta a partir do FIM do trial (trial + 30 dias)', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
+
+      await (service as any).handleCheckoutCompleted(sessionTrial);
+
+      const data = prisma.subscription.create.mock.calls[0][0].data;
+      const days = Math.round((data.currentPeriodEnd - data.currentPeriodStart) / DAY);
+      expect(days).toBe(37); // 7 de trial + 30 de mensalidade
+      expect(data.trialEndsAt).toBeDefined();
+    });
+
+    it('com subscription existente → faz UPGRADE (update), não retorna cedo', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({ id: 'sub-old' });
+
+      await (service as any).handleCheckoutCompleted(sessionPaid);
+
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { id: 'sub-old' },
+        data: expect.objectContaining({
+          planId: 'plan-prof',
+          billingCycle: 'MONTHLY',
+          stripeSubscriptionId: 'sub_stripe_new',
+          stripeCustomerId: 'cus_1',
+        }),
+      });
+      expect(prisma.subscription.create).not.toHaveBeenCalled();
+      expect(prisma.payment.updateMany).toHaveBeenCalled();
+      expect(prisma.company.update).toHaveBeenCalled();
+    });
+
+    it('NÃO cria fatura no checkout — fatura só existe para pagamento real (invoice.paid)', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
+
+      await (service as any).handleCheckoutCompleted(sessionTrial);
+      await (service as any).handleCheckoutCompleted(sessionPaid);
+
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+      expect(prisma.invoice.count).toBeUndefined(); // método generateInvoice removido
+    });
+
+    it('pagamento real (paid) → payment APPROVED com valor cobrado + afiliado', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
+
+      await (service as any).handleCheckoutCompleted(sessionPaid);
+
+      const firstPaymentData = prisma.payment.updateMany.mock.calls[0][0].data;
+      expect(firstPaymentData.status).toBe('APPROVED');
+      expect(firstPaymentData.amount).toBe(247);
+      expect(affiliates.registerConversionForSubscription).toHaveBeenCalledWith('sub-1', 247);
+    });
+
+    it('trial (unpaid) → payment continua PENDING, sem afiliado e sem fatura', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
+
+      await (service as any).handleCheckoutCompleted(sessionTrial);
+
+      const firstPaymentData = prisma.payment.updateMany.mock.calls[0][0].data;
+      expect(firstPaymentData.status).toBeUndefined(); // não vira APPROVED
+      expect(firstPaymentData.amount).toBeUndefined();
+      expect(affiliates.registerConversionForSubscription).not.toHaveBeenCalled();
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+    });
+
+    it('cupom no metadata: vincula à sub e só conta uso quando há pagamento real', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
+      prisma.coupon.findUnique.mockResolvedValue({
+        id: 'coupon-1',
+        code: 'WELCOME10',
+        type: 'PERCENTAGE',
+        value: 10,
+        isActive: true,
+      });
+      const withCoupon = {
+        ...sessionTrial,
+        metadata: { ...sessionTrial.metadata, couponCode: 'WELCOME10' },
+      };
+
+      await (service as any).handleCheckoutCompleted(withCoupon);
+
+      const data = prisma.subscription.create.mock.calls[0][0].data;
+      expect(data.couponId).toBe('coupon-1');
+      expect(prisma.coupon.update).not.toHaveBeenCalled(); // trial: ainda não pagou
+
+      // Mesmo cenário, mas pagando agora
+      jest.clearAllMocks();
+      prisma.subscription.findFirst.mockResolvedValue(null);
+      prisma.coupon.findUnique.mockResolvedValue({
+        id: 'coupon-1',
+        code: 'WELCOME10',
+        type: 'PERCENTAGE',
+        value: 10,
+        isActive: true,
+      });
+      await (service as any).handleCheckoutCompleted({
+        ...sessionPaid,
+        metadata: { ...sessionPaid.metadata, couponCode: 'WELCOME10' },
+      });
+
+      expect(prisma.coupon.update).toHaveBeenCalledWith({
+        where: { id: 'coupon-1' },
+        data: { currentUses: { increment: 1 } },
+      });
+    });
+
+    it('session sem companyId → não faz nada', async () => {
+      await (service as any).handleCheckoutCompleted({ metadata: {} });
+
+      expect(prisma.plan.findUnique).not.toHaveBeenCalled();
+      expect(prisma.subscription.create).not.toHaveBeenCalled();
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+    });
+
+    it('plano inexistente → não cria nem atualiza subscription', async () => {
+      prisma.plan.findUnique.mockResolvedValue(null);
+
+      await (service as any).handleCheckoutCompleted(sessionTrial);
+
+      expect(prisma.subscription.create).not.toHaveBeenCalled();
+      expect(prisma.subscription.update).not.toHaveBeenCalled();
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+    });
   });
 
-  it('upgrade atualiza status para ACTIVE quando o plano não tem trial', async () => {
-    (prisma.subscription.findFirst as jest.Mock).mockResolvedValue({ id: 'sub-old' });
-    (prisma.plan.findUnique as jest.Mock).mockResolvedValue({ ...plan, trialDays: 0 });
+  describe('handleInvoicePaid', () => {
+    const subLocal = {
+      id: 'sub-1',
+      companyId: 'company-1',
+      couponId: null,
+    };
 
-    await (service as any).handleCheckoutCompleted(session);
+    it('cria fatura com o valor REAL cobrado pelo Stripe e ativa a sub', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(subLocal);
 
-    const data = (prisma.subscription.update as jest.Mock).mock.calls[0][0].data;
-    expect(data.status).toBe('ACTIVE');
-    expect(data.trialEndsAt).toBeUndefined();
-  });
+      await (service as any).handleInvoicePaid(stripeInvoice);
 
-  it('session sem companyId → não faz nada', async () => {
-    await (service as any).handleCheckoutCompleted({ metadata: {} });
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { id: 'sub-1' },
+        data: { status: 'ACTIVE' },
+      });
+      expect(prisma.invoice.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          companyId: 'company-1',
+          subscriptionId: 'sub-1',
+          number: 'INV-STRIPE-0001',
+          amount: 197.6, // 19760 centavos
+          status: 'PAID',
+          pdfUrl: 'https://invoice.stripe.com/i/abc',
+        }),
+      });
+    });
 
-    expect(prisma.plan.findUnique).not.toHaveBeenCalled();
-    expect(prisma.subscription.create).not.toHaveBeenCalled();
-  });
+    it('webhook reenviado não duplica fatura (dedup pelo número Stripe)', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(subLocal);
+      prisma.invoice.findFirst.mockResolvedValue({ id: 'inv-x', pdfUrl: 'https://invoice.stripe.com/i/abc' });
 
-  it('plano inexistente → não cria nem atualiza subscription', async () => {
-    (prisma.plan.findUnique as jest.Mock).mockResolvedValue(null);
+      await (service as any).handleInvoicePaid(stripeInvoice);
 
-    await (service as any).handleCheckoutCompleted(session);
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+    });
 
-    expect(prisma.subscription.create).not.toHaveBeenCalled();
-    expect(prisma.subscription.update).not.toHaveBeenCalled();
+    it('primeira cobrança pós-trial: payment PENDING vira APPROVED com valor real e conta uso do cupom', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({ ...subLocal, couponId: 'coupon-1' });
+      prisma.payment.findFirst.mockResolvedValue({ id: 'pay-1', status: 'PENDING' });
+
+      await (service as any).handleInvoicePaid(stripeInvoice);
+
+      expect(prisma.payment.update).toHaveBeenCalledWith({
+        where: { id: 'pay-1' },
+        data: { status: 'APPROVED', amount: 197.6 },
+      });
+      expect(prisma.coupon.update).toHaveBeenCalledWith({
+        where: { id: 'coupon-1' },
+        data: { currentUses: { increment: 1 } },
+      });
+    });
+
+    it('subscription não encontrada → ignora sem criar nada', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(null);
+      stripe.retrieveSubscription.mockResolvedValue({ metadata: {} });
+
+      await (service as any).handleInvoicePaid(stripeInvoice);
+
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+      expect(prisma.subscription.create).not.toHaveBeenCalled();
+    });
+
+    it('corrida: invoice.paid chega antes do checkout → cria a sub via fallback do Stripe', async () => {
+      prisma.subscription.findFirst
+        .mockResolvedValueOnce(null) // lookup por stripeSubscriptionId
+        .mockResolvedValueOnce(null); // lookup por companyId dentro do upsert
+      stripe.retrieveSubscription.mockResolvedValue({
+        metadata: { companyId: 'company-1', planSlug: 'professional', billingCycle: 'MONTHLY' },
+      });
+
+      await (service as any).handleInvoicePaid(stripeInvoice);
+
+      expect(prisma.subscription.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          companyId: 'company-1',
+          planId: 'plan-prof',
+          stripeSubscriptionId: 'sub_stripe_1',
+        }),
+      });
+      expect(prisma.invoice.create).toHaveBeenCalled();
+    });
   });
 });

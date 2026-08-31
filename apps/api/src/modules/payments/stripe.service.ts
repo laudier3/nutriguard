@@ -26,15 +26,19 @@ export class StripeService {
     successUrl: string;
     cancelUrl: string;
     trialDays?: number;
+    // ID do cupom no Stripe (aplicado via discounts)
     couponCode?: string;
-    couponDiscount?: number;
-    couponType?: string;
+    // Código local do cupom — vai no metadata para vincular a sub ao cupom no webhook
+    localCouponCode?: string;
   }): Promise<{ sessionId: string; url: string }> {
     const {
       planName, planSlug, monthlyPrice, yearlyTotal, billingCycle,
       companyId, companyName, userEmail, successUrl, cancelUrl,
-      trialDays, couponCode, couponDiscount, couponType,
+      trialDays, couponCode, localCouponCode,
     } = params;
+
+    const metadata: Record<string, string> = { companyId, planSlug, billingCycle };
+    if (localCouponCode) metadata.couponCode = localCouponCode;
 
     // If we have a Stripe Price ID, use it directly
     if (params.stripePriceId) {
@@ -48,7 +52,7 @@ export class StripeService {
         customer_email: userEmail,
         success_url: successUrl,
         cancel_url: cancelUrl,
-        metadata: { companyId, planSlug, billingCycle },
+        metadata,
         ...(couponCode ? { discounts: [{ coupon: couponCode }] } : {}),
       });
       return { sessionId: session.id, url: session.url! };
@@ -86,7 +90,7 @@ export class StripeService {
       customer_email: userEmail,
       success_url: successUrl,
       cancel_url: cancelUrl,
-      metadata: { companyId, planSlug, billingCycle },
+      metadata,
       ...(couponCode ? { discounts: [{ coupon: couponCode }] } : {}),
     });
 
@@ -96,6 +100,10 @@ export class StripeService {
 
   async retrieveSession(sessionId: string) {
     return this.stripe.checkout.sessions.retrieve(sessionId);
+  }
+
+  async retrieveSubscription(subscriptionId: string) {
+    return this.stripe.subscriptions.retrieve(subscriptionId);
   }
 
   async constructWebhookEvent(payload: Buffer, signature: string): Promise<Stripe.Event> {
