@@ -42,10 +42,16 @@ if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
 
-if ! docker-compose version >/dev/null 2>&1; then
-  fail "Plugin 'docker-compose' não encontrado — instale com: apt-get install -y docker-compose-plugin"
+# Prefere o plugin v2 (`docker compose`): o docker-compose v1 (Python) quebra
+# ao recriar containers em engines Docker novas (KeyError: 'ContainerConfig')
+if docker compose version >/dev/null 2>&1; then
+  DC="docker compose"
+elif docker-compose version >/dev/null 2>&1; then
+  DC="docker-compose"
+else
+  fail "Docker Compose não encontrado — instale com: apt-get install -y docker-compose-plugin"
 fi
-ok "Docker $(docker --version | awk '{print $3}') pronto"
+ok "Docker $(docker --version | awk '{print $3}') pronto ($DC)"
 
 # ── 3. Swap (o build do Next.js precisa de RAM) ─────────────────────
 RAM_MB=$(free -m | awk '/^Mem:/{print $2}')
@@ -224,14 +230,14 @@ ok "Nginx do host configurado (vhost nutriguards.conf)"
 
 # ── 7. Build + subir o stack ────────────────────────────────────────
 info "Construindo as imagens (api, web) — pode levar alguns minutos..."
-docker-compose --env-file .env -f "$COMPOSE_FILE" up -d --build
+$DC --env-file .env -f "$COMPOSE_FILE" up -d --build
 ok "Containers no ar"
 
 # ── 8. Migrations do banco ──────────────────────────────────────────
 info "Aplicando migrações do Prisma..."
 MIGRATED=0
 for i in $(seq 1 15); do
-  if docker-compose --env-file .env -f "$COMPOSE_FILE" exec -T api npx prisma migrate deploy; then
+  if $DC --env-file .env -f "$COMPOSE_FILE" exec -T api npx prisma migrate deploy; then
     MIGRATED=1
     break
   fi
@@ -245,7 +251,7 @@ ok "Migrações aplicadas"
 printf "\nRodar o seed (planos de exemplo, permissões)? [s/N] "
 read -r SEED
 if [ "$SEED" = "s" ] || [ "$SEED" = "S" ]; then
-  docker-compose --env-file .env -f "$COMPOSE_FILE" exec -T api npx ts-node prisma/seed.ts
+  $DC --env-file .env -f "$COMPOSE_FILE" exec -T api npx ts-node prisma/seed.ts
   ok "Seed executado"
 fi
 
@@ -255,8 +261,8 @@ echo
 echo "════════════════════════════════════════════════════════════════"
 echo "  NutriGuards instalado! 🎉"
 echo
-echo "  Status:        docker-compose --env-file .env -f $COMPOSE_FILE ps"
-echo "  Logs:          docker-compose --env-file .env -f $COMPOSE_FILE logs -f api"
+echo "  Status:        $DC --env-file .env -f $COMPOSE_FILE ps"
+echo "  Logs:          $DC --env-file .env -f $COMPOSE_FILE logs -f api"
 echo
 [ -n "${DOMAIN:-}" ] && echo "  Acesso:        https://$DOMAIN" || echo "  Acesso:        http://$PUBLIC_IP (aceite o aviso do certificado)"
 [ "$STORAGE" = "1" ] && echo "  MinIO console: ssh -L 9001:localhost:9001 root@$PUBLIC_IP  →  http://localhost:9001"
