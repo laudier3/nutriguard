@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 
 describe('AuthService', () => {
@@ -207,6 +207,46 @@ describe('AuthService', () => {
       await expect(
         service.login({ email: 'test@test.com', password: 'senha-errada' }, '127.0.0.1', 'test'),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('verifyEmail', () => {
+    it('ativa a conta e limpa o token quando o token é válido', async () => {
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1' });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      const result = await service.verifyEmail({ token: 'token-valido' });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'u1' },
+        data: {
+          emailVerified: true,
+          emailVerifyToken: null,
+          emailVerifyExpires: null,
+          status: 'ACTIVE',
+        },
+      });
+      expect(result).toEqual({ message: 'Email verificado com sucesso' });
+    });
+
+    it('filtra pelo token com prazo de validade ainda não expirado', async () => {
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'u1' });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      await service.verifyEmail({ token: 't1' });
+
+      const where = (prisma.user.findFirst as jest.Mock).mock.calls[0][0].where;
+      expect(where.emailVerifyToken).toBe('t1');
+      expect(where.emailVerifyExpires.gt).toBeInstanceOf(Date);
+    });
+
+    it('lança BadRequest com token inválido ou expirado e não altera o usuário', async () => {
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await expect(
+        service.verifyEmail({ token: 'token-expirado' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
 });
