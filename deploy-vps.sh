@@ -81,7 +81,13 @@ cd "$REPO_DIR"
 
 # ── 5. Variáveis de ambiente (.env) ─────────────────────────────────
 if [ -f .env ]; then
-  ok "Arquivo .env já existe — mantendo as configurações atuais"
+  # Re-execução: o .env já existe, então o bloco else (que define DOMAIN
+  # e STORAGE) não roda. Deriva as duas variáveis do próprio .env para o
+  # vhost do nginx (DOMAIN) e o resumo final (STORAGE) — set -u falha sem isso.
+  DOMAIN="$(grep -E '^APP_URL=' .env | head -n1 | sed -E 's|^APP_URL=https?://([^/]+).*|\1|')"
+  DOMAIN="${DOMAIN:-nutriguards.com.br}"
+  if grep -qE '^S3_ENDPOINT=https://minio\.' .env; then STORAGE=1; else STORAGE=0; fi
+  ok "Arquivo .env já existe — mantendo as configurações atuais (domínio: $DOMAIN)"
 else
   info "Configuração inicial — responda as perguntas (segredos não são exibidos)"
   printf "Domínio (Enter = nutriguards.com.br): "
