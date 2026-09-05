@@ -158,6 +158,9 @@ export const authApi = {
   login: (data: { email: string; password: string }) =>
     api.post("/auth/login", data),
 
+  googleLogin: (credential: string) =>
+    api.post("/auth/google", { credential }),
+
   logout: () => api.post("/auth/logout"),
 
   refreshToken: (refreshToken: string) =>

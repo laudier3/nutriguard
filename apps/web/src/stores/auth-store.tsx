@@ -36,13 +36,14 @@ interface AuthState {
   tempToken: string | null;
 }
 
-interface LoginResult {
+export interface LoginResult {
   requiresTwoFactor: boolean;
   userId?: string;
 }
 
 interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<LoginResult>;
+  loginWithGoogle: (credential: string) => Promise<LoginResult>;
   register: (data: { email: string; name: string; password: string; companyName?: string; ref?: string }) => Promise<void>;
   logout: () => Promise<void>;
   completeTwoFactor: (userId: string, token: string) => Promise<void>;
@@ -115,6 +116,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
     const { data } = await authApi.login({ email, password });
+
+    if (data.requiresTwoFactor) {
+      setState({
+        user: null,
+        isLoading: false,
+        isAuthenticated: false,
+        requiresTwoFactor: true,
+        twoFactorUserId: data.userId,
+        tempToken: data.tempToken,
+      });
+      return { requiresTwoFactor: true, userId: data.userId };
+    }
+
+    localStorage.setItem('access_token', data.accessToken);
+    localStorage.setItem('refresh_token', data.refreshToken);
+    localStorage.setItem('user_data', JSON.stringify(data.user));
+
+    setState({
+      user: data.user,
+      isLoading: false,
+      isAuthenticated: true,
+      requiresTwoFactor: false,
+      twoFactorUserId: null,
+      tempToken: null,
+    });
+
+    return { requiresTwoFactor: false };
+  }, []);
+
+  const loginWithGoogle = useCallback(async (credential: string): Promise<LoginResult> => {
+    const { data } = await authApi.googleLogin(credential);
 
     if (data.requiresTwoFactor) {
       setState({
@@ -236,6 +268,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         ...state,
         login,
+        loginWithGoogle,
         register,
         logout,
         completeTwoFactor,

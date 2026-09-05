@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import { ForbiddenException } from '@nestjs/common';
+import { OAuth2Client } from 'google-auth-library';
 
 // ===================================================================
 // Testes do gerenciamento de sessões ativas
@@ -58,6 +59,7 @@ describe('AuthService — sessões', () => {
             sendPasswordChanged: jest.fn(),
           },
         },
+        { provide: OAuth2Client, useValue: { verifyIdToken: jest.fn() } },
       ],
     }).compile();
 

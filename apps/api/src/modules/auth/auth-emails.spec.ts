@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcryptjs';
 
 // ===================================================================
@@ -66,6 +67,7 @@ describe('AuthService — emails', () => {
             sendPasswordChanged: jest.fn().mockResolvedValue({ sent: true }),
           },
         },
+        { provide: OAuth2Client, useValue: { verifyIdToken: jest.fn() } },
       ],
     }).compile();
 

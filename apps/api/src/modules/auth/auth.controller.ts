@@ -15,6 +15,7 @@ import { Request } from 'express';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
@@ -52,6 +53,18 @@ export class AuthController {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
     return this.authService.login(dto, ip, userAgent);
+  }
+
+  @Post('google')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Login com Google (ID token do Google Identity Services)' })
+  @ApiResponse({ status: 200, description: 'Login realizado com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token Google inválido' })
+  async googleLogin(@Body() dto: GoogleLoginDto, @Req() req: Request) {
+    const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    return this.authService.googleLogin(dto.credential, ip, userAgent);
   }
 
   @Post('refresh-token')

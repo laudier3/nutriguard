@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule, JwtModuleOptions } from '@nestjs/jwt';
+import { OAuth2Client } from 'google-auth-library';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { ConfigService } from '../../config/config.service';
@@ -17,7 +18,10 @@ import { ConfigService } from '../../config/config.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService],
+  providers: [
+    AuthService,
+    { provide: OAuth2Client, useFactory: () => new OAuth2Client() },
+  ],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

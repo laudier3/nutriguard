@@ -46,6 +46,9 @@ export interface AppConfig {
 
   // 2FA
   twoFactorAppName: string;
+
+  // Google OAuth (login social)
+  googleClientId: string;
 }
 
 @Injectable()
@@ -96,6 +99,8 @@ export class ConfigService {
       deepSeekBaseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com',
 
       twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuards',
+
+      googleClientId: process.env.GOOGLE_CLIENT_ID || '',
     };
   }
 
@@ -107,3 +112,4 @@ export class ConfigService {
     return this._config[key];
   }
 }
+

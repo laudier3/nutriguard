@@ -87,6 +87,8 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      # Google OAuth (login social)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,12 +107,14 @@ services:
         NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
         NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
         NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
     container_name: nutriguard-web
     restart: always
     environment:
       NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
     depends_on:
       - api
     ports:

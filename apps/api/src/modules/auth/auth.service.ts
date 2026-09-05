@@ -5,8 +5,10 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
+import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -34,6 +36,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     private readonly mailService: MailService,
+    private readonly googleClient: OAuth2Client,
   ) {}
 
   // ===================================================================
@@ -145,6 +148,13 @@ export class AuthService {
       throw new UnauthorizedException('Conta inativa ou suspensa');
     }
 
+    // Conta criada via Google não tem senha
+    if (!user.passwordHash) {
+      throw new UnauthorizedException(
+        'Esta conta usa o login com Google. Clique em "Entrar com Google".',
+      );
+    }
+
     // Verify password
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
     if (!isPasswordValid) {
@@ -154,6 +164,95 @@ export class AuthService {
     // Check 2FA
     if (user.twoFactorEnabled) {
       // Return partial response - require 2FA verification
+      return {
+        requiresTwoFactor: true,
+        userId: user.id,
+        tempToken: this.jwtService.sign(
+          { sub: user.id, purpose: '2fa' },
+          { expiresIn: '5m' },
+        ),
+      };
+    }
+
+    return this.generateTokens(user, ip, userAgent);
+  }
+
+  // ===================================================================
+  // LOGIN COM GOOGLE (ID token do Google Identity Services)
+  // ===================================================================
+
+  async googleLogin(credential: string, ip: string, userAgent: string) {
+    const clientId = this.config.get('googleClientId');
+    if (!clientId) {
+      this.logger.error('googleLogin: GOOGLE_CLIENT_ID não configurado no servidor');
+      throw new InternalServerErrorException('Login com Google não configurado');
+    }
+
+    // 1. Valida assinatura, expiração, emissor (accounts.google.com) e audiência.
+    //    A lib busca os certificados JWKS do Google (rede; cacheada após a 1ª chamada).
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken: credential,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch (err) {
+      this.logger.warn(`googleLogin: token inválido — ${(err as Error).message}`);
+      throw new UnauthorizedException('Não foi possível autenticar com o Google');
+    }
+
+    if (!payload?.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('Email do Google não verificado');
+    }
+
+    // 2. Localiza a conta: primeiro por googleId (sub), depois por email
+    //    (conta criada por senha é vinculada ao Google automaticamente).
+    let user = await this.prisma.user.findUnique({ where: { googleId: payload.sub } });
+    if (!user) {
+      user = await this.prisma.user.findUnique({ where: { email: payload.email } });
+    }
+
+    // 3. Cria a conta automaticamente quando o email ainda não existe
+    if (!user) {
+      user = await this.prisma.user.create({
+        data: {
+          email: payload.email,
+          name: payload.name || payload.email.split('@')[0],
+          passwordHash: null, // conta só-Google: login por senha fica bloqueado
+          googleId: payload.sub,
+          avatar: payload.picture,
+          role: 'CLIENT',
+          status: 'ACTIVE', // email já verificado pelo Google
+          emailVerified: true,
+        },
+      });
+    } else if (
+      user.googleId !== payload.sub ||
+      (payload.picture && user.avatar !== payload.picture) ||
+      !user.emailVerified ||
+      user.status === 'PENDING_VERIFICATION'
+    ) {
+      // Vincula o Google à conta existente. O email veio verificado no ID token,
+      // então é seguro marcar emailVerified e ativar contas pendentes.
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          googleId: payload.sub,
+          ...(payload.picture ? { avatar: payload.picture } : {}),
+          emailVerified: true,
+          ...(user.status === 'PENDING_VERIFICATION' ? { status: 'ACTIVE' } : {}),
+        },
+      });
+    }
+
+    // 4. Gate de status (igual ao login por senha)
+    if (user.status === 'INACTIVE' || user.status === 'SUSPENDED') {
+      throw new UnauthorizedException('Conta inativa ou suspensa');
+    }
+
+    // 5. 2FA — mesmo contrato do login por senha
+    if (user.twoFactorEnabled) {
       return {
         requiresTwoFactor: true,
         userId: user.id,
@@ -536,6 +635,13 @@ export class AuthService {
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
+    }
+
+    // Conta criada via Google não tem senha para comparar
+    if (!user.passwordHash) {
+      throw new BadRequestException(
+        'Esta conta usa o login com Google. A senha não pode ser alterada.',
+      );
     }
 
     const isCurrentValid = await bcrypt.compare(dto.currentPassword, user.passwordHash);

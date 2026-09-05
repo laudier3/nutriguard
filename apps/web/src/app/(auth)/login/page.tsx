@@ -8,11 +8,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Shield, ArrowRight, ChefHat, Sparkles } from 'lucide-react';
-import { useAuth } from '@/stores/auth-store';
+import { useAuth, type LoginResult } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
+import { GoogleLoginButton } from './google-login-button';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
@@ -24,7 +25,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-dvh flex items-center justify-center bg-background">
         <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     }>
@@ -90,33 +91,46 @@ function LoginForm() {
     }
   };
 
-  return (
-    <div className="relative min-h-screen flex items-center justify-center p-4">
-      {/* Background gradient */}
-      <div className="absolute inset-0 gradient-hero opacity-90" />
-      <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-10" />
+  const handleGoogleResult = (result: LoginResult) => {
+    if (result.requiresTwoFactor) {
+      setTwoFactorUserId(result.userId!);
+      setShowTwoFactor(true);
+      return;
+    }
+    toast.success('Login realizado com sucesso!');
+    const redirect = searchParams.get('redirect') || '/dashboard';
+    router.push(redirect);
+  };
 
-      {/* Animated background blobs */}
-      <motion.div
-        className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl"
-        animate={{ scale: [1, 1.2, 1], opacity: [0.3, 0.5, 0.3] }}
-        transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-      />
-      <motion.div
-        className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-emerald-400/20 rounded-full blur-3xl"
-        animate={{ scale: [1.2, 1, 1.2], opacity: [0.4, 0.2, 0.4] }}
-        transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-      />
+  return (
+    <div className="relative flex min-h-dvh overflow-hidden p-4 sm:p-6">
+      {/* Background (gradiente + padrão de pontos + blobs) */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div className="absolute inset-0 gradient-hero opacity-90" />
+        <div className="absolute inset-0 opacity-10 [background-image:radial-gradient(rgba(255,255,255,0.4)_1px,transparent_1px)] [background-size:24px_24px]" />
+
+        {/* Animated background blobs */}
+        <motion.div
+          className="absolute -top-16 left-1/4 h-64 w-64 rounded-full bg-primary/20 blur-3xl sm:top-1/4 sm:h-96 sm:w-96"
+          animate={{ scale: [1, 1.2, 1], opacity: [0.3, 0.5, 0.3] }}
+          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+        />
+        <motion.div
+          className="absolute -bottom-16 right-1/4 h-56 w-56 rounded-full bg-emerald-400/20 blur-3xl sm:bottom-1/4 sm:h-80 sm:w-80"
+          animate={{ scale: [1.2, 1, 1.2], opacity: [0.4, 0.2, 0.4] }}
+          transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+        />
+      </div>
 
       {/* Content */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
-        className="relative w-full max-w-md"
+        className="relative z-10 m-auto w-full max-w-md py-6 sm:py-8"
       >
         {/* Logo */}
-        <div className="text-center mb-8">
+        <div className="text-center mb-6 sm:mb-8">
           <motion.div
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
@@ -201,49 +215,61 @@ function LoginForm() {
                   </button>
                 </motion.div>
               ) : (
-                <motion.form
+                <motion.div
                   key="login-form"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  onSubmit={handleSubmit(onSubmit)}
                   className="space-y-4"
                 >
-                  <Input
-                    label="Email"
-                    type="email"
-                    placeholder="seu@email.com"
-                    icon={<Mail className="h-4 w-4" />}
-                    error={errors.email?.message}
-                    {...register('email')}
-                  />
-                  <Input
-                    label="Senha"
-                    type="password"
-                    placeholder="••••••••"
-                    icon={<Lock className="h-4 w-4" />}
-                    error={errors.password?.message}
-                    {...register('password')}
-                  />
-                  <div className="flex items-center justify-between">
-                    <Link
-                      href="/forgot-password"
-                      className="text-sm text-primary hover:text-primary/80 transition-colors"
-                    >
-                      Esqueceu a senha?
-                    </Link>
-                  </div>
-                  <Button
-                    variant="gradient"
-                    size="lg"
-                    type="submit"
-                    className="w-full"
-                    loading={isLoading}
+                  <motion.form
+                    onSubmit={handleSubmit(onSubmit)}
+                    className="space-y-4"
                   >
-                    Entrar
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
-                </motion.form>
+                    <Input
+                      label="Email"
+                      type="email"
+                      placeholder="seu@email.com"
+                      icon={<Mail className="h-4 w-4" />}
+                      error={errors.email?.message}
+                      {...register('email')}
+                    />
+                    <Input
+                      label="Senha"
+                      type="password"
+                      placeholder="••••••••"
+                      icon={<Lock className="h-4 w-4" />}
+                      error={errors.password?.message}
+                      {...register('password')}
+                    />
+                    <div className="flex items-center justify-between">
+                      <Link
+                        href="/forgot-password"
+                        className="text-sm text-primary hover:text-primary/80 transition-colors"
+                      >
+                        Esqueceu a senha?
+                      </Link>
+                    </div>
+                    <Button
+                      variant="gradient"
+                      size="lg"
+                      type="submit"
+                      className="w-full"
+                      loading={isLoading}
+                    >
+                      Entrar
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </Button>
+                  </motion.form>
+
+                  {/* Login social */}
+                  <div className="relative flex items-center gap-3">
+                    <div className="h-px flex-1 bg-white/10" />
+                    <span className="text-xs text-white/40">ou continue com</span>
+                    <div className="h-px flex-1 bg-white/10" />
+                  </div>
+                  <GoogleLoginButton onSuccess={handleGoogleResult} />
+                </motion.div>
               )}
             </AnimatePresence>
           </CardContent>
@@ -259,7 +285,7 @@ function LoginForm() {
         </Card>
 
         {/* Features */}
-        <div className="mt-8 grid grid-cols-3 gap-4">
+        <div className="mt-8 grid grid-cols-3 gap-2 sm:gap-4">
           {[
             { icon: Shield, label: 'Segurança LGPD' },
             { icon: Sparkles, label: 'Checklists IA' },
@@ -269,7 +295,7 @@ function LoginForm() {
               <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-white/10 mb-2">
                 <Icon className="w-5 h-5 text-white/70" />
               </div>
-              <p className="text-xs text-white/50">{label}</p>
+              <p className="text-[11px] sm:text-xs text-white/50">{label}</p>
             </div>
           ))}
         </div>

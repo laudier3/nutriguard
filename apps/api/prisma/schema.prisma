@@ -306,7 +306,8 @@ model User {
   id              String     @id @default(uuid())
   email           String     @unique
   name            String
-  passwordHash    String
+  passwordHash    String? // null = conta criada via Google (login por senha bloqueado)
+  googleId        String?   @unique // sub do ID token do Google
   avatar          String?
   phone           String?
   whatsapp        String?

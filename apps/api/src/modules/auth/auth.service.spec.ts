@@ -5,15 +5,17 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcryptjs';
 
 describe('AuthService', () => {
   let service: AuthService;
   let prisma: PrismaClient;
   let jwt: JwtService;
+  let module: TestingModule;
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       providers: [
         AuthService,
         {
@@ -44,6 +46,7 @@ describe('AuthService', () => {
             session: {
               create: jest.fn(),
               findMany: jest.fn(),
+              count: jest.fn(),
               updateMany: jest.fn(),
               deleteMany: jest.fn(),
             },
@@ -64,6 +67,7 @@ describe('AuthService', () => {
                 jwtRefreshExpiration: '7d',
                 appUrl: 'http://localhost:3000',
                 twoFactorAppName: 'NutriGuards',
+                googleClientId: 'test-client-id',
               };
               return mocks[key] || '';
             }),
@@ -77,6 +81,10 @@ describe('AuthService', () => {
             sendWelcome: jest.fn(),
             sendPasswordChanged: jest.fn(),
           },
+        },
+        {
+          provide: OAuth2Client,
+          useValue: { verifyIdToken: jest.fn() },
         },
       ],
     }).compile();
@@ -247,6 +255,159 @@ describe('AuthService', () => {
         service.verifyEmail({ token: 'token-expirado' }),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('googleLogin', () => {
+    const oauth2 = () => {
+      const client = module.get<OAuth2Client>(OAuth2Client);
+      return client.verifyIdToken as jest.Mock;
+    };
+
+    const mockTicket = (payload: Record<string, unknown>) =>
+      Promise.resolve({ getPayload: () => payload });
+
+    const validPayload = {
+      sub: 'google-sub-123',
+      email: 'usuario@gmail.com',
+      email_verified: true,
+      name: 'Usuário Google',
+      picture: 'https://lh3.googleusercontent.com/foto.png',
+    };
+
+    const activeUser = {
+      id: 'user-1',
+      email: 'usuario@gmail.com',
+      name: 'Usuário Google',
+      role: 'CLIENT',
+      companyId: null,
+      avatar: null,
+      phone: null,
+      emailVerified: true,
+      twoFactorEnabled: false,
+      status: 'ACTIVE',
+      passwordHash: 'hash',
+      googleId: 'google-sub-123',
+    };
+
+    beforeEach(() => {
+      (prisma.session.count as jest.Mock).mockResolvedValue(0);
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+      (prisma.session.create as jest.Mock).mockResolvedValue({
+        id: 'session-1',
+        device: 'desktop',
+        ip: '127.0.0.1',
+        expiresAt: new Date(),
+      });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+    });
+
+    it('rejeita token Google inválido com 401', async () => {
+      oauth2().mockRejectedValue(new Error('Invalid token signature'));
+
+      await expect(
+        service.googleLogin('token-invalido', '127.0.0.1', 'test'),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('rejeita email não verificado no Google', async () => {
+      oauth2().mockReturnValue(
+        mockTicket({ ...validPayload, email_verified: false }),
+      );
+
+      await expect(
+        service.googleLogin('token', '127.0.0.1', 'test'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('cria conta nova (sem senha, ativa e verificada) e retorna tokens', async () => {
+      oauth2().mockReturnValue(mockTicket(validPayload));
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.create as jest.Mock).mockResolvedValue(activeUser);
+
+      const result = (await service.googleLogin(
+        'token',
+        '127.0.0.1',
+        'test',
+      )) as { accessToken: string; user: { id: string } };
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          email: 'usuario@gmail.com',
+          googleId: 'google-sub-123',
+          passwordHash: null,
+          status: 'ACTIVE',
+          emailVerified: true,
+        }),
+      });
+      expect(result.accessToken).toBe('mock-token');
+      expect(result.user.id).toBe('user-1');
+    });
+
+    it('vincula googleId e ativa conta existente criada por senha', async () => {
+      oauth2().mockReturnValue(mockTicket(validPayload));
+      const existing = {
+        ...activeUser,
+        googleId: null,
+        avatar: null,
+        emailVerified: false,
+        status: 'PENDING_VERIFICATION',
+      };
+      (prisma.user.findUnique as jest.Mock).mockImplementation(
+        ({ where }: { where: Record<string, unknown> }) => {
+          if (where.googleId) return Promise.resolve(null);
+          if (where.email) return Promise.resolve(existing);
+          return Promise.resolve(null);
+        },
+      );
+      (prisma.user.update as jest.Mock).mockResolvedValue({ ...existing, googleId: 'google-sub-123' });
+
+      await service.googleLogin('token', '127.0.0.1', 'test');
+
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'user-1' },
+          data: expect.objectContaining({
+            googleId: 'google-sub-123',
+            avatar: validPayload.picture,
+            emailVerified: true,
+            status: 'ACTIVE',
+          }),
+        }),
+      );
+    });
+
+    it('retorna requiresTwoFactor sem gerar tokens quando 2FA está habilitado', async () => {
+      oauth2().mockReturnValue(mockTicket(validPayload));
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...activeUser,
+        avatar: validPayload.picture, // já vinculado ao Google (sem branch de update)
+        twoFactorEnabled: true,
+      });
+
+      const result = await service.googleLogin('token', '127.0.0.1', 'test');
+
+      expect(result).toEqual({
+        requiresTwoFactor: true,
+        userId: 'user-1',
+        tempToken: 'mock-token',
+      });
+      expect(prisma.session.count).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia conta INACTIVE ou SUSPENDED', async () => {
+      oauth2().mockReturnValue(mockTicket(validPayload));
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...activeUser,
+        avatar: validPayload.picture, // já vinculado ao Google (sem branch de update)
+        status: 'SUSPENDED',
+      });
+
+      await expect(
+        service.googleLogin('token', '127.0.0.1', 'test'),
+      ).rejects.toThrow(UnauthorizedException);
     });
   });
 });
