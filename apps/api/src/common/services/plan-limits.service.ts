@@ -22,7 +22,77 @@ export interface PlanLimitCheck {
 export class PlanLimitsService {
   private readonly logger = new Logger(PlanLimitsService.name);
 
+  // Nomes dos recursos em PT-BR para as mensagens de limite
+  private static readonly RESOURCE_LABELS: Record<string, string> = {
+    users: 'usuários',
+    clients: 'clientes',
+    checklists: 'checklists',
+    inspections: 'inspeções',
+    recipes: 'receitas',
+    companies: 'empresas',
+    storage: 'armazenamento',
+  };
+
   constructor(private readonly prisma: PrismaClient) {}
+
+  /** Nome PT-BR de um recurso (para mensagens). */
+  resourceLabel(resource: string): string {
+    return PlanLimitsService.RESOURCE_LABELS[resource] || resource;
+  }
+
+  /**
+   * Monta a mensagem de limite com o nome do plano atual e o CTA de upgrade
+   * para o próximo plano da esteira (ex.: "Você atingiu o limite de 20
+   * clientes do seu plano START. Faça upgrade para o PRO e tenha até 200
+   * clientes."). Público — usado também pelo PlanLimitGuard.
+   */
+  async buildLimitMessage(
+    user: JwtPayload,
+    resource: string,
+    current: number,
+    max: number,
+  ): Promise<string> {
+    const label = PlanLimitsService.RESOURCE_LABELS[resource] || resource;
+    const planName = user.plan?.name || 'Free';
+
+    if (max === 0) {
+      return `O recurso "${label}" não está disponível no seu plano ${planName}. Faça upgrade para continuar.`;
+    }
+
+    const next = await this.getNextPlanForUpgrade(user, resource, max);
+    if (next) {
+      const nextLimit =
+        next.features[resource] === -1 ? 'ilimitados' : `até ${next.features[resource]}`;
+      return `Você atingiu o limite de ${max} ${label} do seu plano ${planName}. Faça upgrade para o ${next.name} e tenha ${nextLimit} ${label}.`;
+    }
+
+    return `Limite de ${label} atingido (${current}/${max}). Faça upgrade do seu plano para continuar.`;
+  }
+
+  /**
+   * Retorna o próximo plano (acima do atual na esteira de `order`) cujo
+   * limite para o recurso seja maior — usado no CTA de upgrade.
+   */
+  private async getNextPlanForUpgrade(
+    user: JwtPayload,
+    resource: string,
+    currentMax: number,
+  ): Promise<{ name: string; features: any } | null> {
+    try {
+      const currentOrder = user.plan?.order ?? -1;
+      const plans = await this.prisma.plan.findMany({
+        where: { isActive: true, isPublic: true, order: { gt: currentOrder } },
+        orderBy: { order: 'asc' },
+      });
+      const candidate = plans.find((p: any) => {
+        const limit = p.features?.[resource];
+        return limit === -1 || (typeof limit === 'number' && limit > currentMax);
+      });
+      return candidate ? { name: candidate.name, features: candidate.features } : null;
+    } catch {
+      return null; // sem plano superior — CTA genérico
+    }
+  }
 
   /**
    * Retorna os features do plano do usuário logado.
@@ -83,7 +153,13 @@ export class PlanLimitsService {
 
     // 0 = bloqueado
     if (max === 0) {
-      return { allowed: false, current: 0, max: 0, resource, message: `Recurso "${resource}" não disponível no seu plano` };
+      return {
+        allowed: false,
+        current: 0,
+        max: 0,
+        resource,
+        message: await this.buildLimitMessage(user, resource, 0, 0),
+      };
     }
 
     // Busca contagem atual
@@ -95,7 +171,7 @@ export class PlanLimitsService {
         current,
         max,
         resource,
-        message: `Limite de ${resource} atingido (${current}/${max}). Faça upgrade do seu plano.`,
+        message: await this.buildLimitMessage(user, resource, current, max),
       };
     }
 
@@ -139,6 +215,44 @@ export class PlanLimitsService {
     } as any;
 
     return limits;
+  }
+
+  /**
+   * Valida se o uso atual da empresa cabe nos limites do plano de destino.
+   * Usado para bloquear downgrades que deixariam os dados acima do limite
+   * (ex.: 80 clientes não podem migrar do PRO para o START).
+   */
+  async validatePlanFit(
+    companyId: string,
+    targetFeatures: Record<string, any>,
+    userId?: string,
+  ): Promise<{ ok: boolean; violations: Array<{ resource: string; current: number; max: number }> }> {
+    const violations: Array<{ resource: string; current: number; max: number }> = [];
+
+    const numericResources = ['users', 'clients', 'checklists', 'inspections', 'companies'];
+    for (const resource of numericResources) {
+      const max = targetFeatures?.[resource];
+      if (max === -1 || max === null || max === undefined) continue; // ilimitado
+      const current = await this.getCurrentCount(companyId, resource, userId);
+      if (current > max) {
+        violations.push({ resource, current, max });
+      }
+    }
+
+    // Armazenamento
+    const storageMax = this.parseStorage(targetFeatures?.storage);
+    if (storageMax !== null && storageMax > 0) {
+      const used = await this.getStorageUsedInternal(companyId);
+      if (used > storageMax) {
+        violations.push({
+          resource: 'storage',
+          current: Math.round(used / (1024 * 1024)),
+          max: Math.round(storageMax / (1024 * 1024)),
+        });
+      }
+    }
+
+    return { ok: violations.length === 0, violations };
   }
 
   /**

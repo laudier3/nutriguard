@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Users, ClipboardCheck, SearchCheck,
   AlertTriangle, CalendarDays,
@@ -36,6 +37,7 @@ function formatMonthLabel(month: string) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const { stats, recentInspections, isLoading, error, refetch } = useDashboard();
   const { data: usage } = usePlanUsage();
 
@@ -43,6 +45,27 @@ export default function DashboardPage() {
     ...point,
     month: formatMonthLabel(point.month),
   }));
+
+  const usageItems = [
+    { key: 'users', label: 'Usuários' },
+    { key: 'clients', label: 'Clientes' },
+    { key: 'checklists', label: 'Checklists' },
+    { key: 'inspections', label: 'Inspeções/mês' },
+    { key: 'recipes', label: 'Receitas' },
+    { key: 'companies', label: 'Empresas' },
+    { key: 'storage', label: 'Armazenamento (MB)' },
+  ].map(({ key, label }) => {
+    const data = (usage as any)?.[key];
+    const current = data?.current ?? 0;
+    const max = data?.max;
+    const pct = max && max > 0 ? Math.min((current / max) * 100, 100) : 0;
+    return { key, label, current, max, pct };
+  });
+
+  // Recurso mais próximo do limite (≥ 85%) para exibir o alerta de upgrade
+  const nearLimit = usageItems
+    .filter((u) => u.max && u.max > 0 && u.pct >= 85)
+    .sort((a, b) => b.pct - a.pct)[0];
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -134,51 +157,52 @@ export default function DashboardPage() {
               <CardDescription>Limites e consumo do seu plano atual</CardDescription>
             </CardHeader>
             <CardContent>
+              {nearLimit && (
+                <div className="mb-4 p-3 rounded-lg bg-warning/10 border border-warning/30 flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-warning flex-shrink-0" />
+                    <p className="text-sm text-foreground">
+                      Você está utilizando <span className="font-semibold">{Math.round(nearLimit.pct)}%</span> do
+                      limite de <span className="font-semibold">{nearLimit.label.toLowerCase()}</span>
+                      {' '}({nearLimit.current} de {nearLimit.max}).
+                    </p>
+                  </div>
+                  <Button variant="gradient" size="sm" onClick={() => router.push('/subscriptions/plans')}>
+                    Fazer upgrade <ArrowRight className="h-3.5 w-3.5 ml-1" />
+                  </Button>
+                </div>
+              )}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-4">
-                {[
-                  { key: 'users', label: 'Usuários', resource: 'users' },
-                  { key: 'clients', label: 'Clientes', resource: 'clients' },
-                  { key: 'checklists', label: 'Checklists', resource: 'checklists' },
-                  { key: 'inspections', label: 'Inspeções/mês', resource: 'inspections' },
-                  { key: 'recipes', label: 'Receitas', resource: 'recipes' },
-                  { key: 'companies', label: 'Empresas', resource: 'companies' },
-                  { key: 'storage', label: 'Armazenamento (MB)', resource: 'storage' },
-                ].map(({ key, label }) => {
-                  const data = (usage as any)[key];
-                  const current = data?.current ?? 0;
-                  const max = data?.max;
-                  const pct = max && max > 0 ? Math.min((current / max) * 100, 100) : 0;
-                  return (
-                    <div key={key} className="space-y-1.5">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">{label}</span>
-                        <span className="font-medium text-foreground">
-                          {max === null || max === undefined ? (
-                            <span className="text-success">∞</span>
-                          ) : (
-                            `${current}/${max}`
-                          )}
-                        </span>
-                      </div>
-                      {max !== null && max !== undefined && max > 0 && (
-                        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className={cn(
-                              'h-full rounded-full transition-all',
-                              pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-warning' : 'bg-primary',
-                            )}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      )}
-                      {max === null || max === undefined ? (
-                        <div className="h-1.5 bg-success/20 rounded-full overflow-hidden">
-                          <div className="h-full bg-success/40 rounded-full w-full" />
-                        </div>
-                      ) : null}
+                {usageItems.map(({ key, label, current, max, pct }) => (
+                  <div key={key} className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="font-medium text-foreground">
+                        {max === null || max === undefined ? (
+                          <span className="text-success">∞</span>
+                        ) : (
+                          `${current}/${max}`
+                        )}
+                      </span>
                     </div>
-                  );
-                })}
+                    {max !== null && max !== undefined && max > 0 && (
+                      <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-all',
+                            pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-warning' : 'bg-primary',
+                          )}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
+                    {max === null || max === undefined ? (
+                      <div className="h-1.5 bg-success/20 rounded-full overflow-hidden">
+                        <div className="h-full bg-success/40 rounded-full w-full" />
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, Logger, Inject, for
 import { PrismaClient } from '@prisma/client';
 import { StripeService } from '../payments/stripe.service';
 import { MailService } from '../../common/services/mail.service';
+import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { ConfigService } from '../../config/config.service';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class SubscriptionsService {
     private readonly prisma: PrismaClient,
     private readonly mailService: MailService,
     private readonly config: ConfigService,
+    private readonly planLimits: PlanLimitsService,
     @Inject(forwardRef(() => StripeService)) private readonly stripeService?: StripeService,
   ) {}
 
@@ -124,23 +126,143 @@ export class SubscriptionsService {
     });
   }
 
-  async upgradePlan(companyId: string, newPlanId: string) {
+  // ===================================================================
+  // CHANGE PLAN (upgrade + downgrade com validação de limites)
+  // ===================================================================
+
+  /**
+   * Pré-visualização da troca de plano: direção, diferença de preço,
+   * funcionalidades desbloqueadas, novos limites e validação de dados
+   * (downgrade só é permitido quando o uso atual cabe no plano de destino).
+   */
+  async getChangePlanPreview(companyId: string, targetPlanId: string, userId?: string) {
+    const sub = await this.getCurrentSubscription(companyId);
+    const target = await this.getPlanById(targetPlanId);
+
+    const current = sub?.plan ?? null;
+    const direction = !current
+      ? 'new'
+      : target.order > current.order
+        ? 'upgrade'
+        : target.order < current.order
+          ? 'downgrade'
+          : 'same';
+
+    const monthlyPriceOf = (p: any) => p.monthlyPrice || 0;
+    const yearlyTotalOf = (p: any) =>
+      p.yearlyPrice != null ? p.yearlyPrice * 12 : (p.monthlyPrice || 0) * 0.8 * 12;
+
+    const priceDifference = current
+      ? {
+          monthly: Math.round((monthlyPriceOf(target) - monthlyPriceOf(current)) * 100) / 100,
+          yearly: Math.round((yearlyTotalOf(target) - yearlyTotalOf(current)) * 100) / 100,
+        }
+      : { monthly: monthlyPriceOf(target), yearly: yearlyTotalOf(target) };
+
+    // Prisma tipa features como JsonValue — para acessar chaves, tratamos como objeto
+    const targetFeatures = (target.features || {}) as Record<string, any>;
+
+    // Funcionalidades que o plano de destino libera e o atual não tem
+    const unlockedFeatures: string[] = [];
+    if (current) {
+      const currentFeatures = (current.features || {}) as Record<string, any>;
+      for (const [key, value] of Object.entries(targetFeatures)) {
+        const before = currentFeatures[key];
+        const enabled = (v: any) =>
+          v === true || v === -1 || (typeof v === 'number' && v > 0) ||
+          (typeof v === 'string' && v.length > 0 && v !== 'none');
+        if (enabled(value) && !enabled(before)) unlockedFeatures.push(key);
+      }
+    }
+
+    const newLimits = {
+      users: targetFeatures.users ?? null,
+      clients: targetFeatures.clients ?? null,
+      inspections: targetFeatures.inspections ?? null,
+      checklists: targetFeatures.checklists ?? null,
+      storage: targetFeatures.storage ?? null,
+    };
+
+    const validation = sub
+      ? await this.planLimits.validatePlanFit(companyId, targetFeatures, userId)
+      : { ok: true, violations: [] };
+
+    return {
+      direction,
+      currentPlan: current ? { id: current.id, name: current.name, order: current.order } : null,
+      targetPlan: { id: target.id, name: target.name, order: target.order },
+      priceDifference,
+      unlockedFeatures,
+      newLimits,
+      validation,
+    };
+  }
+
+  /**
+   * Troca o plano da empresa. Downgrade é bloqueado quando o uso atual
+   * ultrapassa os limites do plano de destino (usuários, clientes,
+   * inspeções do mês, checklists, armazenamento).
+   */
+  async changePlan(companyId: string, newPlanId: string, userId?: string) {
     const sub = await this.getCurrentSubscription(companyId);
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
 
     const newPlan = await this.getPlanById(newPlanId);
     const oldPlan = await this.getPlanById(sub.planId);
 
-    // Calculate prorated amount
-    const oldPrice = sub.billingCycle === 'YEARLY' ? (oldPlan.yearlyPrice || oldPlan.monthlyPrice || 0) : (oldPlan.monthlyPrice || 0);
-    const newPrice = sub.billingCycle === 'YEARLY' ? (newPlan.yearlyPrice || newPlan.monthlyPrice || 0) : (newPlan.monthlyPrice || 0);
+    if (oldPlan.id === newPlan.id) {
+      throw new BadRequestException(`Sua empresa já está no plano ${newPlan.name}`);
+    }
+
+    const direction =
+      newPlan.order > oldPlan.order ? 'upgrade' : newPlan.order < oldPlan.order ? 'downgrade' : 'same';
+
+    // Downgrade: os dados atuais precisam caber no plano de destino
+    if (direction === 'downgrade') {
+      const validation = await this.planLimits.validatePlanFit(
+        companyId,
+        (newPlan.features as Record<string, any>) || {},
+        userId,
+      );
+      if (!validation.ok) {
+        const details = validation.violations
+          .map((v) => `${this.planLimits.resourceLabel(v.resource)}: ${v.current} em uso > ${v.max} permitidos`)
+          .join('; ');
+        throw new BadRequestException({
+          message: `Não é possível fazer downgrade para o plano ${newPlan.name}: seu uso atual excede os limites dele (${details}). Exclua o excedente ou escolha outro plano.`,
+          violations: validation.violations,
+          code: 'PLAN_DOWNGRADE_LIMIT_EXCEEDED',
+        });
+      }
+    }
 
     await this.prisma.subscription.update({ where: { companyId }, data: { planId: newPlanId } });
 
-    // Confirmação do upgrade por email
+    // Confirmação por email
     await this.sendPlanEmail(companyId, newPlan.name, sub.billingCycle, oldPlan.name);
 
-    return { message: 'Plano atualizado com sucesso', previousPlan: oldPlan.name, newPlan: newPlan.name };
+    const monthlyPriceOf = (p: any) => p.monthlyPrice || 0;
+    const yearlyTotalOf = (p: any) =>
+      p.yearlyPrice != null ? p.yearlyPrice * 12 : (p.monthlyPrice || 0) * 0.8 * 12;
+
+    return {
+      message: `Plano alterado de ${oldPlan.name} para ${newPlan.name} com sucesso`,
+      direction,
+      previousPlan: oldPlan.name,
+      newPlan: newPlan.name,
+      priceDifference: {
+        monthly: Math.round((monthlyPriceOf(newPlan) - monthlyPriceOf(oldPlan)) * 100) / 100,
+        yearly: Math.round((yearlyTotalOf(newPlan) - yearlyTotalOf(oldPlan)) * 100) / 100,
+      },
+    };
+  }
+
+  /**
+   * Alias de compatibilidade do fluxo antigo (PATCH /subscriptions/upgrade).
+   * Agora valida downgrade e responde com a direção da troca.
+   */
+  async upgradePlan(companyId: string, newPlanId: string, userId?: string) {
+    return this.changePlan(companyId, newPlanId, userId);
   }
 
   // ===================================================================

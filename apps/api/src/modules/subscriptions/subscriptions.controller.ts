@@ -51,7 +51,21 @@ export class SubscriptionsController {
   @Patch('upgrade')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
-  async upgrade(@CurrentCompanyId() cId: string, @Body('planId') planId: string) { return this.svc.upgradePlan(cId, planId); }
+  async upgrade(
+    @CurrentCompanyId() cId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body('planId') planId: string,
+  ) { return this.svc.upgradePlan(cId, planId, user?.sub); }
+
+  @Get('change-plan/:planId/preview')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Pré-visualização da troca de plano (upgrade/downgrade)' })
+  async changePlanPreview(
+    @Param('planId') planId: string,
+    @CurrentCompanyId() cId: string,
+    @CurrentUser() user: JwtPayload,
+  ) { return this.svc.getChangePlanPreview(cId, planId, user?.sub); }
 
   @Get('invoices')
   @ApiBearerAuth()

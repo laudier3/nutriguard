@@ -82,7 +82,7 @@ const features = [
   {
     icon: Bell,
     title: 'Alertas Inteligentes',
-    description: 'Notificações de prazos de correção, vencimentos de documentos, retorno de inspeções e aniversários. Email, push e WhatsApp.',
+    description: 'Notificações de prazos de correção, vencimentos de documentos, retorno de inspeções e aniversários, por email e no painel.',
     benefits: ['Lembretes automáticos', 'Multicanal', 'Configurável por cliente'],
     color: 'text-red-500',
     bgColor: 'bg-red-500/10',
@@ -110,81 +110,107 @@ const segments = [
   { icon: Store, name: 'Supermercados', desc: 'BPF para retail, setores de perecíveis e padaria' },
   { icon: Hammer, name: 'Indústrias', desc: 'APPCC, ISO 22000, RDC 275 e POPs obrigatórios' },
   { icon: Truck, name: 'Distribuidores', desc: 'Controle de temperatura, rastreabilidade e recall' },
-  { icon: Users, name: 'Consultorias', desc: 'Múltiplos clientes, relatórios white label e dashboards' },
+  { icon: Users, name: 'Consultorias', desc: 'Múltiplos clientes, relatórios profissionais e dashboards' },
   { icon: Building2, name: 'Redes e Franquias', desc: 'Padronização de checklists entre unidades' },
 ];
 
-const plans = [
+interface LandingPlan {
+  name: string;
+  price: string;
+  yearlyPrice: string | null;
+  fromPrefix?: string;
+  description: string;
+  features: Array<{ text: string; included: boolean }>;
+  highlighted: boolean;
+  cta: string;
+  slug: string;
+}
+
+const plans: LandingPlan[] = [
   {
-    name: 'Starter',
-    price: '97',
-    yearlyPrice: '77',
-    description: 'Ideal para consultores iniciantes',
+    name: 'START',
+    price: '59',
+    yearlyPrice: '49,17',
+    description: 'Ideal para consultores iniciantes darem os primeiros passos',
     features: [
-      { text: 'Até 5 usuários da equipe', included: true },
-      { text: '100 clientes cadastrados', included: true },
-      { text: '30 checklists personalizados', included: true },
-      { text: '50 inspeções mensais', included: true },
+      { text: '1 usuário da equipe', included: true },
+      { text: '20 clientes cadastrados', included: true },
+      { text: '20 checklists personalizados', included: true },
+      { text: '20 inspeções mensais', included: true },
       { text: '5GB de armazenamento', included: true },
-      { text: 'Relatórios em PDF', included: true },
-      { text: 'Assinatura digital', included: true },
-      { text: 'Upload de fotos', included: true },
+      { text: 'Fotos e geolocalização', included: true },
+      { text: 'Relatórios em PDF com QR Code', included: true },
+      { text: 'Planos de ação', included: true },
       { text: 'App mobile offline', included: true },
-      { text: 'Suporte por email', included: true },
-      { text: 'Receitas e Rotulagem', included: false },
-      { text: 'Financeiro e CRM', included: false },
-      { text: 'API de integração', included: false },
-      { text: 'White label', included: false },
+      { text: 'Suporte padrão (email e chat)', included: true },
+      { text: 'CRM e Financeiro', included: false },
+      { text: 'Rotulagem nutricional', included: false },
+      { text: 'Assinatura digital', included: false },
     ],
     highlighted: false,
     cta: 'Começar Grátis',
-    slug: 'starter',
+    slug: 'start',
   },
   {
-    name: 'Profissional',
-    price: '247',
-    yearlyPrice: '197',
-    description: 'Para consultores e empresas de médio porte',
+    name: 'PRO',
+    price: '129',
+    yearlyPrice: '107,50',
+    description: 'Para consultores em crescimento que querem mais produtividade',
     features: [
-      { text: 'Até 20 usuários da equipe', included: true },
-      { text: '1.000 clientes cadastrados', included: true },
-      { text: 'Checklists ilimitados', included: true },
-      { text: '500 inspeções mensais', included: true },
-      { text: '25GB de armazenamento', included: true },
-      { text: 'Relatórios em PDF avançados', included: true },
-      { text: 'Assinatura digital com QR Code', included: true },
-      { text: 'Fotos com geolocalização', included: true },
-      { text: 'App mobile offline', included: true },
-      { text: 'Suporte prioritário (chat)', included: true },
-      { text: 'Receitas e Rotulagem', included: true },
-      { text: 'Financeiro e CRM', included: true },
-      { text: 'Contratos digitais', included: true },
-      { text: 'API de integração', included: true },
+      { text: '5 usuários da equipe', included: true },
+      { text: '200 clientes cadastrados', included: true },
+      { text: '100 checklists personalizados', included: true },
+      { text: '100 inspeções mensais', included: true },
+      { text: '10GB de armazenamento', included: true },
+      { text: 'Tudo do START', included: true },
+      { text: 'CRM e funil de vendas', included: true },
+      { text: 'Financeiro', included: true },
+      { text: 'Rotulagem nutricional', included: true },
+      { text: 'Relatórios profissionais', included: true },
+      { text: 'Assinatura digital', included: true },
+      { text: 'Receitas e fichas técnicas', included: true },
+      { text: 'Suporte prioritário', included: true },
+      { text: 'Contratos digitais', included: false },
     ],
     highlighted: true,
     cta: 'Testar 7 Dias Grátis',
-    slug: 'professional',
+    slug: 'pro',
   },
   {
-    name: 'Enterprise',
-    price: '597',
-    yearlyPrice: '477',
-    description: 'Para grandes operações e redes',
+    name: 'BUSINESS',
+    price: '249',
+    yearlyPrice: '207,50',
+    description: 'Para consultorias e empresas que gerenciam equipes',
     features: [
-      { text: 'Usuários ilimitados', included: true },
+      { text: '20 usuários da equipe', included: true },
       { text: 'Clientes ilimitados', included: true },
-      { text: 'Tudo ilimitado', included: true },
-      { text: '100GB de armazenamento', included: true },
-      { text: 'Relatórios white label', included: true },
-      { text: 'Assinatura digital avançada', included: true },
-      { text: 'Fotos e vídeos HD', included: true },
-      { text: 'App mobile customizado', included: true },
-      { text: 'Suporte 24/7 dedicado', included: true },
-      { text: 'Onboarding e treinamento', included: true },
-      { text: 'SSO / SAML / LDAP', included: true },
-      { text: 'API avançada + webhooks', included: true },
-      { text: 'SLA 99.9% garantido', included: true },
+      { text: 'Checklists ilimitados', included: true },
+      { text: '500 inspeções mensais', included: true },
+      { text: '25GB de armazenamento', included: true },
+      { text: 'Tudo do PRO', included: true },
+      { text: 'Contratos digitais', included: true },
+      { text: 'Permissões avançadas', included: true },
+      { text: 'Gestão de equipe', included: true },
+      { text: 'Treinamentos e cursos', included: true },
+    ],
+    highlighted: false,
+    cta: 'Testar 7 Dias Grátis',
+    slug: 'business',
+  },
+  {
+    name: 'ENTERPRISE',
+    price: '499',
+    yearlyPrice: null,
+    fromPrefix: 'A partir de',
+    description: 'Para grandes operações e redes que precisam de tudo sob medida',
+    features: [
+      { text: 'Tudo do BUSINESS', included: true },
+      { text: 'Usuários ilimitados', included: true },
+      { text: 'Inspeções ilimitadas', included: true },
+      { text: 'Armazenamento e infra sob medida', included: true },
       { text: 'Gerente de conta dedicado', included: true },
+      { text: 'Suporte dedicado', included: true },
+      { text: 'Onboarding e treinamento', included: true },
     ],
     highlighted: false,
     cta: 'Falar com Vendas',
@@ -246,7 +272,11 @@ const testimonials = [
 const faqs = [
   {
     q: 'Preciso de cartão de crédito para testar?',
-    a: 'Não! O teste grátis de 7 dias não requer cartão de crédito. Você se cadastra, explora todas as funcionalidades do plano Profissional e só decide depois se quer continuar.',
+    a: 'Não! O teste grátis de 7 dias não requer cartão de crédito. Você se cadastra, explora todos os recursos do plano PRO e só decide depois se quer continuar.',
+  },
+  {
+    q: 'Como funciona o plano anual?',
+    a: 'No plano anual você paga 10 meses e usa por 12: START R$ 590/ano, PRO R$ 1.290/ano e BUSINESS R$ 2.490/ano. A cobrança é feita uma única vez por ano. O plano ENTERPRISE tem valor sob medida.',
   },
   {
     q: 'Dá para usar no celular e tablet?',
@@ -258,11 +288,11 @@ const faqs = [
   },
   {
     q: 'Posso personalizar os relatórios com minha marca?',
-    a: 'Sim! Em todos os planos você pode incluir seu logo nos relatórios. No plano Enterprise é white label completo: relatórios sem menção ao NutriGuards, domínio próprio e cores da sua marca.',
+    a: 'Os relatórios saem com o nome e os dados da sua empresa. White label completo (relatórios sem menção ao NutriGuards) está no nosso roadmap — fale com a equipe para priorizar para a sua operação.',
   },
   {
     q: 'Como funciona o suporte?',
-    a: 'Starter: suporte por email com resposta em até 24h. Profissional: chat prioritário em horário comercial. Enterprise: suporte 24/7 por chat e telefone com gerente dedicado. Todos os planos têm central de ajuda e base de conhecimento.',
+    a: 'START: suporte padrão por email e chat. PRO e BUSINESS: suporte prioritário. ENTERPRISE: suporte dedicado com gerente de conta. Todos os planos têm central de ajuda e base de conhecimento.',
   },
   {
     q: 'Dá para cancelar a qualquer momento?',
@@ -658,11 +688,11 @@ export default function LandingPage() {
               )} />
             </button>
             <span className={cn('text-sm', billingCycle === 'yearly' ? 'text-foreground font-medium' : 'text-muted-foreground')}>
-              Anual <span className="text-xs text-success font-semibold ml-1">-20%</span>
+              Anual <span className="text-xs text-success font-semibold ml-1">Pague 10 meses e use por 12</span>
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-8 max-w-7xl mx-auto">
             {plans.map((plan, index) => (
               <motion.div
                 key={plan.name}
@@ -678,22 +708,44 @@ export default function LandingPage() {
                 )}
               >
                 {plan.highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold shadow-lg">
-                    ⭐ Mais Popular
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold shadow-lg whitespace-nowrap">
+                    MAIS POPULAR
                   </div>
                 )}
                 <h3 className="text-xl font-bold text-foreground">{plan.name}</h3>
                 <p className="text-sm text-muted-foreground mt-1">{plan.description}</p>
                 <div className="mt-6 mb-2">
-                  <span className="text-4xl font-extrabold text-foreground">
-                    R$ {billingCycle === 'yearly' ? plan.yearlyPrice : plan.price}
-                  </span>
-                  <span className="text-muted-foreground text-sm">/mês</span>
+                  {plan.fromPrefix && (
+                    <p className="text-xs text-muted-foreground mb-0.5">{plan.fromPrefix}</p>
+                  )}
+                  {billingCycle === 'yearly' && plan.yearlyPrice ? (
+                    <>
+                      <span className="text-4xl font-extrabold text-foreground">
+                        R$ {Math.round((parseFloat(plan.yearlyPrice.replace(',', '.')) || 0) * 12)}
+                      </span>
+                      <span className="text-muted-foreground text-sm">/ano</span>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        equivalente a R$ {plan.yearlyPrice}/mês
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-4xl font-extrabold text-foreground">R$ {plan.price}</span>
+                      <span className="text-muted-foreground text-sm">/mês</span>
+                      {plan.yearlyPrice && billingCycle === 'monthly' && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          ou R$ {plan.yearlyPrice}/mês no plano anual
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>
-                {billingCycle === 'yearly' && (
-                  <p className="text-xs text-success font-medium mb-4">
-                    Economize R$ {((parseInt(plan.price) - parseInt(plan.yearlyPrice)) * 12).toFixed(0)} por ano
-                  </p>
+                {billingCycle === 'yearly' && plan.yearlyPrice && (
+                  <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/20 mb-4">
+                    <p className="text-xs text-success font-semibold">
+                      Pague 10 meses e use por 12 — economize R$ {Math.round((parseFloat(plan.price) - parseFloat(plan.yearlyPrice.replace(',', '.'))) * 12)} por ano
+                    </p>
+                  </div>
                 )}
                 <ul className="space-y-2.5 mb-8 flex-1">
                   {plan.features.map((f) => (

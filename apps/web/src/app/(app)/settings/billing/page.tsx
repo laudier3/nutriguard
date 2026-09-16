@@ -10,21 +10,24 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
-import { formatPlanFeature } from '@/lib/access-control';
+import { planFeatures, annualTotal } from '@/lib/plan-display';
+import { ChangePlanDialog } from '@/components/shared/change-plan-dialog';
 import { subscriptionsApi } from '@/lib/api-services';
 
 const PLAN_ICONS: Record<string, any> = {
   FREE: Zap,
-  STARTER: Zap,
-  PROFESSIONAL: Sparkles,
+  START: Zap,
+  PRO: Sparkles,
+  BUSINESS: Building2,
   ENTERPRISE: Building2,
 };
 
 const PLAN_COLORS: Record<string, string> = {
   FREE: 'from-slate-500 to-slate-600',
-  STARTER: 'from-blue-500 to-blue-600',
-  PROFESSIONAL: 'from-emerald-500 to-teal-500',
-  ENTERPRISE: 'from-violet-500 to-purple-600',
+  START: 'from-blue-500 to-blue-600',
+  PRO: 'from-emerald-500 to-teal-500',
+  BUSINESS: 'from-violet-500 to-purple-600',
+  ENTERPRISE: 'from-slate-700 to-slate-900',
 };
 
 interface CurrentPlan {
@@ -67,6 +70,8 @@ export default function BillingSettingsPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [changeTarget, setChangeTarget] = useState<any | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -125,7 +130,9 @@ export default function BillingSettingsPage() {
   }
 
   const currentPlanId = subscription?.plan?.id;
-  const displayPlans = plans.filter((p: any) => p.plan !== 'FREE');
+  const displayPlans = plans
+    .filter((p: any) => p.plan !== 'FREE')
+    .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl space-y-8">
@@ -133,6 +140,13 @@ export default function BillingSettingsPage() {
         <h2 className="text-2xl font-bold text-foreground">Gerencie seu plano e faturas</h2>
         <p className="text-muted-foreground mt-1">Consulte sua assinatura, todos os planos disponíveis e o histórico de cobranças</p>
       </div>
+
+      {successMessage && (
+        <div className="p-3 rounded-lg bg-success/10 border border-success/30 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0" />
+          <p className="text-sm text-success">{successMessage}</p>
+        </div>
+      )}
 
       {/* Assinatura atual */}
       <Card>
@@ -188,10 +202,7 @@ export default function BillingSettingsPage() {
           <h3 className="text-lg font-bold text-foreground">Planos disponíveis</h3>
           <p className="text-sm text-muted-foreground">Todos os planos da NutriGuards — troque quando quiser</p>
         </div>
-        <div className={cn(
-          'grid gap-6',
-          displayPlans.length === 1 ? 'grid-cols-1 max-w-sm' : displayPlans.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3',
-        )}>
+        <div className="grid gap-6 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
           {displayPlans.length === 0 ? (
             <div className="col-span-full text-center py-10">
               <p className="text-muted-foreground">Nenhum plano disponível no momento.</p>
@@ -200,11 +211,21 @@ export default function BillingSettingsPage() {
             displayPlans.map((plan: any) => {
               const Icon = PLAN_ICONS[plan.plan] || Sparkles;
               const isCurrent = currentPlanId === plan.id;
-              const features: string[] = typeof plan.features === 'object' && plan.features !== null
-                ? Object.entries(plan.features)
-                    .map(([k, v]) => formatPlanFeature(k, v))
-                    .filter((f): f is string => typeof f === 'string')
-                : [];
+              const isEnterprise = plan.plan === 'ENTERPRISE';
+              const features = planFeatures(plan);
+              const yearly = annualTotal(plan);
+
+              const handleCta = () => {
+                if (isEnterprise) {
+                  window.location.href = 'mailto:contato@nutriguards.com.br?subject=Quero%20conhecer%20o%20plano%20ENTERPRISE';
+                  return;
+                }
+                if (!subscription) {
+                  router.push(`/subscriptions/checkout?plan=${plan.id}&cycle=MONTHLY`);
+                  return;
+                }
+                setChangeTarget(plan);
+              };
 
               return (
                 <div
@@ -214,8 +235,13 @@ export default function BillingSettingsPage() {
                     isCurrent ? 'border-2 border-primary bg-card shadow-lg shadow-primary/10' : 'border border-border bg-card',
                   )}
                 >
+                  {plan.highlighted && !isCurrent && (
+                    <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold tracking-wide whitespace-nowrap">
+                      MAIS POPULAR
+                    </div>
+                  )}
                   {isCurrent && (
-                    <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold">
+                    <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold whitespace-nowrap">
                       Plano atual
                     </div>
                   )}
@@ -227,10 +253,25 @@ export default function BillingSettingsPage() {
                   </div>
                   <p className="text-sm text-muted-foreground mb-4">{plan.description || 'Plano NutriGuards'}</p>
                   <div className="mb-4">
-                    <span className="text-3xl font-extrabold text-foreground">{formatCurrency(plan.monthlyPrice || 0)}</span>
-                    <span className="text-muted-foreground text-sm">/mês</span>
-                    {plan.yearlyPrice && plan.monthlyPrice > plan.yearlyPrice && (
-                      <p className="text-xs text-success mt-1">ou {formatCurrency(plan.yearlyPrice)}/mês no plano anual</p>
+                    {isEnterprise ? (
+                      <>
+                        <span className="text-sm text-muted-foreground">A partir de</span>
+                        <div>
+                          <span className="text-2xl font-extrabold text-foreground">{formatCurrency(plan.monthlyPrice || 0)}</span>
+                          <span className="text-muted-foreground text-sm">/mês</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-1">Valor sob medida para a sua operação</p>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-2xl font-extrabold text-foreground">{formatCurrency(plan.monthlyPrice || 0)}</span>
+                        <span className="text-muted-foreground text-sm">/mês</span>
+                        {yearly != null && (
+                          <p className="text-xs text-success mt-1">
+                            ou {formatCurrency(yearly)}/ano — pague 10 meses e use por 12
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                   <ul className="space-y-2 mb-6 flex-1">
@@ -249,9 +290,9 @@ export default function BillingSettingsPage() {
                     <Button
                       variant={plan.highlighted ? 'gradient' : 'outline'}
                       className="w-full mt-auto"
-                      onClick={() => router.push(`/subscriptions/checkout?plan=${plan.id}&cycle=MONTHLY`)}
+                      onClick={handleCta}
                     >
-                      {plan.plan === 'ENTERPRISE' ? 'Falar com Vendas' : 'Assinar este plano'}
+                      {isEnterprise ? 'Falar com vendas' : subscription ? 'Trocar para este plano' : 'Assinar este plano'}
                       <ArrowRight className="ml-2 h-4 w-4" />
                     </Button>
                   )}
@@ -314,6 +355,17 @@ export default function BillingSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <ChangePlanDialog
+        open={!!changeTarget}
+        onOpenChange={(open) => { if (!open) setChangeTarget(null); }}
+        plan={changeTarget}
+        billingCycle={subscription?.billingCycle || 'MONTHLY'}
+        onDone={(message) => {
+          setSuccessMessage(message);
+          fetchData();
+        }}
+      />
     </motion.div>
   );
 }

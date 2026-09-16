@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 import { subscriptionsApi } from '@/lib/api-services';
+import { planFeatures } from '@/lib/plan-display';
+import { usePlanUsage } from '@/hooks/use-plan-usage';
 import { toast } from 'sonner';
 
 interface Plan {
@@ -21,7 +23,7 @@ interface Plan {
   description: string | null;
   monthlyPrice: number | null;
   yearlyPrice: number | null;
-  features: string[] | null;
+  features: any;
   maxUsers: number | null;
   maxClients: number | null;
   maxStorage: number | null;
@@ -75,6 +77,7 @@ const cycleLabel: Record<Subscription['billingCycle'], string> = {
 
 export default function SubscriptionsPage() {
   const router = useRouter();
+  const { data: usage } = usePlanUsage();
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -188,16 +191,27 @@ export default function SubscriptionsPage() {
 
   const status = statusConfig[subscription.status];
   const plan = subscription.plan;
-  const features = Array.isArray(plan.features) ? plan.features : [];
-  const limits = [
-    { label: 'Clientes', value: plan.maxClients, icon: Users },
-    { label: 'Usuários', value: plan.maxUsers, icon: User },
-    { label: 'Inspeções/mês', value: plan.maxInspections, icon: ClipboardCheck },
-    { label: 'Checklists', value: plan.maxChecklists, icon: FileText },
-    { label: 'Armazenamento', value: plan.maxStorage != null ? `${plan.maxStorage}GB` : null, icon: HardDrive },
-  ].filter((l) => l.value != null);
+  const features = planFeatures(plan);
+  const isYearly = subscription.billingCycle === 'YEARLY';
 
-  const price = subscription.billingCycle === 'YEARLY' ? plan.yearlyPrice : plan.monthlyPrice;
+  // Uso real + limites do plano (fonte: endpoint /subscriptions/usage)
+  const usageItems = [
+    { key: 'clients', label: 'Clientes', icon: Users },
+    { key: 'users', label: 'Usuários', icon: User },
+    { key: 'inspections', label: 'Inspeções/mês', icon: ClipboardCheck },
+    { key: 'checklists', label: 'Checklists', icon: FileText },
+    { key: 'storage', label: 'Armazenamento (MB)', icon: HardDrive },
+  ].map(({ key, label, icon }) => {
+    const data = (usage as any)?.[key];
+    const current = data?.current ?? 0;
+    const max = data?.max;
+    const pct = max && max > 0 ? Math.min((current / max) * 100, 100) : 0;
+    return { key, label, icon, current, max, pct };
+  });
+
+  // Valor da próxima cobrança: mensal = parcela; anual = total anual cobrado 1x
+  const price = isYearly ? (plan.yearlyPrice != null ? plan.yearlyPrice * 12 : (plan.monthlyPrice || 0) * 0.8 * 12) : plan.monthlyPrice;
+  const monthlyEquivalent = isYearly ? plan.yearlyPrice : plan.monthlyPrice;
 
   return (
     <motion.div
@@ -243,13 +257,22 @@ export default function SubscriptionsPage() {
               )}
             </CardHeader>
             <CardContent>
-              <div className="flex items-baseline gap-2 mb-4">
-                <span className="text-3xl font-extrabold text-foreground">
-                  {price != null ? formatCurrency(price) : 'Grátis'}
-                </span>
-                <span className="text-muted-foreground text-sm">
-                  /mês · cobrança {cycleLabel[subscription.billingCycle].toLowerCase()}
-                </span>
+              <div className="flex items-baseline gap-2 flex-wrap mb-4">
+                {monthlyEquivalent != null ? (
+                  <>
+                    <span className="text-3xl font-extrabold text-foreground">{formatCurrency(monthlyEquivalent)}</span>
+                    <span className="text-muted-foreground text-sm">
+                      /mês · cobrança {cycleLabel[subscription.billingCycle].toLowerCase()}
+                    </span>
+                    {isYearly && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-success/10 text-success font-medium">
+                        pague 10 meses, use por 12
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-3xl font-extrabold text-foreground">Grátis</span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mb-4 text-sm text-muted-foreground">
@@ -295,15 +318,34 @@ export default function SubscriptionsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Uso do Plano</CardTitle>
-              <CardDescription>Limites incluídos no plano {plan.name}</CardDescription>
+              <CardDescription>Consumo atual e limites incluídos no plano {plan.name}</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                {limits.map(({ label, value, icon: Icon }) => (
-                  <div key={label} className="p-4 rounded-xl bg-muted/50 text-center">
-                    <Icon className="h-5 w-5 text-primary mx-auto mb-2" />
-                    <p className="text-sm font-bold text-foreground">{value}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {usageItems.map(({ key, label, icon: Icon, current, max, pct }) => (
+                  <div key={key} className="p-4 rounded-xl bg-muted/50 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Icon className="h-4 w-4 text-primary" />
+                        {label}
+                      </div>
+                      <span className="text-sm font-bold text-foreground">
+                        {max === null || max === undefined ? (
+                          <span className="text-success">{current} / ∞</span>
+                        ) : (
+                          <span className={pct >= 85 ? 'text-destructive' : ''}>{current} / {max}</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-2 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all',
+                          pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-warning' : 'bg-primary',
+                        )}
+                        style={{ width: `${max && max > 0 ? pct : 100}%` }}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -379,7 +421,7 @@ export default function SubscriptionsPage() {
               <Button
                 variant="outline"
                 className="w-full justify-start"
-                onClick={() => router.push(`/subscriptions/checkout?plan=${plan.slug}&cycle=${subscription.billingCycle.toLowerCase()}`)}
+                onClick={() => router.push('/settings/billing')}
               >
                 <Sparkles className="h-4 w-4 mr-2" /> Alterar Plano
               </Button>
@@ -442,6 +484,9 @@ export default function SubscriptionsPage() {
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
                     vence em {formatDate(subscription.currentPeriodEnd)}
+                    {isYearly && monthlyEquivalent != null && (
+                      <> · equivalente a {formatCurrency(monthlyEquivalent)}/mês</>
+                    )}
                   </p>
                 </div>
               ) : (

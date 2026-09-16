@@ -189,8 +189,9 @@ enum SubscriptionStatus {
 
 enum SubscriptionPlan {
   FREE
-  STARTER
-  PROFESSIONAL
+  START
+  PRO
+  BUSINESS
   ENTERPRISE
 }
 

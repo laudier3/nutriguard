@@ -27,5 +27,7 @@ export const FREE_PLAN_FEATURES: Record<string, any> = {
   training: false,
   api: false,
   whiteLabel: false,
+  whatsapp: false,
+  automations: false,
   support: 'email',
 };

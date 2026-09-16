@@ -3,48 +3,129 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Sparkles, ArrowRight, Shield, Zap, Building2, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import {
+  CheckCircle2, Sparkles, ArrowRight, Shield, Zap, Building2,
+  Loader2, AlertCircle, RefreshCw, Check, Minus, CalendarClock,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { subscriptionsApi } from '@/lib/api-services';
-import { formatPlanFeature } from '@/lib/access-control';
+import { planFeatures, annualTotal, annualSavings } from '@/lib/plan-display';
 import { cn, formatCurrency } from '@/lib/utils';
 
 const PLAN_ICONS: Record<string, any> = {
   FREE: Zap,
-  STARTER: Zap,
-  PROFESSIONAL: Sparkles,
+  START: Zap,
+  PRO: Sparkles,
+  BUSINESS: Building2,
   ENTERPRISE: Building2,
 };
 
 const PLAN_COLORS: Record<string, string> = {
   FREE: 'from-slate-500 to-slate-600',
-  STARTER: 'from-blue-500 to-blue-600',
-  PROFESSIONAL: 'from-emerald-500 to-teal-500',
-  ENTERPRISE: 'from-violet-500 to-purple-600',
+  START: 'from-blue-500 to-blue-600',
+  PRO: 'from-emerald-500 to-teal-500',
+  BUSINESS: 'from-violet-500 to-purple-600',
+  ENTERPRISE: 'from-slate-700 to-slate-900',
 };
+
+// ── Tabela comparativa ──────────────────────────────────────────────────────
+// Categorias: Gestão, Inspeções, Relatórios, Suporte.
+// (Itens sem implementação real — API, WhatsApp, automações, white label,
+// SSO — ficam fora do pricing até existirem de verdade.)
+// Indicadores: '✓' | '—' | texto (limite) | objeto { text, included }
+interface CompareCell { text: string; included: boolean }
+type Cell = string | CompareCell;
+
+const COMPARE_ROWS: Array<{ category: string; rows: Array<{ label: string; cells: Cell[] }> }> = [
+  {
+    category: 'Gestão',
+    rows: [
+      { label: 'Clientes', cells: ['20', '200', 'Ilimitados', 'Ilimitados'] },
+      { label: 'Usuários da equipe', cells: ['1', '5', '20', 'Ilimitados'] },
+      { label: 'CRM e funil de vendas', cells: ['—', '✓', '✓', '✓'] },
+      { label: 'Financeiro', cells: ['—', '✓', '✓', '✓'] },
+      { label: 'Contratos digitais', cells: ['—', '—', '✓', '✓'] },
+      { label: 'Gestão de equipe e permissões', cells: ['—', 'Básica', 'Avançada', 'Avançada'] },
+    ],
+  },
+  {
+    category: 'Inspeções',
+    rows: [
+      { label: 'Inspeções por mês', cells: ['20', '100', '500', 'Ilimitadas'] },
+      { label: 'Checklists', cells: ['20', '100', 'Ilimitados', 'Ilimitados'] },
+      { label: 'Fotos e geolocalização', cells: ['✓', '✓', '✓', '✓'] },
+      { label: 'Modo offline (PWA)', cells: ['✓', '✓', '✓', '✓'] },
+      { label: 'Planos de ação', cells: ['Básicos', 'Avançados', 'Avançados', 'Avançados'] },
+    ],
+  },
+  {
+    category: 'Relatórios',
+    rows: [
+      { label: 'Relatórios em PDF', cells: ['Básicos', 'Profissionais', 'Profissionais', 'Profissionais'] },
+      { label: 'Assinatura digital', cells: ['—', '✓', '✓', '✓'] },
+      { label: 'QR Code de validação', cells: ['✓', '✓', '✓', '✓'] },
+    ],
+  },
+  {
+    category: 'Suporte',
+    rows: [
+      { label: 'Suporte padrão', cells: ['✓', '—', '—', '—'] },
+      { label: 'Suporte prioritário', cells: ['—', '✓', '✓', '—'] },
+      { label: 'Gerente de conta dedicado', cells: ['—', '—', '—', '✓'] },
+    ],
+  },
+];
+
+function CompareCellView({ cell }: { cell: Cell }) {
+  if (typeof cell === 'string') {
+    if (cell === '✓') {
+      return <Check className="h-4 w-4 text-success mx-auto" />;
+    }
+    if (cell === '—') {
+      return <Minus className="h-4 w-4 text-muted-foreground/40 mx-auto" />;
+    }
+    return <span className="text-sm text-foreground font-medium">{cell}</span>;
+  }
+  return (
+    <span className={cn('text-sm font-medium', cell.included ? 'text-foreground' : 'text-muted-foreground line-through')}>
+      {cell.text}
+    </span>
+  );
+}
 
 export default function PlansPage() {
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
   const [plans, setPlans] = useState<any[]>([]);
+  const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    const fetchPlans = async () => {
+    const fetchData = async () => {
       setLoading(true);
       setError(null);
       try {
-        const { data } = await subscriptionsApi.getPlans();
-        setPlans(data || []);
+        const [plansRes, currentRes] = await Promise.allSettled([
+          subscriptionsApi.getPlans(),
+          subscriptionsApi.getCurrent(),
+        ]);
+        if (plansRes.status === 'fulfilled') {
+          setPlans(plansRes.value.data || []);
+        } else {
+          throw plansRes.reason;
+        }
+        if (currentRes.status === 'fulfilled') {
+          setCurrentPlanId(currentRes.value.data?.plan?.id ?? null);
+        }
       } catch (err: any) {
         setError(err?.response?.data?.message || err?.message || 'Erro ao carregar planos');
       } finally {
         setLoading(false);
       }
     };
-    fetchPlans();
+    fetchData();
   }, []);
 
   if (loading) {
@@ -65,92 +146,160 @@ export default function PlansPage() {
     );
   }
 
-  const displayPlans = plans.length > 0 ? plans.filter((p: any) => p.plan !== 'FREE') : [];
+  // Só planos pagos, na ordem da esteira (START → PRO → BUSINESS → ENTERPRISE)
+  const displayPlans = plans
+    .filter((p: any) => p.plan !== 'FREE')
+    .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-foreground">Planos para cada necessidade</h1>
-        <p className="text-muted-foreground mt-2">Do consultor individual à grande rede de restaurantes</p>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-10">
+      {/* Cabeçalho */}
+      <div className="text-center max-w-2xl mx-auto">
+        <h1 className="text-3xl font-bold text-foreground">
+          Escolha o plano ideal para o tamanho da sua operação.
+        </h1>
+        <p className="text-muted-foreground mt-2">
+          Comece pequeno, cresça sem complicação e tenha as ferramentas necessárias
+          para gerenciar sua consultoria de segurança alimentar.
+        </p>
       </div>
 
+      {/* Toggle Mensal / Anual */}
       <div className="flex items-center justify-center gap-3">
         <span className={cn('text-sm', billingCycle === 'MONTHLY' ? 'text-foreground font-medium' : 'text-muted-foreground')}>Mensal</span>
-        <button onClick={() => setBillingCycle(billingCycle === 'MONTHLY' ? 'YEARLY' : 'MONTHLY')} className="relative w-12 h-6 rounded-full bg-muted transition-colors">
+        <button
+          onClick={() => setBillingCycle(billingCycle === 'MONTHLY' ? 'YEARLY' : 'MONTHLY')}
+          aria-label="Alternar entre cobrança mensal e anual"
+          className="relative w-12 h-6 rounded-full bg-muted transition-colors shrink-0"
+        >
           <div className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-primary transition-all shadow', billingCycle === 'YEARLY' ? 'left-6' : 'left-0.5')} />
         </button>
         <span className={cn('text-sm flex items-center gap-1', billingCycle === 'YEARLY' ? 'text-foreground font-medium' : 'text-muted-foreground')}>
-          Anual <span className="text-xs px-1.5 py-0.5 rounded-full bg-success/10 text-success font-medium">-20%</span>
+          Anual
+          <span className="text-xs px-1.5 py-0.5 rounded-full bg-success/10 text-success font-medium">
+            Pague 10 meses e use por 12
+          </span>
         </span>
       </div>
 
-      <div className={cn('grid gap-6 max-w-5xl mx-auto', displayPlans.length === 1 ? 'grid-cols-1 max-w-sm' : displayPlans.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3')}>
+      {/* Cards */}
+      <div className="grid gap-6 max-w-6xl mx-auto grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
         {displayPlans.length === 0 ? (
           <div className="col-span-full text-center py-10"><p className="text-muted-foreground">Nenhum plano disponível no momento.</p></div>
         ) : (
           displayPlans.map((plan: any, i: number) => {
             const Icon = PLAN_ICONS[plan.plan] || Sparkles;
-            const price = billingCycle === 'YEARLY' ? (plan.yearlyPrice || plan.monthlyPrice * 0.8) : plan.monthlyPrice;
-            // Features do JSON do plano formatadas em PT-BR (sem duplicação)
-            const features: string[] = typeof plan.features === 'object' && plan.features !== null
-              ? Object.entries(plan.features)
-                  .map(([k, v]) => formatPlanFeature(k, v))
-                  .filter((f): f is string => typeof f === 'string')
-              : [];
+            const isEnterprise = plan.plan === 'ENTERPRISE';
+            const isCurrent = currentPlanId === plan.id;
+            const monthly = plan.monthlyPrice || 0;
+            const yearly = annualTotal(plan);
+            const savings = annualSavings(plan);
+            const features = planFeatures(plan);
+
+            const handleCta = () => {
+              if (isEnterprise) {
+                // Enterprise é contratado sob medida — sem checkout público
+                window.location.href = 'mailto:contato@nutriguards.com.br?subject=Quero%20conhecer%20o%20plano%20ENTERPRISE';
+                return;
+              }
+              router.push(`/subscriptions/checkout?plan=${plan.id}&cycle=${billingCycle}`);
+            };
 
             return (
-              <motion.div key={plan.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
+              <motion.div key={plan.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} className="flex">
                 <div className={cn(
-                  'relative rounded-2xl p-6 h-full flex flex-col',
-                  plan.highlighted ? 'border-2 border-primary bg-card shadow-xl shadow-primary/10 scale-105' : 'border border-border bg-card',
+                  'relative rounded-2xl p-6 w-full flex flex-col',
+                  plan.highlighted
+                    ? 'border-2 border-primary bg-card shadow-xl shadow-primary/10 xl:scale-[1.03]'
+                    : 'border border-border bg-card',
                 )}>
                   {plan.highlighted && (
-                    <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold">Mais Popular</div>
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold tracking-wide whitespace-nowrap">
+                      MAIS POPULAR
+                    </div>
                   )}
-                  <div className="flex items-center gap-3 mb-4">
+                  {isCurrent && !plan.highlighted && (
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-success text-white text-xs font-bold whitespace-nowrap">
+                      Plano atual
+                    </div>
+                  )}
+                  <div className="flex items-center gap-3 mb-3">
                     <div className={cn('flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br text-white', PLAN_COLORS[plan.plan] || 'from-primary to-primary')}>
                       <Icon className="h-5 w-5" />
                     </div>
                     <h3 className="text-lg font-bold text-foreground">{plan.name}</h3>
                   </div>
-                  <p className="text-sm text-muted-foreground mb-4">{plan.description || 'Plano NutriGuards'}</p>
+                  <p className="text-sm text-muted-foreground mb-4 min-h-[2.5rem]">{plan.description || 'Plano NutriGuards'}</p>
+
+                  {/* Preço */}
                   <div className="mb-4">
-                    <span className="text-4xl font-extrabold text-foreground">{formatCurrency(price || 0)}</span>
-                    <span className="text-muted-foreground text-sm">/mês</span>
-                    {billingCycle === 'YEARLY' && (
-                      <div className="mt-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xs text-muted-foreground">Subtotal anual (12x)</span>
-                          <span className="text-xl font-bold text-foreground">{formatCurrency(price * 12)}</span>
+                    {isEnterprise ? (
+                      <>
+                        <span className="text-sm text-muted-foreground">A partir de</span>
+                        <div>
+                          <span className="text-3xl font-extrabold text-foreground">{formatCurrency(monthly)}</span>
+                          <span className="text-muted-foreground text-sm">/mês</span>
                         </div>
-                        <div className="flex items-baseline justify-between gap-2 mt-0.5">
-                          <span className="text-xs text-muted-foreground">12x de</span>
-                          <span className="text-sm font-medium text-muted-foreground">{formatCurrency(price)}/mês</span>
-                        </div>
-                        {plan.yearlyPrice && plan.monthlyPrice > plan.yearlyPrice && (
-                          <p className="text-xs text-success mt-1.5 text-right">
-                            Economia de {formatCurrency((plan.monthlyPrice - plan.yearlyPrice) * 12)}/ano
+                        <p className="text-xs text-muted-foreground mt-1">Valor sob medida conforme a sua operação</p>
+                      </>
+                    ) : billingCycle === 'YEARLY' ? (
+                      <>
+                        <span className="text-4xl font-extrabold text-foreground">{formatCurrency(yearly ?? 0)}</span>
+                        <span className="text-muted-foreground text-sm">/ano</span>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          equivalente a <span className="font-medium text-foreground">{formatCurrency(plan.yearlyPrice ?? 0)}</span>/mês
+                        </p>
+                        <p className="text-xs text-success mt-1.5 font-medium">
+                          Economize {formatCurrency(savings)}/ano
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-4xl font-extrabold text-foreground">{formatCurrency(monthly)}</span>
+                        <span className="text-muted-foreground text-sm">/mês</span>
+                        {yearly != null && (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            ou {formatCurrency(yearly)}/ano ({formatCurrency(plan.yearlyPrice ?? 0)}/mês)
                           </p>
                         )}
+                      </>
+                    )}
+                    {billingCycle === 'YEARLY' && !isEnterprise && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-primary/5 border border-primary/20 flex items-center gap-2">
+                        <CalendarClock className="h-4 w-4 text-primary shrink-0" />
+                        <p className="text-xs text-foreground">Pague 10 meses e use por 12</p>
                       </div>
                     )}
                   </div>
-                  <ul className="space-y-2.5 mb-6 flex-1">
+
+                  {/* Features */}
+                  <ul className="space-y-2 mb-6 flex-1">
                     {features.map((f: string, idx: number) => (
                       <li key={idx} className="flex items-start gap-2 text-sm">
                         <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
                         <span className="text-muted-foreground">{f}</span>
                       </li>
                     ))}
-                    {plan.trialDays > 0 && <li className="flex items-start gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" /><span className="text-muted-foreground">{plan.trialDays} dias de teste grátis</span></li>}
+                    {plan.trialDays > 0 && (
+                      <li className="flex items-start gap-2 text-sm">
+                        <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
+                        <span className="text-muted-foreground">{plan.trialDays} dias de teste grátis</span>
+                      </li>
+                    )}
                   </ul>
+
                   <Button
                     variant={plan.highlighted ? 'gradient' : 'outline'}
-                    className="w-full mt-auto"
-                    onClick={() => router.push(`/subscriptions/checkout?plan=${plan.id}&cycle=${billingCycle}`)}
+                    className="w-full mt-auto min-h-[2.75rem]"
+                    onClick={handleCta}
+                    disabled={isCurrent}
                   >
-                    {plan.plan === 'ENTERPRISE' ? 'Falar com Vendas' : 'Começar Agora'}
-                    <ArrowRight className="ml-2 h-4 w-4" />
+                    {isCurrent
+                      ? 'Plano atual'
+                      : isEnterprise
+                        ? 'Falar com vendas'
+                        : 'Começar agora'}
+                    {!isCurrent && <ArrowRight className="ml-2 h-4 w-4" />}
                   </Button>
                 </div>
               </motion.div>
@@ -161,9 +310,63 @@ export default function PlansPage() {
 
       <div className="text-center">
         <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
-          <Shield className="h-4 w-4" /> Todos os planos incluem teste grátis. Cancele quando quiser.
+          <Shield className="h-4 w-4" /> Os planos incluem teste grátis de 7 dias. Cancele quando quiser.
         </p>
       </div>
+
+      {/* Tabela comparativa */}
+      {displayPlans.length > 0 && (
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center mb-6">
+            <h2 className="text-2xl font-bold text-foreground">Compare os planos</h2>
+            <p className="text-muted-foreground mt-1">Veja em detalhes o que cada plano oferece</p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50">
+                    <th className="text-left px-4 py-3 font-medium text-muted-foreground">Recurso</th>
+                    {displayPlans.map((plan: any) => (
+                      <th key={plan.id} className={cn('text-center px-3 py-3', plan.highlighted && 'bg-primary/5')}>
+                        <span className={cn('font-bold', plan.highlighted ? 'text-primary' : 'text-foreground')}>
+                          {plan.name}
+                        </span>
+                        {plan.highlighted && (
+                          <span className="block text-[10px] font-bold text-primary tracking-wide mt-0.5">MAIS POPULAR</span>
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {COMPARE_ROWS.map((group) => (
+                    group.rows.map((row, rowIdx) => {
+                      const isFirst = rowIdx === 0;
+                      const rowSpan = group.rows.length;
+                      return (
+                        <tr key={`${group.category}-${row.label}`} className={cn('border-b border-border/60 last:border-0', rowIdx % 2 === 1 && 'bg-muted/20')}>
+                          {isFirst && (
+                            <td rowSpan={rowSpan} className="px-4 py-2 align-top pt-3 font-semibold text-foreground text-xs uppercase tracking-wide">
+                              {group.category}
+                            </td>
+                          )}
+                          <td className="px-4 py-2.5 text-muted-foreground">{row.label}</td>
+                          {row.cells.map((cell, ci) => (
+                            <td key={ci} className="px-3 py-2.5 text-center">
+                              <CompareCellView cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }

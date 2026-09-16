@@ -6,6 +6,7 @@ export interface PlanPayload {
   slug: string;
   plan: string;
   features?: any;
+  order?: number;
 }
 
 export interface JwtPayload {

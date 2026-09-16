@@ -16,7 +16,7 @@ const STEPS = [
     color: 'text-emerald-500',
     bg: 'bg-emerald-500/10',
     title: '1. Escolha seu plano',
-    text: 'Comece grátis ou escolha Starter, Profissional ou Enterprise. Planos pagos têm 7 dias de teste grátis — gerencie tudo em Assinatura.',
+    text: 'Comece grátis ou escolha START, PRO, BUSINESS ou ENTERPRISE. Planos pagos têm 7 dias de teste grátis — gerencie tudo em Assinatura.',
   },
   {
     icon: Users,

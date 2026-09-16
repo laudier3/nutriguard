@@ -22,7 +22,7 @@ describe('UploadController — limite de storage', () => {
     role: 'ADMIN',
     companyId: 'company-1',
     plan: {
-      slug: 'starter',
+      slug: 'start',
       features: { ...FREE_PLAN_FEATURES, storage: '5GB' },
     },
     ...overrides,
@@ -86,7 +86,7 @@ describe('UploadController — limite de storage', () => {
   });
 
   it('upload-url: estoura o limite → 402', async () => {
-    mockUsed(5 * 1024 * 1024 * 1024); // 5GB (Starter) já no limite
+    mockUsed(5 * 1024 * 1024 * 1024); // 5GB (START) já no limite
 
     await expect(
       controller.getUploadUrl({ key: 'x.jpg', contentType: 'image/jpeg', size: 1024 }, userWith()),
@@ -114,7 +114,7 @@ describe('UploadController — limite de storage', () => {
   // ── rotas multipart continuam validando ─────────────────────────
 
   it('upload/file: estoura o limite → 402', async () => {
-    mockUsed(5 * 1024 * 1024 * 1024); // 5GB (Starter) já usados
+    mockUsed(5 * 1024 * 1024 * 1024); // 5GB (START) já usados
 
     await expect(
       controller.uploadFile({ size: 1024 } as any, undefined, userWith()),

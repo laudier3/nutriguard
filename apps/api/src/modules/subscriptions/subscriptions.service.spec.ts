@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { MailService } from '../../common/services/mail.service';
 import { ConfigService } from '../../config/config.service';
 import { StripeService } from '../payments/stripe.service';
+import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 describe('SubscriptionsService', () => {
@@ -17,14 +18,37 @@ describe('SubscriptionsService', () => {
     owner: { email: 'dono@email.com', name: 'Dono' },
   };
 
+  // Planos da nova esteira (ids/ordem espelhando seed.ts)
+  const startPlan = {
+    id: 'plan-start',
+    name: 'START',
+    slug: 'start',
+    plan: 'START',
+    order: 1,
+    monthlyPrice: 59,
+    yearlyPrice: 49.17,
+    features: { users: 1, clients: 20, checklists: 20, inspections: 20, storage: '5GB', reports: 'basic' },
+  };
+  const proPlan = {
+    id: 'plan-pro',
+    name: 'PRO',
+    slug: 'pro',
+    plan: 'PRO',
+    order: 2,
+    monthlyPrice: 129,
+    yearlyPrice: 107.5,
+    features: { users: 5, clients: 200, checklists: 100, inspections: 100, storage: '10GB', reports: 'full', crm: true },
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SubscriptionsService,
+        PlanLimitsService,
         {
           provide: PrismaClient,
           useValue: {
-            plan: { findUnique: jest.fn() },
+            plan: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
             subscription: {
               findFirst: jest.fn(),
               create: jest.fn(),
@@ -33,9 +57,17 @@ describe('SubscriptionsService', () => {
             company: {
               findUnique: jest.fn(),
               update: jest.fn(),
+              count: jest.fn(),
             },
             coupon: { findUnique: jest.fn(), update: jest.fn() },
             invoice: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
+            user: { count: jest.fn() },
+            client: { count: jest.fn() },
+            checklist: { count: jest.fn() },
+            inspection: { count: jest.fn() },
+            recipe: { count: jest.fn() },
+            clientFile: { aggregate: jest.fn() },
+            inspectionAttachment: { aggregate: jest.fn() },
           },
         },
         {
@@ -79,32 +111,32 @@ describe('SubscriptionsService', () => {
       minPlanId: null,
     };
 
-    it('mensal: percentual sobre o preço mensal', async () => {
+    it('mensal: percentual sobre o preço mensal (PRO R$ 129)', async () => {
       (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(validCoupon);
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
         id: 'plan-1',
-        monthlyPrice: 247,
-        yearlyPrice: 197,
+        monthlyPrice: 129,
+        yearlyPrice: 107.5,
       });
 
       const result = await service.validateCoupon('WELCOME10', 'plan-1');
 
       expect(result.valid).toBe(true);
-      expect(result.discountAmount).toBeCloseTo(24.7);
+      expect(result.discountAmount).toBeCloseTo(12.9);
     });
 
     it('anual: percentual sobre o TOTAL do ano (não sobre o mensal)', async () => {
       (prisma.coupon.findUnique as jest.Mock).mockResolvedValue(validCoupon);
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
         id: 'plan-1',
-        monthlyPrice: 247,
-        yearlyPrice: 197,
+        monthlyPrice: 129,
+        yearlyPrice: 107.5,
       });
 
       const result = await service.validateCoupon('WELCOME10', 'plan-1', 'YEARLY');
 
-      // base anual = 197 × 12 = 2364 → 10% = 236,40
-      expect(result.discountAmount).toBeCloseTo(236.4);
+      // base anual = 107,50 × 12 = 1290 → 10% = 129,00
+      expect(result.discountAmount).toBeCloseTo(129);
     });
 
     it('fixo: nunca desconta mais que o preço do período', async () => {
@@ -115,13 +147,13 @@ describe('SubscriptionsService', () => {
       });
       (prisma.plan.findUnique as jest.Mock).mockResolvedValue({
         id: 'plan-1',
-        monthlyPrice: 247,
-        yearlyPrice: 197,
+        monthlyPrice: 129,
+        yearlyPrice: 107.5,
       });
 
       const result = await service.validateCoupon('ANUAL50', 'plan-1');
 
-      expect(result.discountAmount).toBe(247);
+      expect(result.discountAmount).toBe(129);
     });
 
     it('rejeita cupom com plano mínimo diferente do plano escolhido', async () => {
@@ -169,49 +201,189 @@ describe('SubscriptionsService', () => {
     });
   });
 
-  describe('upgradePlan', () => {
-    it('envia confirmação de upgrade com o plano anterior', async () => {
-      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue({
-        id: 'sub-1',
-        planId: 'plan-old',
-        billingCycle: 'YEARLY',
-      });
-      // upgradePlan busca primeiro o plano novo (newPlanId) e depois o atual (sub.planId)
-      (prisma.plan.findUnique as jest.Mock)
-        .mockResolvedValueOnce({
-          id: 'plan-new',
-          name: 'Empresarial',
-          monthlyPrice: 199,
-          yearlyPrice: 1990,
-        })
-        .mockResolvedValueOnce({
-          id: 'plan-old',
-          name: 'Básico',
-          monthlyPrice: 49,
-          yearlyPrice: 490,
-        });
+  describe('changePlan (upgrade/downgrade)', () => {
+    const mockSubscription = (plan: any, billingCycle = 'MONTHLY') => ({
+      id: 'sub-1',
+      planId: plan.id,
+      plan,
+      billingCycle,
+    });
+
+    // changePlan consulta o plano de destino E o plano atual — mock por id
+    const mockPlanLookup = () => {
+      (prisma.plan.findUnique as jest.Mock).mockImplementation(({ where }: any) =>
+        where.id === 'plan-pro' ? proPlan : startPlan,
+      );
+    };
+
+    it('upgrade START → PRO: atualiza plano, calcula diferença e envia email', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(mockSubscription(startPlan));
+      mockPlanLookup();
       (prisma.subscription.update as jest.Mock).mockResolvedValue({});
       (prisma.company.findUnique as jest.Mock).mockResolvedValue(companyWithOwner);
 
-      const result = await service.upgradePlan('company-1', 'plan-new');
+      const result = await service.changePlan('company-1', 'plan-pro');
 
-      expect(result.previousPlan).toBe('Básico');
-      expect(result.newPlan).toBe('Empresarial');
+      expect(result.direction).toBe('upgrade');
+      expect(result.previousPlan).toBe('START');
+      expect(result.newPlan).toBe('PRO');
+      expect(result.priceDifference.monthly).toBe(70); // 129 − 59
+      expect(result.priceDifference.yearly).toBeCloseTo(700, 1); // 1290 − 590,04
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { companyId: 'company-1' },
+        data: { planId: 'plan-pro' },
+      });
       expect(mail.sendPlanActivated).toHaveBeenCalledWith(
         expect.objectContaining({
           to: 'dono@email.com',
-          planName: 'Empresarial',
-          billingCycle: 'YEARLY',
-          previousPlan: 'Básico',
+          planName: 'PRO',
+          previousPlan: 'START',
         }),
+      );
+    });
+
+    it('plano anual: diferença anual usa os totais (R$ 1.290 − R$ 590 = R$ 700)', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(mockSubscription(startPlan, 'YEARLY'));
+      mockPlanLookup();
+      (prisma.subscription.update as jest.Mock).mockResolvedValue({});
+      (prisma.company.findUnique as jest.Mock).mockResolvedValue(companyWithOwner);
+
+      const result = await service.changePlan('company-1', 'plan-pro');
+
+      // yearlyPrice é a parcela-mês: 107,50 × 12 = 1290 e 49,17 × 12 ≈ 590
+      expect(Math.round(result.priceDifference.yearly)).toBe(700);
+      expect(mail.sendPlanActivated).toHaveBeenCalledWith(
+        expect.objectContaining({ billingCycle: 'YEARLY', planName: 'PRO' }),
+      );
+    });
+
+    it('downgrade PRO → START com 80 clientes é BLOQUEADO (PLAN_DOWNGRADE_LIMIT_EXCEEDED)', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(mockSubscription(proPlan));
+      mockPlanLookup();
+      // Uso atual: 80 clientes (START permite 20) e 3 usuários (START permite 1)
+      (prisma.client.count as jest.Mock).mockResolvedValue(80);
+      (prisma.user.count as jest.Mock).mockResolvedValue(3);
+      (prisma.checklist.count as jest.Mock).mockResolvedValue(10);
+      (prisma.inspection.count as jest.Mock).mockResolvedValue(10);
+      (prisma.company.count as jest.Mock).mockResolvedValue(1);
+
+      try {
+        await service.changePlan('company-1', 'plan-start');
+        fail('deveria ter bloqueado o downgrade');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(BadRequestException);
+        const body = err.getResponse();
+        expect(body.code).toBe('PLAN_DOWNGRADE_LIMIT_EXCEEDED');
+        expect(body.message).toContain('downgrade para o plano START');
+        expect(body.violations).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ resource: 'clients', current: 80, max: 20 }),
+            expect.objectContaining({ resource: 'users', current: 3, max: 1 }),
+          ]),
+        );
+      }
+      expect(prisma.subscription.update).not.toHaveBeenCalled();
+    });
+
+    it('downgrade PRO → START com dados dentro do limite é permitido', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(mockSubscription(proPlan));
+      mockPlanLookup();
+      (prisma.client.count as jest.Mock).mockResolvedValue(12); // ≤ 20
+      (prisma.user.count as jest.Mock).mockResolvedValue(1); // ≤ 1
+      (prisma.checklist.count as jest.Mock).mockResolvedValue(5);
+      (prisma.inspection.count as jest.Mock).mockResolvedValue(8);
+      (prisma.company.count as jest.Mock).mockResolvedValue(1);
+      (prisma.subscription.update as jest.Mock).mockResolvedValue({});
+      (prisma.company.findUnique as jest.Mock).mockResolvedValue(companyWithOwner);
+
+      const result = await service.changePlan('company-1', 'plan-start');
+
+      expect(result.direction).toBe('downgrade');
+      expect(result.priceDifference.monthly).toBe(-70); // 59 − 129
+      expect(prisma.subscription.update).toHaveBeenCalled();
+    });
+
+    it('assinatura cancelada (cancelAtPeriodEnd) ainda permite upgrade — renovação via troca de plano', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue({
+        ...mockSubscription(startPlan),
+        status: 'ACTIVE',
+        cancelAtPeriodEnd: true,
+      });
+      mockPlanLookup();
+      (prisma.subscription.update as jest.Mock).mockResolvedValue({});
+      (prisma.company.findUnique as jest.Mock).mockResolvedValue(companyWithOwner);
+
+      const result = await service.changePlan('company-1', 'plan-pro');
+
+      expect(result.direction).toBe('upgrade');
+      expect(result.newPlan).toBe('PRO');
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { companyId: 'company-1' },
+        data: { planId: 'plan-pro' },
+      });
+    });
+
+    it('mudar para o mesmo plano retorna 400', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(mockSubscription(proPlan));
+      // mesmo plano: as duas consultas (destino e atual) retornam PRO
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue(proPlan);
+
+      await expect(service.changePlan('company-1', 'plan-pro')).rejects.toThrow(
+        'Sua empresa já está no plano PRO',
       );
     });
 
     it('falha se não há assinatura', async () => {
       (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(null);
 
-      await expect(service.upgradePlan('company-1', 'plan-new')).rejects.toThrow(NotFoundException);
+      await expect(service.changePlan('company-1', 'plan-pro')).rejects.toThrow(NotFoundException);
       expect(mail.sendPlanActivated).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getChangePlanPreview', () => {
+    it('retorna direção, diferença de preço, features desbloqueadas e novos limites', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue({
+        id: 'sub-1',
+        planId: startPlan.id,
+        plan: startPlan,
+        billingCycle: 'MONTHLY',
+      });
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue(proPlan);
+      (prisma.client.count as jest.Mock).mockResolvedValue(5);
+      (prisma.user.count as jest.Mock).mockResolvedValue(1);
+      (prisma.checklist.count as jest.Mock).mockResolvedValue(3);
+      (prisma.inspection.count as jest.Mock).mockResolvedValue(4);
+      (prisma.company.count as jest.Mock).mockResolvedValue(1);
+
+      const preview = await service.getChangePlanPreview('company-1', 'plan-pro');
+
+      expect(preview.direction).toBe('upgrade');
+      expect(preview.currentPlan?.name).toBe('START');
+      expect(preview.targetPlan.name).toBe('PRO');
+      expect(preview.priceDifference.monthly).toBe(70);
+      expect(preview.priceDifference.yearly).toBeCloseTo(700, 1); // 1290 − 590,04
+      expect(preview.unlockedFeatures).toContain('crm'); // PRO tem, START não
+      expect(preview.newLimits).toEqual({
+        users: 5,
+        clients: 200,
+        inspections: 100,
+        checklists: 100,
+        storage: '10GB',
+      });
+      expect(preview.validation.ok).toBe(true);
+    });
+
+    it('sem assinatura: direção "new" e preço cheio do plano', async () => {
+      (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.plan.findUnique as jest.Mock).mockResolvedValue(startPlan);
+
+      const preview = await service.getChangePlanPreview('company-1', 'plan-start');
+
+      expect(preview.direction).toBe('new');
+      expect(preview.currentPlan).toBeNull();
+      expect(preview.priceDifference.monthly).toBe(59);
+      expect(preview.priceDifference.yearly).toBeCloseTo(590, 1); // 49,17 × 12 ≈ 590
     });
   });
 });

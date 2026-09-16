@@ -455,6 +455,9 @@ export const subscriptionsApi = {
 
   upgrade: (data: any) => api.patch('/subscriptions/upgrade', data),
 
+  getChangePlanPreview: (planId: string) =>
+    api.get(`/subscriptions/change-plan/${planId}/preview`),
+
   getInvoices: (params?: any) => api.get('/subscriptions/invoices', { params }),
 
   getInvoiceById: (id: string) => api.get(`/subscriptions/invoices/${id}`),

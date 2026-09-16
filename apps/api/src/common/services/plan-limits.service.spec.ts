@@ -25,6 +25,7 @@ describe('PlanLimitsService', () => {
             inspection: { count: jest.fn() },
             recipe: { count: jest.fn() },
             company: { count: jest.fn() },
+            plan: { findMany: jest.fn().mockResolvedValue([]) },
             clientFile: { aggregate: jest.fn() },
             inspectionAttachment: { aggregate: jest.fn() },
           },
@@ -131,11 +132,11 @@ describe('PlanLimitsService', () => {
 
   it('checkLimit: acima do limite → bloqueado com contagem', async () => {
     (prisma.client.count as jest.Mock).mockResolvedValue(5);
-    const user = { sub: 'u1', role: 'ADMIN', plan: { features: { clients: 5 } } } as any;
+    const user = { sub: 'u1', role: 'ADMIN', plan: { name: 'START', features: { clients: 5 } } } as any;
     const result = await service.checkLimit('company-1', user, 'clients');
     expect(result.allowed).toBe(false);
     expect(result.current).toBe(5);
-    expect(result.message).toContain('Limite de clients atingido');
+    expect(result.message).toContain('Limite de clientes atingido (5/5)');
   });
 
   it('checkLimit: abaixo do limite → permitido', async () => {
@@ -144,5 +145,87 @@ describe('PlanLimitsService', () => {
     const result = await service.checkLimit('company-1', user, 'clients');
     expect(result.allowed).toBe(true);
     expect(result.max).toBe(5);
+  });
+
+  // ── buildLimitMessage (mensagem exigida: limite atual + CTA upgrade) ──
+
+  it('buildLimitMessage cita o plano atual, o limite e o próximo plano', async () => {
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      { name: 'PRO', features: { clients: 200 } },
+    ]);
+    const user = {
+      sub: 'u1',
+      role: 'ADMIN',
+      plan: { name: 'START', slug: 'start', order: 1, features: { clients: 20 } },
+    } as any;
+    const message = await service.buildLimitMessage(user, 'clients', 20, 20);
+    expect(message).toBe(
+      'Você atingiu o limite de 20 clientes do seu plano START. Faça upgrade para o PRO e tenha até 200 clientes.',
+    );
+  });
+
+  it('buildLimitMessage com limite -1 no próximo plano usa "ilimitados"', async () => {
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      { name: 'BUSINESS', features: { clients: -1 } },
+    ]);
+    const user = {
+      sub: 'u1',
+      role: 'ADMIN',
+      plan: { name: 'PRO', slug: 'pro', order: 2, features: { clients: 200 } },
+    } as any;
+    const message = await service.buildLimitMessage(user, 'clients', 200, 200);
+    expect(message).toContain('tenha ilimitados clientes');
+  });
+
+  // ── validatePlanFit (bloqueio de downgrade) ────────────────────────
+
+  it('validatePlanFit: uso dentro dos limites → ok', async () => {
+    (prisma.client.count as jest.Mock).mockResolvedValue(10);
+    (prisma.user.count as jest.Mock).mockResolvedValue(1);
+    (prisma.checklist.count as jest.Mock).mockResolvedValue(5);
+    (prisma.inspection.count as jest.Mock).mockResolvedValue(8);
+    (prisma.company.count as jest.Mock).mockResolvedValue(1);
+    const result = await service.validatePlanFit('company-1', { clients: 20, users: 1, checklists: 20, inspections: 20, storage: '5GB' });
+    expect(result.ok).toBe(true);
+    expect(result.violations).toHaveLength(0);
+  });
+
+  it('validatePlanFit: 80 clientes não cabem no START (20) → violação', async () => {
+    (prisma.client.count as jest.Mock).mockResolvedValue(80);
+    (prisma.user.count as jest.Mock).mockResolvedValue(3);
+    (prisma.checklist.count as jest.Mock).mockResolvedValue(10);
+    (prisma.inspection.count as jest.Mock).mockResolvedValue(10);
+    (prisma.company.count as jest.Mock).mockResolvedValue(1);
+    const result = await service.validatePlanFit('company-1', { clients: 20, users: 1, checklists: 20, inspections: 20, storage: '5GB' });
+    expect(result.ok).toBe(false);
+    expect(result.violations).toContainEqual({ resource: 'clients', current: 80, max: 20 });
+  });
+
+  it('validatePlanFit: usuários acima do limite → violação de users', async () => {
+    (prisma.client.count as jest.Mock).mockResolvedValue(1);
+    (prisma.user.count as jest.Mock).mockResolvedValue(3);
+    (prisma.checklist.count as jest.Mock).mockResolvedValue(1);
+    (prisma.inspection.count as jest.Mock).mockResolvedValue(1);
+    (prisma.company.count as jest.Mock).mockResolvedValue(1);
+    const result = await service.validatePlanFit('company-1', { clients: 20, users: 1, checklists: 20, inspections: 20 });
+    expect(result.ok).toBe(false);
+    expect(result.violations).toContainEqual({ resource: 'users', current: 3, max: 1 });
+  });
+
+  it('validatePlanFit: inspeções do mês acima do limite → violação de inspections', async () => {
+    (prisma.client.count as jest.Mock).mockResolvedValue(1);
+    (prisma.user.count as jest.Mock).mockResolvedValue(1);
+    (prisma.checklist.count as jest.Mock).mockResolvedValue(1);
+    (prisma.inspection.count as jest.Mock).mockResolvedValue(35);
+    (prisma.company.count as jest.Mock).mockResolvedValue(1);
+    const result = await service.validatePlanFit('company-1', { clients: 20, users: 1, checklists: 20, inspections: 20 });
+    expect(result.ok).toBe(false);
+    expect(result.violations).toContainEqual({ resource: 'inspections', current: 35, max: 20 });
+  });
+
+  it('validatePlanFit: limites -1 (ilimitado) não geram violação', async () => {
+    (prisma.client.count as jest.Mock).mockResolvedValue(500);
+    const result = await service.validatePlanFit('company-1', { clients: -1, users: 20, checklists: -1, inspections: 500 });
+    expect(result.ok).toBe(true);
   });
 });

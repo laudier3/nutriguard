@@ -8,6 +8,12 @@ async function main() {
 
   // ===================================================================
   // PLANS (with Stripe price IDs — configure in Stripe Dashboard)
+  //
+  // Estrutura de planos (atualizada em 2026-09):
+  //   START     R$ 59/mês  | R$ 590/ano  (49.1667*12 — "Pague 10, use 12")
+  //   PRO       R$ 129/mês | R$ 1.290/ano (107.5*12) — MAIS POPULAR
+  //   BUSINESS  R$ 249/mês | R$ 2.490/ano (207.5*12)
+  //   ENTERPRISE a partir de R$ 499/mês (sob medida — sem checkout)
   // ===================================================================
 
   const plans = [
@@ -39,6 +45,8 @@ async function main() {
         training: false,
         api: false,
         whiteLabel: false,
+        whatsapp: false,
+        automations: false,
         support: 'email',
       },
       maxUsers: 1,
@@ -53,26 +61,26 @@ async function main() {
       highlighted: false,
     },
     {
-      name: 'Starter',
-      slug: 'starter',
-      plan: SubscriptionPlan.STARTER,
-      description: 'Ideal para consultores iniciantes',
-      monthlyPrice: 97,
-      yearlyPrice: 77,
+      name: 'START',
+      slug: 'start',
+      plan: SubscriptionPlan.START,
+      description: 'Ideal para quem está começando na consultoria de segurança alimentar.',
+      monthlyPrice: 59,
+      yearlyPrice: 49.1667, // 59 * 10 / 12 — paga 10 meses e usa por 12
       stripePriceId: null,
       stripeProductId: null,
       features: {
-        users: 5,
-        clients: 100,
-        checklists: 30,
-        inspections: 50,
-        companies: 3,
+        users: 1,
+        clients: 20,
+        checklists: 20,
+        inspections: 20,
+        companies: 1,
         storage: '5GB',
-        reports: 'full',
-        signature: true,
+        reports: 'basic',
+        signature: false,
         photos: true,
-        offline: false,
-        recipes: 10,
+        offline: true,
+        recipes: 0,
         labeling: false,
         financial: false,
         crm: false,
@@ -80,13 +88,15 @@ async function main() {
         training: false,
         api: false,
         whiteLabel: false,
+        whatsapp: false,
+        automations: false,
         support: 'email+chat',
       },
-      maxUsers: 5,
-      maxClients: 100,
+      maxUsers: 1,
+      maxClients: 20,
       maxStorage: 5,
-      maxChecklists: 30,
-      maxInspections: 50,
+      maxChecklists: 20,
+      maxInspections: 20,
       trialDays: 7,
       isPublic: true,
       isActive: true,
@@ -94,17 +104,60 @@ async function main() {
       highlighted: false,
     },
     {
-      name: 'Profissional',
-      slug: 'professional',
-      plan: SubscriptionPlan.PROFESSIONAL,
-      description: 'Para consultores e empresas',
-      monthlyPrice: 247,
-      yearlyPrice: 197,
+      name: 'PRO',
+      slug: 'pro',
+      plan: SubscriptionPlan.PRO,
+      description: 'Para consultorias em crescimento que precisam de mais produtividade e automação.',
+      monthlyPrice: 129,
+      yearlyPrice: 107.5, // 129 * 10 / 12
+      stripePriceId: null,
+      stripeProductId: null,
+      features: {
+        users: 5,
+        clients: 200,
+        checklists: 100,
+        inspections: 100,
+        companies: 3,
+        storage: '10GB',
+        reports: 'full',
+        signature: true,
+        photos: true,
+        offline: true,
+        recipes: 100,
+        labeling: true,
+        financial: true,
+        crm: true,
+        contracts: false,
+        training: false,
+        api: true,
+        whiteLabel: false,
+        whatsapp: true,
+        automations: true,
+        support: 'priority',
+      },
+      maxUsers: 5,
+      maxClients: 200,
+      maxStorage: 10,
+      maxChecklists: 100,
+      maxInspections: 100,
+      trialDays: 7,
+      isPublic: true,
+      isActive: true,
+      order: 2,
+      highlighted: true,
+    },
+    {
+      name: 'BUSINESS',
+      slug: 'business',
+      plan: SubscriptionPlan.BUSINESS,
+      description: 'Para operações maiores que exigem escala, personalização e controle total.',
+      monthlyPrice: 249,
+      yearlyPrice: 207.5, // 249 * 10 / 12
       stripePriceId: null,
       stripeProductId: null,
       features: {
         users: 20,
-        clients: 1000,
+        clients: -1,
         checklists: -1,
         inspections: 500,
         companies: 10,
@@ -120,27 +173,29 @@ async function main() {
         contracts: true,
         training: true,
         api: true,
-        whiteLabel: false,
+        whiteLabel: true,
+        whatsapp: true,
+        automations: true,
         support: 'priority',
       },
       maxUsers: 20,
-      maxClients: 1000,
+      maxClients: null,
       maxStorage: 25,
       maxChecklists: null,
       maxInspections: 500,
       trialDays: 7,
       isPublic: true,
       isActive: true,
-      order: 2,
-      highlighted: true,
+      order: 3,
+      highlighted: false,
     },
     {
-      name: 'Enterprise',
+      name: 'ENTERPRISE',
       slug: 'enterprise',
       plan: SubscriptionPlan.ENTERPRISE,
-      description: 'Para grandes operações',
-      monthlyPrice: 597,
-      yearlyPrice: 477,
+      description: 'Solução completa, sob medida para grandes operações e redes.',
+      monthlyPrice: 499,
+      yearlyPrice: null, // sob medida — não há checkout público
       stripePriceId: null,
       stripeProductId: null,
       features: {
@@ -162,6 +217,8 @@ async function main() {
         training: true,
         api: true,
         whiteLabel: true,
+        whatsapp: true,
+        automations: true,
         support: 'dedicated',
       },
       maxUsers: null,
@@ -169,10 +226,10 @@ async function main() {
       maxStorage: 100,
       maxChecklists: null,
       maxInspections: null,
-      trialDays: 14,
+      trialDays: 0,
       isPublic: true,
       isActive: true,
-      order: 3,
+      order: 4,
       highlighted: false,
     },
   ];
@@ -231,13 +288,13 @@ async function main() {
     data: { ownerId: admin.id },
   });
 
-  const professionalPlan = await prisma.plan.findUnique({ where: { slug: 'professional' } });
-  if (professionalPlan) {
+  const adminPlan = await prisma.plan.findUnique({ where: { slug: 'business' } });
+  if (adminPlan) {
     await prisma.subscription.upsert({
       where: { companyId: adminCompany.id },
       create: {
         companyId: adminCompany.id,
-        planId: professionalPlan.id,
+        planId: adminPlan.id,
         status: 'ACTIVE',
         billingCycle: BillingCycle.MONTHLY,
         currentPeriodStart: new Date(),
@@ -245,7 +302,7 @@ async function main() {
       },
       update: {},
     });
-    console.log(`✅ Admin subscription: Professional plan linked to ${adminCompany.name}`);
+    console.log(`✅ Admin subscription: BUSINESS plan linked to ${adminCompany.name}`);
   }
 
   // ===================================================================

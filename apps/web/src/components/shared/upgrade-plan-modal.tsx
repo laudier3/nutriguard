@@ -56,7 +56,6 @@ function planHighlights(plan: Plan): string[] {
   if (f.crm) out.push('CRM e funil de vendas');
   if (f.contracts) out.push('Contratos');
   if (f.training) out.push('Treinamentos');
-  if (f.whiteLabel) out.push('White label');
   if (typeof f.storage === 'string' && f.storage && f.storage !== '0MB') {
     out.push(`${f.storage} de armazenamento`);
   }

@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { StripeService } from './stripe.service';
 import { ConfigService } from '../../config/config.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
+import { PlanLimitsService } from '../../common/services/plan-limits.service';
 
 @Injectable()
 export class PaymentsService {
@@ -13,6 +14,7 @@ export class PaymentsService {
     private readonly stripeService: StripeService,
     private readonly config: ConfigService,
     private readonly affiliates: AffiliatesService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
@@ -34,11 +36,44 @@ export class PaymentsService {
     const plan = await this.prisma.plan.findUnique({ where: { id: data.planId } });
     if (!plan || !plan.isActive) throw new NotFoundException('Plano não encontrado ou inativo');
 
+    // Planos Free e Enterprise não passam pelo checkout público
+    if (plan.slug === 'free') throw new BadRequestException('O plano Free não requer pagamento — use a conta gratuitamente.');
+    if (plan.slug === 'enterprise') {
+      throw new BadRequestException({
+        message: 'O plano ENTERPRISE é contratado sob medida. Fale com nossa equipe comercial para receber uma proposta.',
+        code: 'ENTERPRISE_CONTACT_SALES',
+      });
+    }
+
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },
       include: { users: { take: 1, select: { email: true } } },
     });
     if (!company) throw new NotFoundException('Empresa não encontrada');
+
+    // Downgrade via checkout: os dados atuais precisam caber no plano de destino
+    // (ex.: 80 clientes não podem assinar o START, que permite 20)
+    const currentSub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+    if (currentSub && currentSub.plan.order > plan.order) {
+      const validation = await this.planLimits.validatePlanFit(
+        companyId,
+        (plan.features as Record<string, any>) || {},
+        company.ownerId || undefined,
+      );
+      if (!validation.ok) {
+        const details = validation.violations
+          .map((v) => `${this.planLimits.resourceLabel(v.resource)}: ${v.current} em uso > ${v.max} permitidos`)
+          .join('; ');
+        throw new BadRequestException({
+          message: `Não é possível assinar o plano ${plan.name}: seu uso atual excede os limites dele (${details}). Exclua o excedente ou escolha outro plano.`,
+          violations: validation.violations,
+          code: 'PLAN_DOWNGRADE_LIMIT_EXCEEDED',
+        });
+      }
+    }
 
     const userEmail = company.users[0]?.email || company.email || '';
     const appUrl = this.config.get('appUrl');

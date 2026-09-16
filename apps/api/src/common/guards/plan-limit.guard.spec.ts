@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PlanLimitGuard } from './plan-limit.guard';
+import { PlanLimitsService } from '../services/plan-limits.service';
 import { PLAN_LIMIT_KEY } from '../decorators/plan-limit.decorator';
 import { FREE_PLAN_FEATURES } from '../constants/free-plan';
 
@@ -29,15 +30,16 @@ const userWith = (overrides: any = {}) => ({
   companyId: 'company-1',
   plan: {
     id: 'p1',
-    name: 'Starter',
-    slug: 'starter',
+    name: 'START',
+    slug: 'start',
+    order: 1,
     features: {
-      users: 5,
-      clients: 100,
-      checklists: 30,
-      inspections: 50,
-      recipes: 10,
-      companies: 3,
+      users: 1,
+      clients: 20,
+      checklists: 20,
+      inspections: 20,
+      recipes: 0,
+      companies: 1,
     },
   },
   ...overrides,
@@ -52,6 +54,7 @@ describe('PlanLimitGuard', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PlanLimitGuard,
+        PlanLimitsService,
         { provide: Reflector, useValue: new Reflector() },
         {
           provide: PrismaClient,
@@ -62,6 +65,7 @@ describe('PlanLimitGuard', () => {
             inspection: { count: jest.fn() },
             recipe: { count: jest.fn() },
             company: { count: jest.fn() },
+            plan: { findMany: jest.fn().mockResolvedValue([]) },
           },
         },
       ],
@@ -95,32 +99,78 @@ describe('PlanLimitGuard', () => {
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });
 
-  it('sem plano ativo → limite do Free é aplicado (11º cliente falha)', async () => {
+  it('sem plano ativo → limite do Free é aplicado (11º cliente falha) com CTA de upgrade', async () => {
     (prisma.client.count as jest.Mock).mockResolvedValue(10); // Free: clients 10
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      { name: 'START', features: { clients: 20 } },
+    ]);
     const ctx = makeCtx(userWith({ plan: undefined }), 'clients');
 
     await expect(guard.canActivate(ctx)).rejects.toThrow(
-      new HttpException(
-        `Limite de clients atingido (10/${FREE_PLAN_FEATURES.clients}). Faça upgrade do seu plano para continuar.`,
-        HttpStatus.PAYMENT_REQUIRED,
-      ),
+      expect.objectContaining({
+        status: HttpStatus.PAYMENT_REQUIRED,
+        message: expect.stringContaining('limite de 10 clientes do seu plano Free'),
+      }),
     );
   });
 
   // ── Limites por recurso ─────────────────────────────────────────
 
-  it('limite de clients: 6º com limite 5 falha com 402', async () => {
-    (prisma.client.count as jest.Mock).mockResolvedValue(5);
-    const ctx = makeCtx(userWith({ plan: { features: { clients: 5 } } }), 'clients');
-    await expect(guard.canActivate(ctx)).rejects.toThrow(
-      expect.objectContaining({ status: HttpStatus.PAYMENT_REQUIRED }),
-    );
+  it('limite de clients: 21º com limite 20 falha com 402 e corpo estruturado', async () => {
+    (prisma.client.count as jest.Mock).mockResolvedValue(20);
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      { name: 'PRO', features: { clients: 200 } },
+    ]);
+    const ctx = makeCtx(userWith(), 'clients');
+    try {
+      await guard.canActivate(ctx);
+      fail('deveria ter lançado 402');
+    } catch (err: any) {
+      expect(err.status).toBe(HttpStatus.PAYMENT_REQUIRED);
+      expect(err.message).toContain('Faça upgrade para o PRO e tenha até 200 clientes');
+      expect(err.getResponse()).toMatchObject({
+        resource: 'clients',
+        current: 20,
+        max: 20,
+        code: 'PLAN_LIMIT_REACHED',
+      });
+    }
   });
 
   it('limite de clients: abaixo do máximo passa', async () => {
-    (prisma.client.count as jest.Mock).mockResolvedValue(4);
-    const ctx = makeCtx(userWith({ plan: { features: { clients: 5 } } }), 'clients');
+    (prisma.client.count as jest.Mock).mockResolvedValue(19);
+    const ctx = makeCtx(userWith(), 'clients');
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('limite de users: 2º usuário com limite 1 falha com 402', async () => {
+    (prisma.user.count as jest.Mock).mockResolvedValue(1);
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      { name: 'PRO', features: { users: 5 } },
+    ]);
+    const ctx = makeCtx(userWith(), 'users');
+    try {
+      await guard.canActivate(ctx);
+      fail('deveria ter lançado 402');
+    } catch (err: any) {
+      expect(err.status).toBe(HttpStatus.PAYMENT_REQUIRED);
+      expect(err.message).toContain('limite de 1 usuários do seu plano START');
+      expect(err.getResponse()).toMatchObject({ resource: 'users' });
+    }
+  });
+
+  it('limite de inspections: 21ª inspeção do mês com limite 20 falha com 402', async () => {
+    (prisma.inspection.count as jest.Mock).mockResolvedValue(20);
+    (prisma.plan.findMany as jest.Mock).mockResolvedValue([
+      { name: 'PRO', features: { inspections: 100 } },
+    ]);
+    const ctx = makeCtx(userWith(), 'inspections');
+    await expect(guard.canActivate(ctx)).rejects.toThrow(
+      expect.objectContaining({
+        status: HttpStatus.PAYMENT_REQUIRED,
+        message: expect.stringContaining('Faça upgrade para o PRO e tenha até 100 inspeções'),
+      }),
+    );
   });
 
   it('-1 (ilimitado) libera sem contar', async () => {
@@ -146,8 +196,8 @@ describe('PlanLimitGuard', () => {
   });
 
   it('inspections conta apenas as do mês atual', async () => {
-    (prisma.inspection.count as jest.Mock).mockResolvedValue(49);
-    const ctx = makeCtx(userWith({ plan: { features: { inspections: 50 } } }), 'inspections');
+    (prisma.inspection.count as jest.Mock).mockResolvedValue(19);
+    const ctx = makeCtx(userWith(), 'inspections');
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     const where = (prisma.inspection.count as jest.Mock).mock.calls[0][0].where;
     expect(where.companyId).toBe('company-1');

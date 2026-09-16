@@ -19,7 +19,7 @@ export class ChatController {
   @ApiOperation({
     summary: 'Assistente IA — stream de resposta (SSE)',
     description:
-      'Disponível apenas para usuários logados com plano pago (Starter, Profissional ou Enterprise). Envia o histórico recente da conversa e recebe a resposta em eventos SSE (delta/done/error).',
+      'Disponível apenas para usuários logados com plano pago (START, PRO, BUSINESS ou ENTERPRISE). Envia o histórico recente da conversa e recebe a resposta em eventos SSE (delta/done/error).',
   })
   @ApiBody({ type: ChatStreamDto })
   @ApiProduces('text/event-stream')

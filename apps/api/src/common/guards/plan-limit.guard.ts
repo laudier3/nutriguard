@@ -10,6 +10,7 @@ import { PrismaClient } from '@prisma/client';
 import { PLAN_LIMIT_KEY } from '../decorators/plan-limit.decorator';
 import { JwtPayload } from '../decorators/current-user.decorator';
 import { FREE_PLAN_FEATURES } from '../constants/free-plan';
+import { PlanLimitsService } from '../services/plan-limits.service';
 
 @Injectable()
 export class PlanLimitGuard {
@@ -18,6 +19,7 @@ export class PlanLimitGuard {
   constructor(
     private readonly reflector: Reflector,
     private readonly prisma: PrismaClient,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -50,8 +52,9 @@ export class PlanLimitGuard {
 
     // 0 = blocked
     if (max === 0) {
+      const message = await this.planLimits.buildLimitMessage(user, resource, 0, 0);
       throw new HttpException(
-        `O recurso "${resource}" não está disponível no seu plano. Faça upgrade.`,
+        { message, current: 0, max: 0, resource, code: 'PLAN_LIMIT_REACHED' },
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
@@ -60,8 +63,9 @@ export class PlanLimitGuard {
     const current = await this.getCurrentCount(companyId, resource, user.sub);
 
     if (current >= max) {
+      const message = await this.planLimits.buildLimitMessage(user, resource, current, max);
       throw new HttpException(
-        `Limite de ${resource} atingido (${current}/${max}). Faça upgrade do seu plano para continuar.`,
+        { message, current, max, resource, code: 'PLAN_LIMIT_REACHED' },
         HttpStatus.PAYMENT_REQUIRED,
       );
     }

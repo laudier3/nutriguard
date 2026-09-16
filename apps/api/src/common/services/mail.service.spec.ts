@@ -116,7 +116,7 @@ describe('MailService', () => {
       await service.sendPlanActivated({
         to: 'carlos@email.com',
         name: 'Carlos',
-        planName: 'Profissional',
+        planName: 'PRO',
         billingCycle: 'MONTHLY',
         companyName: 'Acme Alimentos',
         dashboardUrl: 'http://localhost:3000',
@@ -124,7 +124,7 @@ describe('MailService', () => {
 
       const [call] = sendMock.mock.calls[0];
       expect(call.subject).toContain('Plano ativado');
-      expect(call.html).toContain('Profissional');
+      expect(call.html).toContain('PRO');
       expect(call.html).toContain('mensal');
       expect(call.html).toContain('Acme Alimentos');
       expect(call.html).toContain('Ir para o painel');
@@ -135,16 +135,16 @@ describe('MailService', () => {
       await service.sendPlanActivated({
         to: 'carlos@email.com',
         name: 'Carlos',
-        planName: 'Empresarial',
+        planName: 'BUSINESS',
         billingCycle: 'YEARLY',
         dashboardUrl: 'http://localhost:3000',
-        previousPlan: 'Profissional',
+        previousPlan: 'PRO',
       });
 
       const [call] = sendMock.mock.calls[0];
       expect(call.subject).toContain('Plano atualizado');
-      expect(call.html).toContain('Empresarial');
-      expect(call.html).toContain('Profissional');
+      expect(call.html).toContain('BUSINESS');
+      expect(call.html).toContain('PRO');
       expect(call.html).toContain('atualizado');
       expect(call.html).toContain('anual');
     });

@@ -27,7 +27,7 @@ const userWith = (overrides: any = {}) => ({
   role: 'ADMIN',
   companyId: 'company-1',
   plan: {
-    slug: 'starter',
+    slug: 'start',
     features: {
       financial: false,
       crm: false,
@@ -70,12 +70,12 @@ describe('PermissionsGuard — features do plano', () => {
 
   // ── Gating por feature ──────────────────────────────────────────
 
-  it('Starter (financial: false) não acessa financeiro', async () => {
+  it('START (financial: false) não acessa financeiro', async () => {
     const ctx = makeCtx(userWith(), [{ resource: 'financial', action: 'create' }]);
     await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
   });
 
-  it('Profissional (financial: true) acessa financeiro', async () => {
+  it('PRO (financial: true) acessa financeiro', async () => {
     const ctx = makeCtx(
       userWith({ plan: { features: { financial: true } } }),
       [{ resource: 'financial', action: 'create' }],
@@ -83,19 +83,19 @@ describe('PermissionsGuard — features do plano', () => {
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });
 
-  it('número > 0 habilita (recipes: 10 no Starter)', async () => {
+  it('número > 0 habilita (recipes: 10 no START)', async () => {
     const ctx = makeCtx(userWith(), [{ resource: 'recipes', action: 'create' }]);
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });
 
-  it('chave labels → feature labeling (Starter labeling: false bloqueia)', async () => {
+  it('chave labels → feature labeling (START labeling: false bloqueia)', async () => {
     // O labeling.controller usa resource 'labels'. Sem o mapeamento
     // labels→labeling no PLAN_FEATURE_MAP, esta rota passaria no ADMIN.
     const ctx = makeCtx(userWith(), [{ resource: 'labels', action: 'create' }]);
     await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
   });
 
-  it('chave labels → feature labeling (Profissional labeling: true libera)', async () => {
+  it('chave labels → feature labeling (PRO labeling: true libera)', async () => {
     const ctx = makeCtx(
       userWith({ plan: { features: { labeling: true } } }),
       [{ resource: 'labels', action: 'create' }],
@@ -131,7 +131,7 @@ describe('PermissionsGuard — features do plano', () => {
 
   // ── @RequirePlanFeature (feature-only, sem RBAC) ────────────────
 
-  it('RequirePlanFeature photos: Starter (photos true) libera', async () => {
+  it('RequirePlanFeature photos: START (photos true) libera', async () => {
     const ctx = makeCtx(userWith(), undefined, 'photos');
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });

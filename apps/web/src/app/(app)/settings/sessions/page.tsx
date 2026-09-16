@@ -39,8 +39,9 @@ function parseBrowser(userAgent?: string | null): string {
 // Limite de sessões simultâneas por plano (espelho da regra da API)
 const SESSION_LIMITS: Record<string, number> = {
   FREE: 2,
-  STARTER: 4,
-  PROFESSIONAL: 5,
+  START: 3,
+  PRO: 4,
+  BUSINESS: 5,
   ENTERPRISE: 6,
 };
 

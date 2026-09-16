@@ -41,6 +41,10 @@ export interface PlanFeatures {
   crm: boolean;
   contracts: boolean;
   training: boolean;
+
+  // Novos recursos da esteira de planos (display/contratação)
+  whatsapp?: boolean;
+  automations?: boolean;
 }
 
 export interface PlanInfo {
@@ -115,7 +119,7 @@ export function hasFeature(
 
   const value = effective[featureKey];
 
-  // boolean → valor real (Starter não libera módulos que não paga)
+  // boolean → valor real (START não libera módulos que não paga)
   if (typeof value === 'boolean') return value;
 
   // number → -1 (ilimitado) ou >0 significa acesso; 0 bloqueia
@@ -134,6 +138,11 @@ export function hasFeature(
 
 export function getFeatureLabel(feature: keyof PlanFeatures): string {
   const labels: Partial<Record<keyof PlanFeatures, string>> = {
+    users: 'Usuários da equipe',
+    clients: 'Clientes',
+    checklists: 'Checklists',
+    inspections: 'Inspeções/mês',
+    storage: 'Armazenamento',
     companies: 'Empresas',
     recipes: 'Receitas',
     labeling: 'Rotulagem',
@@ -141,12 +150,15 @@ export function getFeatureLabel(feature: keyof PlanFeatures): string {
     crm: 'CRM',
     contracts: 'Contratos',
     training: 'Treinamentos',
+    whatsapp: 'WhatsApp integrado',
+    automations: 'Automações',
     reports: 'Relatórios premium',
     signature: 'Assinatura digital',
     photos: 'Fotos nas inspeções',
     offline: 'Modo offline',
     api: 'API de integração',
     whiteLabel: 'White label',
+    support: 'Suporte',
   };
   return labels[feature] || feature;
 }

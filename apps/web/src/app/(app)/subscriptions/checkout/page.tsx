@@ -107,6 +107,35 @@ export default function CheckoutPage() {
   const discountAmount = coupon ? coupon.discountAmount : 0;
   const finalPrice = Math.max(0, price - discountAmount);
   const finalYearlyTotal = cycle === 'YEARLY' ? finalPrice * 12 : 0;
+  const annualSavings = cycle === 'YEARLY' ? Math.max(0, Math.round(plan.monthlyPrice * 12 - finalYearlyTotal)) : 0;
+
+  // ENTERPRISE é contratado sob medida — sem checkout público
+  if (plan.plan === 'ENTERPRISE') {
+    return (
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-xl mx-auto space-y-6">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" onClick={() => router.push('/subscriptions/plans')}><ArrowLeft className="h-5 w-5" /></Button>
+          <div>
+            <h1 className="text-2xl font-bold text-foreground">Plano ENTERPRISE</h1>
+            <p className="text-muted-foreground mt-1">Contratação sob medida</p>
+          </div>
+        </div>
+        <Card>
+          <CardContent className="p-6 flex flex-col items-center text-center gap-4">
+            <AlertCircle className="h-10 w-10 text-primary" />
+            <p className="text-sm text-muted-foreground">
+              O plano <span className="font-semibold text-foreground">ENTERPRISE</span> é contratado sob medida
+              para a sua operação: usuários ilimitados, SSO, SLA, gerente de conta e suporte dedicado.
+            </p>
+            <Button variant="gradient" onClick={() => { window.location.href = 'mailto:contato@nutriguards.com.br?subject=Quero%20conhecer%20o%20plano%20ENTERPRISE'; }}>
+              Falar com vendas
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push('/subscriptions/plans')}>Ver todos os planos</Button>
+          </CardContent>
+        </Card>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-xl mx-auto space-y-6">
@@ -134,10 +163,19 @@ export default function CheckoutPage() {
             <span className="font-medium text-foreground">{formatCurrency(price)}/mês</span>
           </div>
           {cycle === 'YEARLY' && (
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Subtotal anual (12 meses)</span>
-              <span className="font-bold text-foreground">{formatCurrency(yearlyTotal)}</span>
-            </div>
+            <>
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Subtotal anual (12 meses)</span>
+                <span className="font-bold text-foreground">{formatCurrency(yearlyTotal)}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/20 flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary shrink-0" />
+                <p className="text-xs text-foreground">
+                  <span className="font-semibold">Pague 10 meses e use por 12.</span>{' '}
+                  Você economiza {formatCurrency(annualSavings)} por ano.
+                </p>
+              </div>
+            </>
           )}
           {plan.trialDays > 0 && (
             <div className="flex justify-between text-sm">
@@ -174,7 +212,7 @@ export default function CheckoutPage() {
                 <span className="text-foreground">{formatCurrency(finalYearlyTotal)}</span>
               </div>
               <p className="text-xs text-muted-foreground text-right">
-                12 parcelas de {formatCurrency(finalPrice)}/mês
+                Cobrado uma vez por ano — o equivalente a {formatCurrency(finalPrice)}/mês
               </p>
             </>
           ) : (

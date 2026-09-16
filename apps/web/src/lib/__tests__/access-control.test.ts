@@ -7,61 +7,64 @@ const FREE = {
   storage: '100MB', reports: 'basic', signature: false, photos: false,
   offline: false, recipes: false, labeling: false, financial: false,
   crm: false, contracts: false, training: false, api: false,
-  whiteLabel: false, support: 'email',
+  whiteLabel: false, whatsapp: false, automations: false, support: 'email',
 };
 
-const STARTER = {
+const START = {
   ...FREE,
-  users: 5, clients: 100, checklists: 30, inspections: 50, companies: 3,
-  storage: '5GB', reports: 'full', signature: true, photos: true,
-  recipes: 10, support: 'email+chat',
+  clients: 20, checklists: 20, inspections: 20,
+  storage: '5GB', photos: true, offline: true, recipes: 0, support: 'email+chat',
 };
 
-const PROFESSIONAL = {
+const PRO = {
   ...FREE,
-  users: 20, clients: 1000, checklists: -1, inspections: 500, companies: 10,
-  storage: '25GB', reports: 'full', signature: true, photos: true,
-  offline: true, recipes: -1, labeling: true, financial: true,
-  crm: true, contracts: true, training: true, api: true, support: 'priority',
+  users: 5, clients: 200, checklists: 100, inspections: 100, companies: 3,
+  storage: '10GB', reports: 'full', signature: true, photos: true,
+  offline: true, recipes: 100, labeling: true, financial: true,
+  crm: true, api: true, whatsapp: true, automations: true, support: 'priority',
+};
+
+const BUSINESS = {
+  ...PRO,
+  users: 20, clients: -1, checklists: -1, inspections: 500, companies: 10,
+  storage: '25GB', recipes: -1, contracts: true, training: true, whiteLabel: true,
 };
 
 const ENTERPRISE = {
-  ...FREE,
-  users: -1, clients: -1, checklists: -1, inspections: -1, companies: -1,
-  storage: '100GB', reports: 'full', signature: true, photos: true,
-  offline: true, recipes: -1, labeling: true, financial: true,
-  crm: true, contracts: true, training: true, api: true,
-  whiteLabel: true, support: 'dedicated',
+  ...BUSINESS,
+  users: -1, inspections: -1, companies: -1,
+  storage: '100GB', support: 'dedicated',
 };
 
 describe('hasFeature — matriz por plano', () => {
-  it('Starter NÃO libera módulos que não paga (bug antigo: liberava tudo)', () => {
-    expect(hasFeature(STARTER as any, 'crm', 'ADMIN', 'starter')).toBe(false);
-    expect(hasFeature(STARTER as any, 'training', 'ADMIN', 'starter')).toBe(false);
-    expect(hasFeature(STARTER as any, 'financial', 'ADMIN', 'starter')).toBe(false);
-    expect(hasFeature(STARTER as any, 'contracts', 'ADMIN', 'starter')).toBe(false);
-    expect(hasFeature(STARTER as any, 'labeling', 'ADMIN', 'starter')).toBe(false);
-    expect(hasFeature(STARTER as any, 'documents', 'ADMIN', 'starter')).toBe(true); // signature: true
+  it('START NÃO libera módulos que não paga (bug antigo: liberava tudo)', () => {
+    expect(hasFeature(START as any, 'crm', 'ADMIN', 'start')).toBe(false);
+    expect(hasFeature(START as any, 'training', 'ADMIN', 'start')).toBe(false);
+    expect(hasFeature(START as any, 'financial', 'ADMIN', 'start')).toBe(false);
+    expect(hasFeature(START as any, 'contracts', 'ADMIN', 'start')).toBe(false);
+    expect(hasFeature(START as any, 'labeling', 'ADMIN', 'start')).toBe(false);
+    expect(hasFeature(START as any, 'documents', 'ADMIN', 'start')).toBe(false); // signature: false
   });
 
-  it('Starter libera o que pagou', () => {
-    expect(hasFeature(STARTER as any, 'recipes', 'ADMIN', 'starter')).toBe(true); // 10
-    expect(hasFeature(STARTER as any, 'reports', 'ADMIN', 'starter')).toBe(true); // full
-    expect(hasFeature(STARTER as any, 'clients', 'ADMIN', 'starter')).toBe(true); // core
+  it('START libera o que pagou', () => {
+    expect(hasFeature(START as any, 'reports', 'ADMIN', 'start')).toBe(true); // basic
+    expect(hasFeature(START as any, 'clients', 'ADMIN', 'start')).toBe(true); // core
+    expect(hasFeature(START as any, 'photos', 'ADMIN', 'start')).toBe(true);
   });
 
-  it('Profissional libera os módulos avançados', () => {
-    expect(hasFeature(PROFESSIONAL as any, 'crm', 'ADMIN', 'professional')).toBe(true);
-    expect(hasFeature(PROFESSIONAL as any, 'training', 'ADMIN', 'professional')).toBe(true);
-    expect(hasFeature(PROFESSIONAL as any, 'financial', 'ADMIN', 'professional')).toBe(true);
-    expect(hasFeature(PROFESSIONAL as any, 'contracts', 'ADMIN', 'professional')).toBe(true);
-    expect(hasFeature(PROFESSIONAL as any, 'labeling', 'ADMIN', 'professional')).toBe(true);
-    expect(hasFeature(PROFESSIONAL as any, 'recipes', 'ADMIN', 'professional')).toBe(true); // -1
+  it('PRO libera os módulos avançados', () => {
+    expect(hasFeature(PRO as any, 'crm', 'ADMIN', 'pro')).toBe(true);
+    expect(hasFeature(PRO as any, 'financial', 'ADMIN', 'pro')).toBe(true);
+    expect(hasFeature(PRO as any, 'labeling', 'ADMIN', 'pro')).toBe(true);
+    expect(hasFeature(PRO as any, 'recipes', 'ADMIN', 'pro')).toBe(true); // 100
+    expect(hasFeature(PRO as any, 'documents', 'ADMIN', 'pro')).toBe(true); // signature: true
   });
 
-  it('Enterprise libera tudo, inclusive white label', () => {
+  it('BUSINESS libera contratos e white label; Enterprise libera tudo', () => {
+    expect(hasFeature(BUSINESS as any, 'contracts', 'ADMIN', 'business')).toBe(true);
+    expect(hasFeature(BUSINESS as any, 'training', 'ADMIN', 'business')).toBe(true);
+    expect(hasFeature(BUSINESS as any, 'whiteLabel', 'ADMIN', 'business')).toBe(true);
     expect(hasFeature(ENTERPRISE as any, 'crm', 'ADMIN', 'enterprise')).toBe(true);
-    expect(hasFeature(ENTERPRISE as any, 'training', 'ADMIN', 'enterprise')).toBe(true);
     expect(hasFeature(ENTERPRISE as any, 'documents', 'ADMIN', 'enterprise')).toBe(true);
   });
 
@@ -84,10 +87,10 @@ describe('hasFeature — matriz por plano', () => {
   });
 
   it('todos os módulos do MODULE_ACCESS respondem sem erro em qualquer plano', () => {
-    const plans = [FREE, STARTER, PROFESSIONAL, ENTERPRISE, undefined];
+    const plans = [FREE, START, PRO, BUSINESS, ENTERPRISE, undefined];
     for (const plan of plans) {
       for (const module of Object.keys(MODULE_ACCESS)) {
-        expect(typeof hasFeature(plan as any, module, 'ADMIN', 'starter')).toBe('boolean');
+        expect(typeof hasFeature(plan as any, module, 'ADMIN', 'start')).toBe('boolean');
       }
     }
   });

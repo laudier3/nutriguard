@@ -33,19 +33,19 @@ const channels = [
 
 const supportPlans = [
   {
-    plan: 'Starter',
+    plan: 'START',
     icon: Mail,
-    text: 'Suporte por email com resposta em até 24h úteis.',
+    text: 'Suporte padrão por email e chat, com resposta em até 24h úteis.',
   },
   {
-    plan: 'Profissional',
+    plan: 'PRO e BUSINESS',
     icon: MessageCircle,
-    text: 'Chat prioritário em horário comercial, dentro do painel.',
+    text: 'Suporte prioritário em horário comercial, dentro do painel.',
   },
   {
-    plan: 'Enterprise',
+    plan: 'ENTERPRISE',
     icon: Headphones,
-    text: 'Suporte 24/7 por chat e telefone, com gerente de conta dedicado.',
+    text: 'Suporte dedicado por chat e telefone, com gerente de conta exclusivo.',
   },
 ];
 

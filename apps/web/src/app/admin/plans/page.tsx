@@ -5,11 +5,14 @@ import { Tag, Plus } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
+// Fonte de verdade dos planos: apps/api/prisma/seed.ts (modelo Plan).
+// Aqui fica apenas a visão administrativa resumida da esteira atual.
 const mockPlans = [
-  { name: 'FREE', price: 'Grátis', users: 1, clients: 5, storage: '0.5 GB', active: true },
-  { name: 'STARTER', price: 'R$ 97/mês', users: 3, clients: 20, storage: '5 GB', active: true },
-  { name: 'PROFESSIONAL', price: 'R$ 247/mês', users: 10, clients: 100, storage: '50 GB', active: true },
-  { name: 'ENTERPRISE', price: 'R$ 497/mês', users: 999, clients: 9999, storage: '500 GB', active: true },
+  { name: 'FREE', price: 'Grátis', users: 1, clients: 10, inspections: 5, storage: '100 MB', active: true },
+  { name: 'START', price: 'R$ 59/mês', users: 1, clients: 20, inspections: 20, storage: '5 GB', active: true },
+  { name: 'PRO', price: 'R$ 129/mês', users: 5, clients: 200, inspections: 100, storage: '10 GB', active: true },
+  { name: 'BUSINESS', price: 'R$ 249/mês', users: 20, clients: 'Ilimitados', inspections: 500, storage: '25 GB', active: true },
+  { name: 'ENTERPRISE', price: 'A partir de R$ 499/mês', users: 'Ilimitados', clients: 'Ilimitados', inspections: 'Ilimitadas', storage: '100 GB', active: true },
 ];
 
 export default function AdminPlansPage() {
@@ -23,7 +26,7 @@ export default function AdminPlansPage() {
         <Button size="sm"><Plus className="h-4 w-4 mr-2" />Novo Plano</Button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {mockPlans.map((plan) => (
           <Card key={plan.name}>
             <CardContent className="p-6">
@@ -38,7 +41,7 @@ export default function AdminPlansPage() {
               </div>
               <div className="space-y-2 text-sm text-muted-foreground">
                 <p>{plan.users} usuários · {plan.clients} clientes</p>
-                <p>{plan.storage} de armazenamento</p>
+                <p>{plan.inspections} inspeções/mês · {plan.storage} de armazenamento</p>
               </div>
               <div className="mt-4 flex gap-2">
                 <Button variant="outline" size="sm" className="flex-1">Editar</Button>

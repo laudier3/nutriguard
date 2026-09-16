@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 /**
  * Widget flutuante do Assistente NutriGuards — montado no layout raiz.
  * Exclusivo para assinantes: só renderiza para usuários logados com
- * plano pago (Starter, Profissional, Enterprise) ou SUPER_ADMIN.
+ * plano pago (START, PRO, BUSINESS, ENTERPRISE) ou SUPER_ADMIN.
  * Usuários Free e visitantes anônimos não veem o FAB nem o painel.
  *
  * data-no-loading em tudo: o TopLoader ignora cliques aqui dentro

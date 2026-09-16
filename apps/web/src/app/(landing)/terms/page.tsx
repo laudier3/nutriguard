@@ -22,7 +22,7 @@ const sections = [
   },
   {
     title: '4. Planos, Pagamentos e Teste Grátis',
-    content: 'Os planos e preços vigentes estão descritos na página de planos e podem ser reajustados mediante aviso prévio. O teste grátis de 7 dias não exige cartão de crédito e dá acesso ao plano Profissional. Ao contratar, o valor é cobrado conforme o ciclo escolhido (mensal ou anual) e renovado automaticamente até o cancelamento. O não pagamento pode resultar em suspensão temporária da conta, sem perda dos dados por até 30 dias.',
+    content: 'Os planos e preços vigentes estão descritos na página de planos e podem ser reajustados mediante aviso prévio. O teste grátis de 7 dias não exige cartão de crédito e dá acesso aos recursos do plano PRO. Ao contratar, o valor é cobrado conforme o ciclo escolhido (mensal ou anual) e renovado automaticamente até o cancelamento. No plano anual vale a regra "pague 10 meses e use por 12". O não pagamento pode resultar em suspensão temporária da conta, sem perda dos dados por até 30 dias.',
   },
   {
     title: '5. Cancelamento',

@@ -137,8 +137,9 @@ describe('AuthService — sessões', () => {
     it('mapeia o limite por plano (sem plano = FREE = 2)', () => {
       expect(AuthService.getSessionLimit(null)).toBe(2);
       expect(AuthService.getSessionLimit('FREE')).toBe(2);
-      expect(AuthService.getSessionLimit('STARTER')).toBe(4);
-      expect(AuthService.getSessionLimit('PROFESSIONAL')).toBe(5);
+      expect(AuthService.getSessionLimit('START')).toBe(3);
+      expect(AuthService.getSessionLimit('PRO')).toBe(4);
+      expect(AuthService.getSessionLimit('BUSINESS')).toBe(5);
       expect(AuthService.getSessionLimit('ENTERPRISE')).toBe(6);
       expect(AuthService.getSessionLimit('PLANO-DESCONHECIDO')).toBe(2);
     });
@@ -186,11 +187,11 @@ describe('AuthService — sessões', () => {
       expect(prisma.session.create).toHaveBeenCalledTimes(1);
     });
 
-    it('plano STARTER: rejeita com 4 sessões ativas e permite com 3', async () => {
+    it('plano START: rejeita com 3 sessões ativas e permite com 2', async () => {
       const realHash = require('bcryptjs').hashSync('senha-ok', 4);
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user-1',
-        email: 'starter@email.com',
+        email: 'start@email.com',
         passwordHash: realHash,
         status: 'ACTIVE',
         role: 'ADMIN',
@@ -199,22 +200,22 @@ describe('AuthService — sessões', () => {
         twoFactorEnabled: false,
       });
       (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
-        plan: { id: 'plan-1', name: 'Básico', slug: 'basico', plan: 'STARTER', features: {} },
+        plan: { id: 'plan-1', name: 'START', slug: 'start', plan: 'START', features: {} },
       });
 
-      // 4 ativas → limite atingido
-      (prisma.session.count as jest.Mock).mockResolvedValue(4);
+      // 3 ativas → limite atingido
+      (prisma.session.count as jest.Mock).mockResolvedValue(3);
       await expect(
-        service.login({ email: 'starter@email.com', password: 'senha-ok' }, '1.1.1.1', 'Chrome'),
+        service.login({ email: 'start@email.com', password: 'senha-ok' }, '1.1.1.1', 'Chrome'),
       ).rejects.toThrow(ForbiddenException);
 
-      // 3 ativas → permitido
-      (prisma.session.count as jest.Mock).mockResolvedValue(3);
+      // 2 ativas → permitido
+      (prisma.session.count as jest.Mock).mockResolvedValue(2);
       (prisma.session.create as jest.Mock).mockResolvedValue({ id: 's1' });
       (prisma.refreshToken.create as jest.Mock).mockResolvedValue({ id: 'r1' });
       (prisma.user.update as jest.Mock).mockResolvedValue({});
 
-      const result: any = await service.login({ email: 'starter@email.com', password: 'senha-ok' }, '1.1.1.1', 'Chrome');
+      const result: any = await service.login({ email: 'start@email.com', password: 'senha-ok' }, '1.1.1.1', 'Chrome');
       expect(result.accessToken).toBe('mock-token');
     });
 
@@ -222,7 +223,7 @@ describe('AuthService — sessões', () => {
       const realHash = require('bcryptjs').hashSync('senha-ok', 4);
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user-1',
-        email: 'premium@email.com',
+        email: 'enterprise@email.com',
         passwordHash: realHash,
         status: 'ACTIVE',
         role: 'ADMIN',
@@ -231,12 +232,12 @@ describe('AuthService — sessões', () => {
         twoFactorEnabled: false,
       });
       (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
-        plan: { id: 'plan-2', name: 'Premium', slug: 'premium', plan: 'ENTERPRISE', features: {} },
+        plan: { id: 'plan-2', name: 'ENTERPRISE', slug: 'enterprise', plan: 'ENTERPRISE', features: {} },
       });
       (prisma.session.count as jest.Mock).mockResolvedValue(6);
 
       await expect(
-        service.login({ email: 'premium@email.com', password: 'senha-ok' }, '1.1.1.1', 'Chrome'),
+        service.login({ email: 'enterprise@email.com', password: 'senha-ok' }, '1.1.1.1', 'Chrome'),
       ).rejects.toThrow(ForbiddenException);
     });
   });

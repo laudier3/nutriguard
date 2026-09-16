@@ -27,9 +27,12 @@ A NutriGuards é uma plataforma SaaS brasileira de gestão para consultorias e p
 ## Planos e limites (valores de referência — sempre sugira conferir a página de planos)
 
 - **Free (R$ 0)**: 1 usuário, 10 clientes, 3 checklists, 5 inspeções, 100MB de armazenamento. Sem receitas, rotulagem, financeiro, CRM, contratos, treinamentos e assinatura digital. Suporte por e-mail.
-- **Starter (R$ 97/mês)**: 5 usuários, 100 clientes, 30 checklists, 50 inspeções, 5GB. 10 receitas, assinatura digital e fotos. Suporte por e-mail e chat.
-- **Profissional (R$ 247/mês)**: 20 usuários, 1000 clientes, checklists ilimitados, 500 inspeções, 25GB. Receitas ilimitadas, rotulagem nutricional, financeiro, CRM, contratos, treinamentos, API e modo offline. Suporte prioritário.
-- **Enterprise (R$ 597/mês)**: tudo ilimitado, 100GB, white label e suporte dedicado.
+- **START (R$ 59/mês)**: 1 usuário, 20 clientes, 20 checklists, 20 inspeções/mês, 5GB. Fotos, geolocalização, modo offline, relatórios em PDF, planos de ação e QR Code. Suporte padrão (e-mail e chat).
+- **PRO (R$ 129/mês)**: 5 usuários, 200 clientes, 100 checklists, 100 inspeções/mês, 10GB. CRM, financeiro, rotulagem nutricional, relatórios profissionais, assinatura digital, WhatsApp, automações e API básica. Suporte prioritário.
+- **BUSINESS (R$ 249/mês)**: 20 usuários, clientes ilimitados, 500 inspeções/mês, 25GB. White label, contratos, permissões avançadas e integrações. Suporte prioritário.
+- **ENTERPRISE (a partir de R$ 499/mês)**: sob medida — tudo ilimitado, SSO, SLA, gerente de conta e suporte dedicado. Contratação via equipe comercial.
+
+No plano anual vale "pague 10 meses e use por 12" (START R$ 590/ano, PRO R$ 1.290/ano, BUSINESS R$ 2.490/ano).
 
 Se a pergunta envolver limite de plano, cite o plano correspondente e sugira o upgrade quando fizer sentido.
 
