@@ -4,21 +4,16 @@ import { Plus, Trash2, Lock } from 'lucide-react';
 import type {
   SheetTemplate, SheetContent, SheetFieldDef, SheetColumnDef, CellValue, SheetTableDef,
 } from '@/lib/sheet-types';
+import { formatCellValue } from '@/lib/sheet-utils';
+
+// Re-export do helper imutável para as páginas (editor e link público).
+export { applyAddress } from '@/lib/sheet-utils';
 
 // ===================================================================
 // Renderização de planilha: seções com campos e tabelas.
 // Usado pelo editor autenticado e pela página pública (link).
 // Células calculadas/protegidas nunca recebem input.
 // ===================================================================
-
-export function formatCellValue(value: CellValue): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
-  if (typeof value === 'number') {
-    return value.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
-  }
-  return String(value);
-}
 
 const inputBaseClass =
   'w-full min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-sm ' +
@@ -310,26 +305,7 @@ function CellInput({
 }
 
 /**
- * Aplica uma alteração de célula em uma cópia imutável do conteúdo.
- * Células calculadas são sobrescritas pela reavaliação do servidor.
+ * Mutação otimista: o servidor reavalia e devolve o conteúdo definitivo.
+ * applyAddress vive em @/lib/sheet-utils (puro, testável no vitest).
  */
-export function applyAddress(
-  content: SheetContent,
-  address: string,
-  value: unknown,
-): SheetContent {
-  const parts = address.split(':');
-  const next: SheetContent = {
-    fields: { ...content.fields },
-    tables: Object.fromEntries(
-      Object.entries(content.tables).map(([k, v]) => [k, { rows: v.rows.map((r) => ({ ...r })) }]),
-    ),
-  };
-  if (parts.length === 2 && parts[0] === 'field') {
-    next.fields[parts[1]] = value as CellValue;
-  } else if (parts.length === 4 && parts[0] === 'cell') {
-    const table = next.tables[parts[1]];
-    if (table) table.rows[Number(parts[2])][parts[3]] = value as CellValue;
-  }
-  return next;
-}
+
