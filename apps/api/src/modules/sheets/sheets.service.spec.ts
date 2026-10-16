@@ -1,0 +1,400 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { SheetsService } from './sheets.service';
+import { buildSheetContent, evaluateSheet } from './sheet-engine';
+import { getTemplate } from './templates';
+import type { SheetContent } from './sheets.types';
+
+const SECRET = 'nutriguard-share'; // default quando SHEET_SHARE_SECRET não está definido
+const hash = (token: string) => createHash('sha256').update(`${SECRET}:${token}`).digest('hex');
+
+const TEMPLATE = getTemplate('controle-temperatura-equipamentos')!;
+
+function makeSheet(overrides: Record<string, unknown> = {}) {
+  const content = buildSheetContent(TEMPLATE);
+  const evaluated = evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) });
+  return {
+    id: 'sheet-1',
+    companyId: 'company-a',
+    clientId: null,
+    templateId: TEMPLATE.id,
+    templateVersion: TEMPLATE.version,
+    category: TEMPLATE.category,
+    name: `${TEMPLATE.name} — 16/10/2026`,
+    referenceDate: new Date(2026, 9, 16),
+    referenceEndAt: null,
+    period: 'daily',
+    unitName: null,
+    responsibleName: 'Maria',
+    verifiedByName: null,
+    content: evaluated.content,
+    meta: evaluated.meta,
+    status: 'OPEN',
+    version: 1,
+    lockedAt: null,
+    closedAt: null,
+    createdById: 'user-1',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+function makeService(prismaMock: Record<string, any>) {
+  return new SheetsService(prismaMock as any, {} as any);
+}
+
+const prismaFor = () => ({
+  company: { findFirst: jest.fn(), findUnique: jest.fn() },
+  client: { findFirst: jest.fn() },
+  sheet: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
+  sheetVersion: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
+  sheetShare: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+  auditLog: { create: jest.fn() },
+});
+
+// ===================================================================
+// Catálogo
+// ===================================================================
+
+describe('SheetsService: catálogo', () => {
+  it('expõe os 26 modelos e lança NotFound para modelo inexistente', () => {
+    const service = makeService(prismaFor());
+    const catalog = service.getCatalog();
+    expect(catalog.templates).toHaveLength(26);
+    expect(() => service.getTemplateDetail('nao-existe')).toThrow(NotFoundException);
+  });
+});
+
+// ===================================================================
+// Geração (sem dados inventados, deduplicação, isolamento de cliente)
+// ===================================================================
+
+describe('SheetsService: geração de planilhas', () => {
+  const dto = { templateId: TEMPLATE.id, referenceDate: '2026-10-16', unitName: 'Cozinha 1', responsibleName: 'Maria' };
+
+  it('gera conteúdo vazio (nenhuma medição inventada), cria versão 1 e audita', async () => {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    prisma.sheet.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, id: 'sheet-new' }));
+    prisma.sheetVersion.create.mockResolvedValue({ id: 'v1' });
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    const result = await service.generate('company-a', 'user-1', dto as any);
+
+    // sem empresa falsa: não busca a primeira empresa quando companyId existe
+    expect(prisma.company.findFirst).not.toHaveBeenCalled();
+
+    // conteúdo gerado sem dados inventados
+    const content = result.content as SheetContent;
+    expect(content.fields.equipamento ?? null).toBeNull();
+    expect(content.fields.tipo_equipamento ?? null).toBeNull();
+    for (const row of content.tables.leituras_tab.rows) {
+      expect(Object.values(row).every((v) => v === null || v === undefined)).toBe(true);
+    }
+    expect(result.name).toContain(TEMPLATE.name);
+    expect(result.name).toContain('16/10/2026');
+
+    // versão 1 + auditoria CREATE
+    expect(prisma.sheetVersion.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ version: 1, changes: 'Geração inicial' }) }),
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: 'CREATE', resource: 'sheets' }) }),
+    );
+  });
+
+  it('SUPER_ADMIN (sem companyId) associa à primeira empresa', async () => {
+    const prisma = prismaFor();
+    prisma.company.findFirst.mockResolvedValue({ id: 'first-company' });
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    prisma.sheet.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, id: 'sheet-new' }));
+    prisma.sheetVersion.create.mockResolvedValue({});
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    await service.generate(null, 'user-1', dto as any);
+
+    expect(prisma.sheet.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ companyId: 'first-company' }) }),
+    );
+  });
+
+  it('rejeita cliente de outra empresa (isolamento)', async () => {
+    const prisma = prismaFor();
+    prisma.client.findFirst.mockResolvedValue(null); // não pertence à empresa
+    const service = makeService(prisma);
+    await expect(
+      service.generate('company-a', 'user-1', { ...dto, clientId: 'client-de-outra-empresa' } as any),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.client.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: 'client-de-outra-empresa', companyId: 'company-a' }) }),
+    );
+  });
+
+  it('impede regenerar a mesma planilha no mesmo período (409)', async () => {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue({ id: 'dup' });
+    const service = makeService(prisma);
+    await expect(service.generate('company-a', 'user-1', dto as any)).rejects.toThrow(ConflictException);
+    // dedup considera empresa + modelo + data + unidade
+    expect(prisma.sheet.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: 'company-a',
+          templateId: TEMPLATE.id,
+          status: { not: 'ARCHIVED' },
+        }),
+      }),
+    );
+  });
+
+  it('valida período, unidade e responsável obrigatórios', async () => {
+    const prisma = prismaFor();
+    const service = makeService(prisma);
+    await expect(service.generate('company-a', 'u', { ...dto, period: 'mensal' } as any)).rejects.toThrow('não é válido');
+    await expect(service.generate('company-a', 'u', { ...dto, unitName: undefined, responsibleName: 'X' } as any)).rejects.toThrow('unidade');
+    await expect(service.generate('company-a', 'u', { ...dto, responsibleName: undefined } as any)).rejects.toThrow('responsável');
+  });
+});
+
+// ===================================================================
+// Isolamento por empresa (IDOR/BOLA)
+// ===================================================================
+
+describe('SheetsService: isolamento por empresa (IDOR/BOLA)', () => {
+  it('restringe findById ao companyId do token; SUPER_ADMIN sem filtro', async () => {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    const service = makeService(prisma);
+
+    await expect(service.findById('sheet-x', 'company-b')).rejects.toThrow(NotFoundException);
+    expect(prisma.sheet.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'sheet-x', companyId: 'company-b' } }));
+
+    await expect(service.findById('sheet-x', null)).rejects.toThrow(NotFoundException);
+    expect(prisma.sheet.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'sheet-x' } }));
+  });
+
+  it('updateCells de planilha de outra empresa → 404, sem aplicar nada', async () => {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    const service = makeService(prisma);
+    await expect(
+      service.updateCells('sheet-x', 'company-b', 'u', { updates: [{ address: 'field:equipamento', value: 'X' }] } as any),
+    ).rejects.toThrow(NotFoundException);
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+  });
+});
+
+// ===================================================================
+// Edição com validação no servidor
+// ===================================================================
+
+describe('SheetsService: edição de células', () => {
+  it('valida TODAS as células antes de aplicar qualquer mudança (tudo ou nada)', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    const service = makeService(prisma);
+
+    await expect(
+      service.updateCells(sheet.id, 'company-a', 'u', {
+        updates: [
+          { address: 'cell:leituras_tab:0:temperatura', value: 12 },
+          { address: 'cell:leituras_tab:0:peso_liquido', value: 99 }, // coluna inexistente
+        ],
+      } as any),
+    ).rejects.toThrow(BadRequestException);
+    // nada foi gravado
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+  });
+
+  it('aplica atualização válida e reavalia alertas no servidor', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    const service = makeService(prisma);
+
+    const result = await service.updateCells(sheet.id, 'company-a', 'u', {
+      updates: [
+        { address: 'field:tipo_equipamento', value: 'Geladeira' },
+        { address: 'cell:leituras_tab:0:temperatura', value: 12 },
+      ],
+    } as any);
+
+    const updateCall = prisma.sheet.update.mock.calls[0][0];
+    expect(updateCall.data.content.fields.tipo_equipamento).toBe('Geladeira');
+    // alerta de limite gerado no servidor (12 > 5)
+    expect(updateCall.data.meta.alerts.some((a: any) => /acima do máximo de 5/.test(a.message))).toBe(true);
+    expect(result.meta.alerts.length).toBeGreaterThan(0);
+  });
+
+  it('rejeita edição em planilha encerrada ou arquivada', async () => {
+    const prisma = prismaFor();
+    const closed = makeSheet({ status: 'CLOSED' });
+    prisma.sheet.findFirst.mockResolvedValue(closed);
+    const service = makeService(prisma);
+    await expect(
+      service.updateCells(closed.id, 'company-a', 'u', { updates: [{ address: 'field:equipamento', value: 'X' }] } as any),
+    ).rejects.toThrow('encerrada');
+  });
+});
+
+// ===================================================================
+// Versões
+// ===================================================================
+
+describe('SheetsService: salvar e versões', () => {
+  it('save incrementa a versão e cria snapshot no histórico', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet({ version: 3 });
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    const service = makeService(prisma);
+
+    await service.save(sheet.id, 'company-a', 'u', { changes: 'Preenchimento diário' } as any);
+
+    expect(prisma.sheet.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ version: 4 }) }),
+    );
+    expect(prisma.sheetVersion.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ version: 4, changes: 'Preenchimento diário' }) }),
+    );
+  });
+});
+
+// ===================================================================
+// Compartilhamento
+// ===================================================================
+
+describe('SheetsService: compartilhamento (hash, revogação, expiração)', () => {
+  it('armazena apenas o hash do token e retorna o token somente na criação', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheetShare.create.mockImplementation(({ data }: any) =>
+      Promise.resolve({ id: 'share-1', createdAt: new Date(), revokedAt: null, ...data }),
+    );
+    const service = makeService(prisma);
+
+    const created = await service.createShare(sheet.id, 'company-a', 'u', { role: 'EDIT' } as any);
+
+    // token retornado: texto claro, 32 caracteres base64url
+    expect(created.token).toBeDefined();
+    expect(created.token.length).toBeGreaterThanOrEqual(30);
+
+    // armazenado apenas o hash (sha256 do segredo + token) — nunca o token puro
+    const createCall = prisma.sheetShare.create.mock.calls[0][0];
+    expect(createCall.data.tokenHash).toBe(hash(created.token));
+    expect(createCall.data.tokenHash).not.toContain(created.token);
+  });
+
+  it('listShares nunca expõe token nem tokenHash', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheetShare.findMany.mockResolvedValue([
+      {
+        id: 's1', role: 'VIEW', expiresAt: null, revokedAt: null,
+        createdAt: new Date(), tokenHash: 'hash-secreto-que-nao-pode-vazar',
+      },
+    ]);
+    const service = makeService(prisma);
+
+    const result = await service.listShares(sheet.id, 'company-a');
+    const share = (result as any).data[0];
+    expect(share.tokenHash).toBeUndefined();
+    expect(share.token).toBeUndefined();
+    expect(share.active).toBe(true);
+  });
+
+  it('link revogado → NotFound; link expirado → Forbidden', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+
+    // revogado
+    prisma.sheetShare.findFirst.mockResolvedValue({ id: 's1', sheetId: sheet.id, role: 'VIEW', expiresAt: null, revokedAt: new Date() });
+    const service = makeService(prisma);
+    await expect(service.getSharedSheet('token-revogado')).rejects.toThrow(NotFoundException);
+
+    // expirado
+    prisma.sheetShare.findFirst.mockResolvedValue({
+      id: 's2', sheetId: sheet.id, role: 'VIEW',
+      expiresAt: new Date(Date.now() - 1000), revokedAt: null,
+    });
+    await expect(service.getSharedSheet('token-expirado')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('getSharedSheet consulta o hash e expõe apenas nome e CNPJ da empresa', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    const share = { id: 's1', sheetId: sheet.id, role: 'VIEW' as const, expiresAt: null, revokedAt: null, createdAt: new Date(), createdById: null };
+    prisma.sheetShare.findFirst.mockResolvedValue(share);
+    prisma.sheet.findUnique.mockResolvedValue(sheet);
+    prisma.company.findUnique.mockResolvedValue({ name: 'Cozinha Ltda', cnpj: '123' });
+    const service = makeService(prisma);
+
+    const result = await service.getSharedSheet('token-valido');
+    expect(prisma.sheetShare.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { tokenHash: hash('token-valido'), revokedAt: null } }),
+    );
+    expect(prisma.company.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { name: true, cnpj: true } }),
+    );
+    expect((result as any).company).toEqual({ name: 'Cozinha Ltda', cnpj: '123' });
+  });
+
+  it('link VIEW não edita; sem responsável exige authorName; encerrada não aceita edição', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet(); // responsável 'Maria' preenchido
+    const share = { id: 's1', sheetId: sheet.id, role: 'VIEW' as const, expiresAt: null, revokedAt: null, createdAt: new Date(), createdById: 'user-1' };
+    prisma.sheetShare.findFirst.mockResolvedValue(share);
+    prisma.sheet.findUnique.mockResolvedValue(sheet);
+    const service = makeService(prisma);
+
+    // VIEW → 403
+    await expect(
+      service.updateSharedCells('tok', { updates: [{ address: 'field:equipamento', value: 'X' }] } as any),
+    ).rejects.toThrow(ForbiddenException);
+
+    // EDIT, mas planilha encerrada → 400
+    const closed = makeSheet({ status: 'CLOSED' });
+    prisma.sheetShare.findFirst.mockResolvedValue({ ...share, role: 'EDIT' });
+    prisma.sheet.findUnique.mockResolvedValue(closed);
+    await expect(
+      service.updateSharedCells('tok', { updates: [{ address: 'field:equipamento', value: 'X' }] } as any),
+    ).rejects.toThrow('encerrada');
+
+    // EDIT + aberta, mas sem responsável e sem authorName → 400
+    const noResp = makeSheet({ responsibleName: null });
+    prisma.sheet.findUnique.mockResolvedValue(noResp);
+    await expect(
+      service.updateSharedCells('tok', { updates: [{ address: 'field:equipamento', value: 'X' }] } as any),
+    ).rejects.toThrow('authorName');
+  });
+
+  it('edição via link registra auditoria SHARE_EDIT com o autor', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet({ responsibleName: null });
+    const share = { id: 's1', sheetId: sheet.id, role: 'EDIT' as const, expiresAt: null, revokedAt: null, createdAt: new Date(), createdById: 'user-1' };
+    prisma.sheetShare.findFirst.mockResolvedValue(share);
+    prisma.sheet.findUnique.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    const service = makeService(prisma);
+
+    const result = await service.updateSharedCells('tok', {
+      updates: [{ address: 'field:equipamento', value: 'Geladeira 2' }],
+      authorName: 'Visitante Ana',
+    } as any);
+
+    expect(result.responsibleName).toBe('Visitante Ana');
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'SHARE_EDIT', resourceId: sheet.id, resource: 'sheets' }),
+      }),
+    );
+  });
+});

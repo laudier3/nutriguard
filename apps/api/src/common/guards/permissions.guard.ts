@@ -159,6 +159,7 @@ export class PermissionsGuard {
         crm: ['create', 'read', 'update'],
         contracts: ['create', 'read', 'update'],
         training: ['create', 'read', 'update'],
+        sheets: ['create', 'read', 'update', 'delete'],
       },
       CONSULTANT: {
         clients: ['create', 'read', 'update', 'delete'],
@@ -172,6 +173,7 @@ export class PermissionsGuard {
         crm: ['create', 'read', 'update'],
         contracts: ['create', 'read', 'update'],
         training: ['read'],
+        sheets: ['create', 'read', 'update', 'delete'],
       },
       EMPLOYEE: {
         clients: ['read'],
@@ -181,6 +183,7 @@ export class PermissionsGuard {
         inventory: ['read', 'update'],
         documents: ['read'],
         training: ['read'],
+        sheets: ['create', 'read', 'update'],
       },
       CLIENT: {
         inspections: ['read'],
@@ -188,6 +191,7 @@ export class PermissionsGuard {
         reports: ['read'],
         documents: ['read'],
         training: ['read'],
+        sheets: ['read'],
       },
     };
 

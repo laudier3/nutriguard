@@ -29,6 +29,7 @@ import { LabelingModule } from './modules/labeling/labeling.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { SearchModule } from './modules/search/search.module';
 import { NewsletterModule } from './modules/newsletter/newsletter.module';
+import { SheetsModule } from './modules/sheets/sheets.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { NewsletterModule } from './modules/newsletter/newsletter.module';
     ChatModule,
     SearchModule,
     NewsletterModule,
+    SheetsModule,
   ],
 })
 export class AppModule {}

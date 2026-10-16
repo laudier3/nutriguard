@@ -298,6 +298,7 @@ model Company {
   auditLogs       AuditLog[]
   notifications   Notification[]
   emailTemplates  EmailTemplate[]
+  sheets          Sheet[]
 
   @@index([slug])
   @@index([status])
@@ -352,6 +353,8 @@ model User {
   assignedInspections Inspection[]     @relation("Inspector")
   conductedTrainings  Enrollment[]
   createdDocuments    Document[]       @relation("DocumentCreator")
+  createdSheets       Sheet[]          @relation("SheetCreator")
+  createdSheetShares  SheetShare[]     @relation("SheetShareCreator")
   auditLogs          AuditLog[]
   affiliate          Affiliate?
   leads              Lead[]            @relation("LeadAssignee")
@@ -460,6 +463,7 @@ model Client {
   leads             Lead[]
   transactions      Transaction[]
   clientChecklists  ClientChecklist[]
+  sheets            Sheet[]
 
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -1848,4 +1852,104 @@ model Banner {
 
   @@index([position])
   @@index([isActive])
+}
+
+// ===================================================================
+// BUSINESS: SHEETS (Planilhas inteligentes para consultoria/UAN)
+// ===================================================================
+
+enum SheetStatus {
+  OPEN
+  CLOSED
+  ARCHIVED
+}
+
+enum SheetShareRole {
+  VIEW
+  EDIT
+}
+
+model Sheet {
+  id              String      @id @default(uuid())
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId        String?
+  client          Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  // Modelo
+  templateId      String
+  templateVersion Int         @default(1)
+  category        String
+  name            String
+
+  // Período de referência
+  referenceDate   DateTime
+  referenceEndAt  DateTime?
+  period          String      @default("daily") // daily | weekly | monthly | custom
+
+  // Identificação / responsáveis
+  unitName        String?
+  responsibleName String?
+  responsibleId   String?
+  verifiedByName  String?
+
+  // Conteúdo estruturado do documento (seções, tabelas, células)
+  content         Json
+  meta            Json?
+
+  // Status / fluxo
+  status          SheetStatus @default(OPEN)
+  version         Int         @default(1)
+  lockedAt        DateTime?
+  closedAt        DateTime?
+
+  createdById     String?
+  createdBy       User?       @relation("SheetCreator", fields: [createdById], references: [id])
+
+  versions        SheetVersion[]
+  shares          SheetShare[]
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([companyId, templateId, referenceDate])
+  @@index([companyId, status])
+  @@index([companyId, category])
+  @@index([clientId])
+  @@index([createdAt])
+}
+
+model SheetVersion {
+  id          String   @id @default(uuid())
+  sheetId     String
+  sheet       Sheet    @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+
+  version     Int
+  content     Json
+  meta        Json?
+  changes     String?
+  createdById String?
+
+  createdAt   DateTime @default(now())
+
+  @@unique([sheetId, version])
+  @@index([sheetId])
+}
+
+model SheetShare {
+  id          String         @id @default(uuid())
+  sheetId     String
+  sheet       Sheet          @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+
+  tokenHash   String         @unique
+  role        SheetShareRole @default(VIEW)
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdById String?
+  createdBy   User?          @relation("SheetShareCreator", fields: [createdById], references: [id])
+
+  createdAt   DateTime       @default(now())
+
+  @@index([sheetId])
+  @@index([expiresAt])
 }

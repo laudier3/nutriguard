@@ -74,6 +74,7 @@ export const MODULE_ACCESS: Record<string, ModuleAccess> = {
   inspections:     { feature: null,            always: true },
   reports:         { feature: 'reports',       always: false },
   documents:       { feature: 'signature',     always: false },
+  sheets:          { feature: null,            always: true },
 
   // Ferramentas — bloqueadas por feature flag
   recipes:         { feature: 'recipes',       always: false },

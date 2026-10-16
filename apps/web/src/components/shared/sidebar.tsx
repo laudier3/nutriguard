@@ -10,7 +10,7 @@ import {
   Tag, Truck, Package, DollarSign,
   LineChart, FileSignature, GraduationCap, CreditCard,
   Bell, Settings, ChevronLeft, ChevronRight,
-  Shield, Lock, X, HelpCircle, type LucideIcon
+  Shield, Lock, X, HelpCircle, Table2, type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/auth-store';
@@ -36,6 +36,7 @@ const mainNavItems: NavItem[] = [
   { label: 'Inspeções', href: '/inspections', icon: SearchCheck },
   { label: 'Relatórios', href: '/reports', icon: FileText, feature: 'reports' },
   { label: 'Documentos', href: '/documents', icon: FileCheck, feature: 'signature' },
+  { label: 'Planilhas', href: '/sheets', icon: Table2 },
 ];
 
 const toolsNavItems: NavItem[] = [

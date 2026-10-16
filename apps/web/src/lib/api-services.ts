@@ -639,6 +639,65 @@ export const adminApi = {
 };
 
 // ---------------------------------------------------------------------------
+// Sheets (Planilhas Inteligentes)
+// ---------------------------------------------------------------------------
+export const sheetsApi = {
+  getAll: (params?: any) => api.get('/sheets', { params }),
+
+  getTemplates: () => api.get('/sheets/templates'),
+
+  getTemplate: (id: string) => api.get(`/sheets/templates/${id}`),
+
+  generate: (data: any) => api.post('/sheets', data),
+
+  getById: (id: string) => api.get(`/sheets/${id}`),
+
+  updateCells: (id: string, updates: any[]) =>
+    api.patch(`/sheets/${id}/cells`, { updates }),
+
+  save: (id: string, data?: any) => api.post(`/sheets/${id}/save`, data ?? {}),
+
+  addRows: (id: string, table: string, count = 1) =>
+    api.post(`/sheets/${id}/rows`, { table, count }),
+
+  removeRow: (id: string, table: string, rowIndex: number) =>
+    api.delete(`/sheets/${id}/rows`, { data: { table, rowIndex } }),
+
+  updateMeta: (id: string, data: any) => api.patch(`/sheets/${id}`, data),
+
+  close: (id: string) => api.post(`/sheets/${id}/close`),
+
+  reopen: (id: string) => api.post(`/sheets/${id}/reopen`),
+
+  archive: (id: string) => api.post(`/sheets/${id}/archive`),
+
+  duplicate: (id: string, data: any) => api.post(`/sheets/${id}/duplicate`, data),
+
+  getVersions: (id: string) => api.get(`/sheets/${id}/versions`),
+
+  getVersion: (id: string, version: number) => api.get(`/sheets/${id}/versions/${version}`),
+
+  restoreVersion: (id: string, version: number) =>
+    api.post(`/sheets/${id}/restore`, { version }),
+
+  createShare: (id: string, data: any) => api.post(`/sheets/${id}/shares`, data),
+
+  listShares: (id: string) => api.get(`/sheets/${id}/shares`),
+
+  revokeShare: (id: string, shareId: string) =>
+    api.delete(`/sheets/${id}/shares/${shareId}`),
+
+  export: (id: string, format: 'xlsx' | 'pdf' | 'csv') =>
+    api.get(`/sheets/${id}/export/${format}`, { responseType: 'blob' }),
+
+  // Acesso público via link
+  getShared: (token: string) => api.get(`/sheets/shared/${token}`),
+
+  updateShared: (token: string, data: any) =>
+    api.patch(`/sheets/shared/${token}/cells`, data),
+};
+
+// ---------------------------------------------------------------------------
 // Aggregated export for convenience
 // ---------------------------------------------------------------------------
 export const apiServices = {
@@ -663,4 +722,5 @@ export const apiServices = {
   notifications: notificationsApi,
   upload: uploadApi,
   admin: adminApi,
+  sheets: sheetsApi,
 };

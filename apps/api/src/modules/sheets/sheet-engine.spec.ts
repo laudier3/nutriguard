@@ -1,0 +1,620 @@
+import {
+  toNumber, buildSheetContent, evaluateSheet, validateCellUpdate,
+  validateAddRows, validateRemoveRow, addRows, removeRow, parseLocalDate,
+} from './sheet-engine';
+import { SHEET_TEMPLATES, getTemplate } from './templates';
+import type { SheetContent } from './sheets.types';
+
+const tpl = (id: string) => {
+  const template = getTemplate(id);
+  if (!template) throw new Error(`Template não encontrado: ${id}`);
+  return template;
+};
+
+// ===================================================================
+// toNumber — tolerância a vírgula e valores inválidos
+// ===================================================================
+
+describe('sheet-engine: toNumber', () => {
+  it('converte string com vírgula decimal (padrão brasileiro)', () => {
+    expect(toNumber('12,5')).toBe(12.5);
+    expect(toNumber('1.250,75')).toBe(1250.75);
+  });
+
+  it('aceita número e string com ponto', () => {
+    expect(toNumber(7)).toBe(7);
+    expect(toNumber('3.5')).toBe(3.5);
+  });
+
+  it('retorna null para valores inválidos e vazios', () => {
+    expect(toNumber('abc')).toBeNull();
+    expect(toNumber('')).toBeNull();
+    expect(toNumber(null)).toBeNull();
+    expect(toNumber(undefined as unknown as string)).toBeNull();
+    expect(toNumber(true)).toBeNull();
+  });
+});
+
+describe('sheet-engine: parseLocalDate (fuso horário)', () => {
+  it('AAAA-MM-DD vira meia-noite LOCAL, sem deslocar o dia (regressão de fuso)', () => {
+    const d = parseLocalDate('2026-10-16')!;
+    expect(d.getFullYear()).toBe(2026);
+    expect(d.getMonth()).toBe(9);
+    expect(d.getDate()).toBe(16);
+    expect(d.getHours()).toBe(0);
+  });
+
+  it('rejeita formato inválido', () => {
+    expect(parseLocalDate('16/10/2026')).toBeNull();
+    expect(parseLocalDate('abc')).toBeNull();
+  });
+});
+
+// ===================================================================
+// buildSheetContent — geração sem dados inventados
+// ===================================================================
+
+describe('sheet-engine: buildSheetContent (sem dados inventados)', () => {
+  it.each(SHEET_TEMPLATES.map((t) => [t.id, t]))(
+    'gera conteúdo vazio para %s (nenhuma medição/assinatura inventada)',
+    (_id, template) => {
+      const content = buildSheetContent(template);
+
+      // Campos de seção: apenas defaults declarados, nunca valores fabricados
+      for (const section of template.sections) {
+        for (const field of section.fields ?? []) {
+          const value = content.fields[field.key];
+          if (field.defaultValue !== undefined) {
+            expect(value).toEqual(field.defaultValue);
+          } else if (field.type === 'calculated') {
+            // calculados começam vazios (null) até a avaliação
+            expect(value).toBeNull();
+          } else {
+            expect(value ?? null).toBeNull();
+          }
+        }
+      }
+
+      // Tabelas: linhas iniciais existem, mas todas vazias
+      for (const section of template.sections) {
+        for (const table of section.tables ?? []) {
+          const data = content.tables[table.key];
+          expect(data.rows).toHaveLength(table.initialRows ?? 1);
+          for (const row of data.rows) {
+            for (const col of table.columns) {
+              const value = row[col.key];
+              if (col.defaultValue !== undefined && col.type !== 'calculated') {
+                expect(value).toEqual(col.defaultValue);
+              } else {
+                expect(value ?? null).toBeNull();
+              }
+            }
+          }
+        }
+      }
+    },
+  );
+});
+
+// ===================================================================
+// Cálculos — ficha técnica (FC, peso líquido, custos)
+// ===================================================================
+
+function makeContent(templateId: string, mutator: (c: SheetContent) => void): SheetContent {
+  const template = tpl(templateId);
+  const content = buildSheetContent(template);
+  mutator(content);
+  return content;
+}
+
+describe('sheet-engine: cálculos da ficha técnica (FC, custos, rendimento)', () => {
+  const template = tpl('ficha-tecnica-preparo');
+  const row0 = (c: SheetContent) => {
+    c.tables.ingredientes_tab.rows[0].ingrediente = 'Arroz';
+    c.tables.ingredientes_tab.rows[0].quantidade_bruta = 10;
+    c.tables.ingredientes_tab.rows[0].fc = 1.2;
+    c.tables.ingredientes_tab.rows[0].custo_unitario = 4.5;
+  };
+
+  it('peso líquido = quantidade bruta / FC (3 casas)', () => {
+    const { content, meta } = evaluateSheet(template, makeContent(template.id, row0));
+    expect(content.tables.ingredientes_tab.rows[0].peso_liquido).toBeCloseTo(8.333, 3);
+    expect(content.tables.ingredientes_tab.rows[0].custo_total).toBeCloseTo(45, 2);
+    expect(meta.alerts).toEqual([]);
+  });
+
+  it('custo por porção = custo total / nº de porções; rendimento aplica FCoc', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        row0(c);
+        c.fields.numero_porcoes = 20;
+        c.fields.fcoc = 1.1;
+      }),
+    );
+    // peso líquido total = 8.333; rendimento total = 8.333 × 1.1 = 9.166
+    expect(content.fields.peso_liquido_total).toBeCloseTo(8.333, 2);
+    expect(content.fields.rendimento_total).toBeCloseTo(9.166, 2);
+    // peso porção = 9.166 / 20
+    expect(content.fields.peso_porcao).toBeCloseTo(0.458, 2);
+    // custo preparação = 45; custo porção = 45 / 20
+    expect(content.fields.custo_total_preparacao).toBeCloseTo(45, 2);
+    expect(content.fields.custo_porcao).toBeCloseTo(2.25, 2);
+  });
+
+  it('divisão por zero → null (nunca NaN/Infinity)', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.ingredientes_tab.rows[0].quantidade_bruta = 10;
+        c.tables.ingredientes_tab.rows[0].fc = 0;
+        c.fields.numero_porcoes = 0;
+      }),
+    );
+    expect(content.tables.ingredientes_tab.rows[0].peso_liquido).toBeNull();
+    expect(content.fields.peso_porcao).toBeNull();
+    expect(content.fields.custo_porcao).toBeNull();
+    // nenhum valor numérico pode ser NaN/Infinity
+    const allNumbers = collectNumbers(content);
+    expect(allNumbers.every((n) => Number.isFinite(n))).toBe(true);
+  });
+
+  it('entrada incompleta (sem custo) → células dependentes vazias; FC padrão = 1', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.ingredientes_tab.rows[0].quantidade_bruta = 10;
+      }),
+    );
+    // FC tem defaultValue 1 (sem perda): peso líquido = quantidade bruta
+    expect(content.tables.ingredientes_tab.rows[0].peso_liquido).toBeCloseTo(10, 3);
+    // sem custo unitário → custo total vazio
+    expect(content.tables.ingredientes_tab.rows[0].custo_total).toBeNull();
+    expect(content.fields.custo_total_preparacao).toBeNull();
+  });
+});
+
+function collectNumbers(content: SheetContent): number[] {
+  const out: number[] = [];
+  for (const value of Object.values(content.fields)) {
+    if (typeof value === 'number') out.push(value);
+  }
+  for (const table of Object.values(content.tables)) {
+    for (const row of table.rows) {
+      for (const value of Object.values(row)) {
+        if (typeof value === 'number') out.push(value);
+      }
+    }
+  }
+  return out;
+}
+
+// ===================================================================
+// Cálculos — sobras/resto (percentuais e per capita)
+// ===================================================================
+
+describe('sheet-engine: cálculos de sobras e resto', () => {
+  const template = tpl('controle-sobras-resto');
+
+  it('percentuais e per capita com fator 1000 (g/comensal)', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.sobras_tab.rows[0].producao_kg = 100;
+        c.tables.sobras_tab.rows[0].distribuido_kg = 60;
+        c.tables.sobras_tab.rows[0].sobras_kg = 5;
+        c.tables.sobras_tab.rows[0].resto_kg = 2.5;
+        c.tables.sobras_tab.rows[0].num_comensais = 400;
+      }),
+    );
+    // sobras = 5/100 × 100 = 5%
+    expect(content.tables.sobras_tab.rows[0].perc_sobras).toBeCloseTo(5, 1);
+    // resto = 2,5/60 × 100 = 4,2%
+    expect(content.tables.sobras_tab.rows[0].perc_resto).toBeCloseTo(4.2, 1);
+    // 2,5 kg / 400 comensais × 1000 = 6,25 → 6,3 g/comensal
+    expect(content.tables.sobras_tab.rows[0].per_capita_resto).toBeCloseTo(6.3, 1);
+  });
+
+  it('total zero → percentuais null (sem NaN)', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.sobras_tab.rows[0].sobras_kg = 1;
+      }),
+    );
+    expect(content.tables.sobras_tab.rows[0].perc_sobras).toBeNull();
+    expect(content.tables.sobras_tab.rows[0].perc_resto).toBeNull();
+    expect(content.tables.sobras_tab.rows[0].per_capita_resto).toBeNull();
+  });
+});
+
+// ===================================================================
+// Cálculos — conformidade de auditoria
+// ===================================================================
+
+describe('sheet-engine: conformidade e contagem de NC', () => {
+  const template = tpl('auditoria-interna');
+
+  it('conformidade = C/(C+NC); NA não entra no cálculo', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        const rows = c.tables.auditoria_tab.rows;
+        rows[0].avaliacao = 'C';
+        rows[1].avaliacao = 'C';
+        rows[2].avaliacao = 'NC';
+        rows[3].avaliacao = 'NA';
+      }),
+    );
+    expect(content.fields.conformidade_percent).toBeCloseTo(66.7, 1);
+    expect(content.fields.total_nc).toBe(1);
+  });
+
+  it('sem itens avaliados → conformidade null e NC zero', () => {
+    const { content } = evaluateSheet(template, makeContent(template.id, () => undefined));
+    expect(content.fields.conformidade_percent).toBeNull();
+    expect(content.fields.total_nc).toBe(0);
+  });
+});
+
+// ===================================================================
+// Média de fornecedores
+// ===================================================================
+
+describe('sheet-engine: avaliação de fornecedores (média)', () => {
+  const template = tpl('avaliacao-fornecedores');
+
+  it('calcula a média das 6 notas com 1 casa', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        const row = c.tables.avaliacoes_tab.rows[0];
+        row.nota_qualidade = 4;
+        row.nota_entrega = 5;
+        row.nota_veiculo = 3;
+        row.nota_temperatura = 4;
+        row.nota_documentacao = 5;
+        row.nota_nc = 4;
+      }),
+    );
+    // média = 25/6 = 4.1667 → 4.2
+    expect(content.tables.avaliacoes_tab.rows[0].media).toBeCloseTo(4.2, 1);
+  });
+
+  it('notas vazias não entram na média', () => {
+    const { content } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        const row = c.tables.avaliacoes_tab.rows[0];
+        row.nota_qualidade = 4;
+        row.nota_entrega = 5;
+      }),
+    );
+    expect(content.tables.avaliacoes_tab.rows[0].media).toBeCloseTo(4.5, 1);
+  });
+});
+
+// ===================================================================
+// Validação no servidor (células)
+// ===================================================================
+
+describe('sheet-engine: validação de células no servidor', () => {
+  const template = tpl('controle-temperatura-equipamentos');
+  const content = buildSheetContent(template);
+
+  it('rejeita célula calculada/protegida', () => {
+    const result = validateCellUpdate(template, content, 'cell:leituras_tab:0:temperatura', 7);
+    expect(result.error).toBeUndefined(); // temperatura é editável
+
+    const ficha = tpl('ficha-tecnica-preparo');
+    const fichaContent = buildSheetContent(ficha);
+    const calc = validateCellUpdate(ficha, fichaContent, 'cell:ingredientes_tab:0:peso_liquido', 99);
+    expect(calc.error).toContain('protegida');
+  });
+
+  it('rejeita endereço inválido e campo/coluna desconhecidos', () => {
+    expect(validateCellUpdate(template, content, 'foo', 1).error).toContain('inválido');
+    expect(validateCellUpdate(template, content, 'field:nao_existe', 1).error).toContain('desconhecido');
+    expect(validateCellUpdate(template, content, 'cell:nao_existe:0:temperatura', 1).error).toContain('desconhecida');
+    expect(validateCellUpdate(template, content, 'cell:leituras_tab:0:nao_existe', 1).error).toContain('desconhecida');
+    expect(validateCellUpdate(template, content, 'cell:leituras_tab:99:temperatura', 1).error).toContain('não existe');
+  });
+
+  it('coage números com vírgula e rejeita texto não numérico', () => {
+    const ok = validateCellUpdate(template, content, 'cell:leituras_tab:0:temperatura', '7,5');
+    expect(ok.error).toBeUndefined();
+    expect(ok.value).toBe(7.5);
+
+    const bad = validateCellUpdate(template, content, 'cell:leituras_tab:0:temperatura', 'quente demais');
+    expect(bad.error).toContain('número válido');
+  });
+
+  it('respeita min/max e aceita número decimal', () => {
+    const ficha = tpl('ficha-tecnica-preparo');
+    const c = buildSheetContent(ficha);
+    const ok = validateCellUpdate(ficha, c, 'cell:ingredientes_tab:0:quantidade_bruta', '3,7');
+    expect(ok.error).toBeUndefined();
+    expect(ok.value).toBe(3.7);
+
+    // notas de fornecedores: min 1, max 5
+    const avaliacao = tpl('avaliacao-fornecedores');
+    const cAval = buildSheetContent(avaliacao);
+    const low = validateCellUpdate(avaliacao, cAval, 'cell:avaliacoes_tab:0:nota_qualidade', 0);
+    expect(low.error).toContain('≥ 1');
+    const high = validateCellUpdate(avaliacao, cAval, 'cell:avaliacoes_tab:0:nota_qualidade', 6);
+    expect(high.error).toContain('≤ 5');
+  });
+
+  it('rejeita opção fora da lista do select', () => {
+    const auditoria = tpl('auditoria-interna');
+    const c = buildSheetContent(auditoria);
+    const bad = validateCellUpdate(auditoria, c, 'cell:auditoria_tab:0:avaliacao', 'Talvez');
+    expect(bad.error).toContain('Opções');
+    const ok = validateCellUpdate(auditoria, c, 'cell:auditoria_tab:0:avaliacao', 'NC');
+    expect(ok.error).toBeUndefined();
+  });
+
+  it('valida datas e horas', () => {
+    const receb = tpl('recebimento-mercadorias');
+    const c = buildSheetContent(receb);
+    const table = receb.sections[0].tables![0];
+    const dateCol = table.columns.find((col) => col.type === 'date')!;
+    const bad = validateCellUpdate(receb, c, `cell:${table.key}:0:${dateCol.key}`, '16/10/2026');
+    expect(bad.error).toContain('AAAA-MM-DD');
+    const ok = validateCellUpdate(receb, c, `cell:${table.key}:0:${dateCol.key}`, '2026-10-16');
+    expect(ok.error).toBeUndefined();
+  });
+});
+
+// ===================================================================
+// Alertas — limites de temperatura
+// ===================================================================
+
+describe('sheet-engine: alertas de temperatura (limites por tipo)', () => {
+  it('geladeira acima de 5°C → warning; com status NC → error', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const base = (status?: string) =>
+      makeContent(template.id, (c) => {
+        c.fields.equipamento = 'Geladeira 01';
+        c.fields.tipo_equipamento = 'Geladeira';
+        c.tables.leituras_tab.rows[0].temperatura = 12;
+        if (status) c.tables.leituras_tab.rows[0].status = status;
+      });
+
+    const warn = evaluateSheet(template, base());
+    const warnAlert = warn.meta.alerts.find((a) => /acima do máximo de 5/.test(a.message));
+    expect(warnAlert).toBeTruthy();
+    expect(warnAlert!.level).toBe('warning');
+    expect(warnAlert!.cell).toBe('cell:leituras_tab:0:temperatura');
+    // limite tem fonte normativa
+    expect(warnAlert!.reference).toContain('RDC');
+
+    const nc = evaluateSheet(template, base('NC'));
+    expect(nc.meta.alerts.some((a) => a.level === 'error' && /acima do máximo de 5/.test(a.message))).toBe(true);
+  });
+
+  it('freezer: -20°C conforme; -10°C → alerta de máximo', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const base = (temp: number) =>
+      makeContent(template.id, (c) => {
+        c.fields.tipo_equipamento = 'Freezer';
+        c.tables.leituras_tab.rows[0].temperatura = temp;
+      });
+
+    const ok = evaluateSheet(template, base(-20));
+    expect(ok.meta.alerts).toEqual([]);
+
+    const bad = evaluateSheet(template, base(-10));
+    expect(bad.meta.alerts.some((a) => /acima do máximo de -18/.test(a.message))).toBe(true);
+  });
+
+  it('cadeia quente abaixo de 60°C → alerta; cadeia fria até 5°C → ok', () => {
+    const template = tpl('monitoramento-cadeia-quente-fria');
+    const hot = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.cadeia_tab.rows[0].tipo_cadeia = 'Quente';
+        c.tables.cadeia_tab.rows[0].temperatura = 45;
+      }),
+    );
+    expect(hot.meta.alerts.some((a) => /abaixo do mínimo de 60/.test(a.message))).toBe(true);
+
+    const cold = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.cadeia_tab.rows[0].tipo_cadeia = 'Fria';
+        c.tables.cadeia_tab.rows[0].temperatura = 3;
+      }),
+    );
+    expect(cold.meta.alerts).toEqual([]);
+  });
+
+  it('sem leitura preenchida → nenhum alerta de limite', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const { meta } = evaluateSheet(template, buildSheetContent(template));
+    expect(meta.alerts.filter((a) => a.level === 'error')).toEqual([]);
+  });
+});
+
+// ===================================================================
+// Alertas — validade, prazos e qualidade
+// ===================================================================
+
+describe('sheet-engine: alertas de validade, prazo e qualidade', () => {
+  it('validade dentro de 15 dias → warning; vencida → error', () => {
+    const template = tpl('controle-estoque-validade');
+    const base = (daysFromNow: number) =>
+      makeContent(template.id, (c) => {
+        const date = new Date();
+        date.setDate(date.getDate() + daysFromNow);
+        c.tables.estoque_tab.rows[0].produto = 'Leite UHT';
+        c.tables.estoque_tab.rows[0].validade = date.toISOString().slice(0, 10);
+      });
+
+    const soon = evaluateSheet(template, base(10));
+    expect(soon.meta.alerts.some((a) => a.level === 'warning' && /vence em 10 dia\(s\)/.test(a.message))).toBe(true);
+
+    const past = evaluateSheet(template, base(-3));
+    expect(past.meta.alerts.some((a) => a.level === 'error' && /vencida/.test(a.message))).toBe(true);
+
+    const far = evaluateSheet(template, base(120));
+    expect(far.meta.alerts.filter((a) => /vence em|vencida/.test(a.message))).toEqual([]);
+  });
+
+  it('plano de ação: prazo vencido e não concluído → error; concluído → sem alerta', () => {
+    const template = tpl('plano-acao');
+    const base = (status: string) =>
+      makeContent(template.id, (c) => {
+        const date = new Date();
+        date.setDate(date.getDate() - 2);
+        c.tables.acoes_tab.rows[0].descricao = 'Corrigir temperatura da geladeira';
+        c.tables.acoes_tab.rows[0].prazo = date.toISOString().slice(0, 10);
+        c.tables.acoes_tab.rows[0].status = status;
+      });
+
+    const overdue = evaluateSheet(template, base('Pendente'));
+    expect(overdue.meta.alerts.some((a) => a.level === 'error' && /prazo/.test(a.message))).toBe(true);
+
+    const done = evaluateSheet(template, base('Concluída'));
+    expect(done.meta.alerts.filter((a) => /prazo/.test(a.message))).toEqual([]);
+  });
+
+  it('óleo: qualidade alterada → alerta; cor normal → sem alerta', () => {
+    const template = tpl('controle-qualidade-oleo');
+    const bad = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.controles_tab.rows[0].cor_odor = 'Alterado';
+        c.tables.controles_tab.rows[0].temperatura = 175;
+      }),
+    );
+    const alert = bad.meta.alerts.find((a) => /troca imediata/.test(a.message));
+    expect(alert).toBeTruthy();
+    expect(alert!.reference).toContain('RDC');
+
+    const good = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.controles_tab.rows[0].cor_odor = 'Normal';
+        c.tables.controles_tab.rows[0].espuma_fumaca = 'Normal';
+        c.tables.controles_tab.rows[0].temperatura = 175;
+      }),
+    );
+    expect(good.meta.alerts).toEqual([]);
+  });
+
+  it('óleo acima de 180°C → alerta com parâmetro de fonte normativa', () => {
+    const template = tpl('controle-qualidade-oleo');
+    const { meta } = evaluateSheet(
+      template,
+      makeContent(template.id, (c) => {
+        c.tables.controles_tab.rows[0].temperatura = 190;
+      }),
+    );
+    expect(meta.alerts.some((a) => /acima do máximo de 180/.test(a.message))).toBe(true);
+    // parâmetro deve declarar a fonte normativa (RDC 216/2004)
+    const param = template.params!.find((p) => p.key === 'temp_max_fritura')!;
+    expect(param.source).toContain('RDC');
+    expect(param.article).toBeTruthy();
+  });
+});
+
+// ===================================================================
+// Linhas
+// ===================================================================
+
+describe('sheet-engine: adicionar/remover linhas', () => {
+  const template = tpl('controle-temperatura-equipamentos');
+  const content = buildSheetContent(template);
+
+  it('rejeita tabela sem addRows', () => {
+    // Nenhuma tabela do catálogo atual omite addRows; usa modelo sintético.
+    const noAddTemplate = {
+      id: 'sintetico', name: 'Sintético', description: '', category: 'operacional',
+      version: 1, updatedAt: '2026-10-16', periods: ['daily'],
+      unitRequired: false, responsibleRequired: false, legalRefs: [], instructions: [],
+      sections: [{
+        key: 's', title: 'S',
+        tables: [{
+          key: 'fixa_tab', title: 'Fixa', addRows: false, minRows: 1, initialRows: 1, columns: [],
+        }],
+      }],
+    } as unknown as import('./sheets.types').SheetTemplate;
+    expect(validateAddRows(noAddTemplate, 'fixa_tab', 1).error).toContain('não permite');
+  });
+
+  it('rejeita contagens inválidas', () => {
+    const table = template.sections.find((s) => s.tables?.length)!.tables![0];
+    expect(validateAddRows(template, table.key, 0).error).toContain('inválida');
+    expect(validateAddRows(template, table.key, 101).error).toContain('inválida');
+    expect(validateAddRows(template, table.key, 1.5).error).toContain('inválida');
+  });
+
+  it('adiciona linhas vazias (sem dados inventados) e remove respeitando mínimo', () => {
+    const table = template.sections.find((s) => s.tables?.length)!.tables![0];
+    const before = content.tables[table.key].rows.length;
+    const added = addRows({ ...content, tables: { ...content.tables, [table.key]: { rows: content.tables[table.key].rows.map((r) => ({ ...r })) } } }, template, table.key, 2);
+    expect(added.tables[table.key].rows).toHaveLength(before + 2);
+    // novas linhas vazias
+    const last = added.tables[table.key].rows[added.tables[table.key].rows.length - 1];
+    expect(Object.values(last).every((v) => v === null || v === undefined)).toBe(true);
+
+    const removed = removeRow({ ...added, tables: { ...added.tables, [table.key]: { rows: added.tables[table.key].rows.map((r) => ({ ...r })) } } }, table.key, before);
+    expect(removed.tables[table.key].rows).toHaveLength(before + 1);
+
+    // remover abaixo do mínimo → erro
+    const small = { ...content, tables: { ...content.tables, [table.key]: { rows: content.tables[table.key].rows.slice(0, 1).map((r) => ({ ...r })) } } };
+    expect(validateRemoveRow(template, small, table.key, 0).error).toContain('mínimo');
+  });
+});
+
+// ===================================================================
+// Progresso
+// ===================================================================
+
+describe('sheet-engine: progresso de preenchimento', () => {
+  it('vazio → progresso 0; campos obrigatórios preenchidos → 100', () => {
+    const template = tpl('recebimento-mercadorias');
+    const empty = evaluateSheet(template, buildSheetContent(template));
+    expect(empty.meta.progressPercent).toBe(0);
+
+    // preenche TODOS os campos obrigatórios (todas as linhas iniciais da tabela)
+    const content = buildSheetContent(template);
+    const table = template.sections.find((s) => s.tables?.length)!.tables![0];
+    for (const row of content.tables[table.key].rows) {
+      for (const col of table.columns) {
+        if (col.required && col.type !== 'calculated') {
+          row[col.key] = sampleValue(col.type, col.options);
+        }
+      }
+    }
+    for (const section of template.sections) {
+      for (const field of section.fields ?? []) {
+        if (field.required && field.type !== 'calculated') {
+          content.fields[field.key] = sampleValue(field.type, field.options);
+        }
+      }
+    }
+    const full = evaluateSheet(template, content);
+    expect(full.meta.filledRequired).toBe(full.meta.totalRequired);
+    expect(full.meta.progressPercent).toBe(100);
+  });
+});
+
+function sampleValue(type: string, options?: string[]): string | number | boolean {
+  switch (type) {
+    case 'select':
+      return options?.[0] ?? '—';
+    case 'date':
+      return '2026-10-16';
+    case 'time':
+      return '10:00';
+    case 'number':
+    case 'integer':
+      return 1;
+    case 'check':
+      return true;
+    default:
+      return 'preenchido no teste';
+  }
+}
