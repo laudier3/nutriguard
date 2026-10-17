@@ -121,6 +121,8 @@ services:
       NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
+      # Server-side: a rota /api/generate-excel verifica o JWT de acesso da API
+      JWT_SECRET: ${JWT_SECRET}
     depends_on:
       - api
     ports:
