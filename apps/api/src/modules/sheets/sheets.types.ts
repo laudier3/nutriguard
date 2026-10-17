@@ -91,12 +91,13 @@ interface SheetFieldBase {
   /**
    * Preenchimento automático (botão "Preencher automaticamente"):
    *  - 'date' — data do período da planilha (somente colunas/campos de data).
+   *  - 'dateEnd' — data final do período (referenceEndAt), quando informada.
    *  - 'responsible' — nome do responsável (somente texto livre).
    *  - { type: 'limit'; from } — valor de limite fixado em norma, resolvido
    *    a partir da coluna `from` da MESMA tabela (mesma semântica do resolveLimit).
    * Nunca anotar medições operacionais, validade, prazos, hora ou assinatura.
    */
-  autofill?: 'date' | 'responsible' | { type: 'limit'; from: string };
+  autofill?: 'date' | 'dateEnd' | 'responsible' | { type: 'limit'; from: string };
   formula?: CalcFormula;
   /** Largura de exibição (1-12). */
   width?: number;
@@ -115,6 +116,13 @@ export interface SheetTable {
   instruction?: string;
   columns: SheetColumn[];
   initialRows?: number;
+  /**
+   * Valores pré-definidos das linhas iniciais (ex.: lista de alimentos do
+   * buffet, lista de equipamentos). O número de linhas geradas é o máximo
+   * entre initialRows e o comprimento desta lista. Chaves desconhecidas
+   * são ignoradas de forma tolerante.
+   */
+  initialRowValues?: Record<string, CellValue>[];
   /** Permite adicionar/remover linhas. */
   addRows?: boolean;
   minRows?: number;
@@ -183,6 +191,8 @@ export interface SheetTemplate {
   instructions?: string[];
   legalRefs?: SheetLegalRef[];
   signature?: { fill: boolean; verify?: boolean };
+  /** Orientação da página na exportação em PDF (default: paisagem). */
+  pageOrientation?: 'portrait' | 'landscape';
   sections: SheetSection[];
 }
 

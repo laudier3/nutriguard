@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { useForm } from 'react-hook-form';
 import {
   Building2, Phone, Mail, Globe, Hash, MapPin,
-  Camera, Save, Search, Loader2,
+  Camera, Save, Search, Loader2, Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,6 +33,7 @@ export default function CompanySettingsPage() {
   const [loadingCnpj, setLoadingCnpj] = useState(false);
   const [loadingCep, setLoadingCep] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [generatingLogo, setGeneratingLogo] = useState(false);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const lastFetchedCnpj = useRef('');
@@ -107,6 +108,30 @@ export default function CompanySettingsPage() {
     } finally {
       setUploadingLogo(false);
       if (logoInputRef.current) logoInputRef.current.value = '';
+    }
+  };
+
+  // ── Logo gerado (procedimental) ────────────────────────────────────────
+  const handleGenerateLogo = async () => {
+    setGeneratingLogo(true);
+    try {
+      const { data } = await companiesApi.generateLogo();
+      setCompanyLogo(data.logo);
+      toast.success('Logotipo gerado a partir do nome da empresa!');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao gerar o logotipo');
+    } finally {
+      setGeneratingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    try {
+      await companiesApi.removeLogo();
+      setCompanyLogo(null);
+      toast.success('Logo removido — as exportações usam o cabeçalho tipográfico.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao remover o logo');
     }
   };
 
@@ -337,9 +362,43 @@ export default function CompanySettingsPage() {
               onChange={handleLogoChange}
             />
           </div>
-          <div>
+          <div className="flex-1 min-w-0">
             <p className="text-sm text-muted-foreground">Logo da empresa</p>
-            <p className="text-xs text-muted-foreground mt-1">PNG ou SVG, até 2MB</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Envie PNG, JPG, JPEG ou WEBP (até 2MB) — ou gere um logotipo a partir do nome.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={handleGenerateLogo}
+                disabled={generatingLogo || uploadingLogo}
+              >
+                {generatingLogo ? (
+                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-4 w-4 mr-1.5" />
+                )}
+                Gerar logotipo com IA
+              </Button>
+              {companyLogo && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={handleRemoveLogo}
+                  className="text-destructive hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4 mr-1.5" /> Remover
+                </Button>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground/80 mt-2 leading-snug">
+              O gerador é procedimental (iniciais tipográficas + paleta determinada pelo nome):
+              o chat de IA desta plataforma é apenas textual e não há API de geração de imagens.
+              Nenhum logotipo de terceiros é imitado.
+            </p>
           </div>
         </CardContent>
       </Card>

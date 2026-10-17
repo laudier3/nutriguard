@@ -58,10 +58,10 @@ const prismaFor = () => ({
 // ===================================================================
 
 describe('SheetsService: catálogo', () => {
-  it('expõe os 26 modelos e lança NotFound para modelo inexistente', () => {
+  it('expõe os 28 modelos e lança NotFound para modelo inexistente', () => {
     const service = makeService(prismaFor());
     const catalog = service.getCatalog();
-    expect(catalog.templates).toHaveLength(26);
+    expect(catalog.templates).toHaveLength(28);
     expect(() => service.getTemplateDetail('nao-existe')).toThrow(NotFoundException);
   });
 });
@@ -163,6 +163,189 @@ describe('SheetsService: geração de planilhas', () => {
     await expect(service.generate('company-a', 'u', { ...dto, period: 'mensal' } as any)).rejects.toThrow('não é válido');
     await expect(service.generate('company-a', 'u', { ...dto, unitName: undefined, responsibleName: 'X' } as any)).rejects.toThrow('unidade');
     await expect(service.generate('company-a', 'u', { ...dto, responsibleName: undefined } as any)).rejects.toThrow('responsável');
+  });
+});
+
+// ===================================================================
+// Modos de geração: em branco × preenchida × simulação
+// ===================================================================
+
+describe('SheetsService: modos de geração (blank / filled / demo)', () => {
+  const dto = { templateId: TEMPLATE.id, referenceDate: '2026-10-16', unitName: 'Cozinha 1', responsibleName: 'Maria' };
+
+  function prismaGenerate(overrides: Record<string, unknown> = {}) {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    prisma.sheet.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, id: 'sheet-new' }));
+    prisma.sheetVersion.create.mockResolvedValue({});
+    prisma.auditLog.create.mockResolvedValue({});
+    Object.assign(prisma, overrides);
+    return prisma;
+  }
+
+  it('modo "blank": estrutura completa com datas, mas responsável e medições vazios', async () => {
+    const prisma = prismaGenerate();
+    const service = makeService(prisma);
+    const result = await service.generate('company-a', 'user-1', { ...dto, mode: 'blank' } as any);
+
+    expect(result.demo).toBe(false);
+    expect(result.name).not.toContain('SIMULAÇÃO');
+    const content = result.content as SheetContent;
+    for (const row of content.tables.leituras_tab.rows) {
+      expect(row.data).toBe('2026-10-16'); // data do período é estrutura
+      expect(row.responsavel ?? null).toBeNull(); // preenchimento manual
+      expect(row.temperatura ?? null).toBeNull();
+    }
+    expect(prisma.sheet.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ demo: false }) }),
+    );
+  });
+
+  it('modo "filled" (default) preserva o comportamento: responsável preenchido', async () => {
+    const prisma = prismaGenerate();
+    const service = makeService(prisma);
+    const result = await service.generate('company-a', 'user-1', dto as any);
+
+    const content = result.content as SheetContent;
+    expect(content.tables.leituras_tab.rows[0].responsavel).toBe('Maria');
+    expect(content.tables.leituras_tab.rows[0].temperatura ?? null).toBeNull(); // sem medição inventada
+  });
+
+  it('modo "filled" + demo: medições simuladas, nome marcado e demo persistido', async () => {
+    const prisma = prismaGenerate();
+    const service = makeService(prisma);
+    const result = await service.generate('company-a', 'user-1', {
+      templateId: 'controle-buffet-frio',
+      referenceDate: '2026-10-16',
+      unitName: 'Buffet 1',
+      responsibleName: 'Maria',
+      demo: true,
+    } as any);
+
+    expect(result.demo).toBe(true);
+    expect(result.name).toContain('[SIMULAÇÃO]');
+    const content = result.content as SheetContent;
+    const rows = content.tables.alimentos_tab.rows;
+    expect(rows).toHaveLength(49);
+    const medidas = rows.map((r) => r.temp1_11);
+    expect(medidas.filter((v) => v !== null && v !== undefined)).toHaveLength(medidas.length);
+    // classificação derivada das medições simuladas (C/NC, nunca vazia)
+    const statuses = rows.map((r) => r.status);
+    expect(statuses.every((s) => s === 'C' || s === 'NC')).toBe(true);
+
+    expect(prisma.sheet.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ demo: true }) }),
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'CREATE',
+          metadata: expect.objectContaining({
+            after: expect.objectContaining({ mode: 'filled', demo: true }),
+            simulated: expect.any(Number),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('demo não bloqueia o documento real (e vice-versa); repetição da MESMA combinação bloqueia', async () => {
+    const prisma = prismaGenerate();
+    // já existe o documento REAL deste período — a simulação é permitida
+    prisma.sheet.findFirst.mockImplementation(({ where }: any) =>
+      Promise.resolve(where.demo === false ? { id: 'real' } : null),
+    );
+    const service = makeService(prisma);
+    const result = await service.generate('company-a', 'user-1', { ...dto, demo: true } as any);
+    expect(result.demo).toBe(true);
+    expect(prisma.sheet.create).toHaveBeenCalled();
+
+    // e o inverso: simulação existente não bloqueia o real
+    prisma.sheet.findFirst.mockImplementation(({ where }: any) =>
+      Promise.resolve(where.demo === true ? { id: 'simulada' } : null),
+    );
+    prisma.sheet.create.mockClear();
+    const real = await service.generate('company-a', 'user-1', dto as any);
+    expect(real.demo).toBe(false);
+    expect(prisma.sheet.create).toHaveBeenCalled();
+
+    // mas repetir a MESMA combinação (real+real) continua bloqueando
+    prisma.sheet.findFirst.mockImplementation(({ where }: any) =>
+      Promise.resolve(where.demo === false ? { id: 'real' } : null),
+    );
+    await expect(service.generate('company-a', 'user-1', dto as any)).rejects.toThrow(ConflictException);
+  });
+
+  it('em branco e preenchida não se bloqueiam (mesmo modelo + mesma data)', async () => {
+    const prisma = prismaGenerate();
+    // já existe a versão EM BRANCO deste período — a preenchida é permitida
+    prisma.sheet.findFirst.mockImplementation(({ where }: any) =>
+      Promise.resolve(where.mode === 'blank' && where.demo === false ? { id: 'blank' } : null),
+    );
+    const service = makeService(prisma);
+    const result = await service.generate('company-a', 'user-1', dto as any);
+    expect(result.demo).toBe(false);
+    expect(prisma.sheet.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mode: 'filled' }) }),
+    );
+  });
+});
+
+// ===================================================================
+// Verificação pré-exportação (estrutura + pendências)
+// ===================================================================
+
+describe('SheetsService: verificação pré-exportação', () => {
+  it('lista linhas esperadas × existentes e pendências honestas', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    const service = makeService(prisma);
+
+    const result = await service.verify('sheet-1', 'company-a');
+    expect(result.ok).toBe(false); // medições pendentes = não completo
+    expect(result.tables).toEqual([
+      expect.objectContaining({ key: 'leituras_tab', expected: 6, actual: 6, ok: true }),
+    ]);
+    expect(result.pendingCount).toBeGreaterThan(0);
+    const enderecos = result.pending.map((p: any) => p.address);
+    expect(enderecos.some((a: string) => a.includes(':temperatura'))).toBe(true);
+  });
+
+  it('ok = true somente com linhas completas, sem pendências e progresso 100%', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    // preenche tudo o que é obrigatório — dado do usuário (ou autofill)
+    const content = sheet.content as SheetContent;
+    content.fields.equipamento = 'Geladeira';
+    content.fields.tipo_equipamento = 'Refrigeração';
+    for (const row of content.tables.leituras_tab.rows) {
+      row.data = '2026-10-16';
+      row.hora = '11:00';
+      row.temperatura = 3;
+      row.status = 'C';
+      row.responsavel = 'Maria';
+    }
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    const service = makeService(prisma);
+
+    const result = await service.verify('sheet-1', 'company-a');
+    expect(result.ok).toBe(true);
+    expect(result.pendingCount).toBe(0);
+    expect(result.progressPercent).toBeGreaterThanOrEqual(100);
+  });
+
+  it('aponta linha faltante quando a estrutura esperada foi reduzida', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    (sheet.content as SheetContent).tables.leituras_tab.rows.splice(0, 2); // só 4 das 6
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    const service = makeService(prisma);
+
+    const result = await service.verify('sheet-1', 'company-a');
+    const tabela = result.tables.find((t: any) => t.key === 'leituras_tab');
+    expect(tabela).toEqual(expect.objectContaining({ expected: 6, actual: 4, ok: false }));
+    expect(result.ok).toBe(false);
   });
 });
 

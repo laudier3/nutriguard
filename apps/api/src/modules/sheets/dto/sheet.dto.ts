@@ -24,6 +24,22 @@ export class GenerateSheetDto {
   @IsDateString()
   referenceEndAt?: string;
 
+  @ApiPropertyOptional({
+    description: 'Modo de geração: "blank" (estrutura completa, campos de medição vazios) ou "filled" (preenchimento automático do que é derivável). Default: "filled".',
+    enum: ['blank', 'filled'],
+    default: 'filled',
+  })
+  @IsOptional()
+  @IsEnum(['blank', 'filled'])
+  mode?: 'blank' | 'filled';
+
+  @ApiPropertyOptional({
+    description: 'Somente com mode="filled": preenche medições com valores simulados determinísticos e marca a planilha como SIMULAÇÃO.',
+    default: false,
+  })
+  @IsOptional()
+  demo?: boolean;
+
   @ApiPropertyOptional({ description: 'Período textual (ex.: "Outubro/2026")' })
   @IsOptional()
   @IsString()

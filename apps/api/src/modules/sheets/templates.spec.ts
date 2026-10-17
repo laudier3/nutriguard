@@ -12,15 +12,15 @@ const BINARY_OPS = ['div', 'mult', 'add', 'sub'];
 // ===================================================================
 
 describe('catálogo de modelos de planilha', () => {
-  it('contém exatamente os 26 modelos obrigatórios, com ids únicos', () => {
-    expect(SHEET_TEMPLATES).toHaveLength(26);
+  it('contém exatamente os 28 modelos obrigatórios, com ids únicos', () => {
+    expect(SHEET_TEMPLATES).toHaveLength(28);
     const ids = SHEET_TEMPLATES.map((t) => t.id);
-    expect(new Set(ids).size).toBe(26);
+    expect(new Set(ids).size).toBe(28);
   });
 
-  it('distribuição por categoria: Temperaturas 4, Recebimento 5, Higienização 6, Operacional 6, Equipe 5', () => {
+  it('distribuição por categoria: Temperaturas 6, Recebimento 5, Higienização 6, Operacional 6, Equipe 5', () => {
     const count = (cat: string) => SHEET_TEMPLATES.filter((t) => t.category === cat).length;
-    expect(count('temperaturas')).toBe(4);
+    expect(count('temperaturas')).toBe(6);
     expect(count('recebimento')).toBe(5);
     expect(count('higienizacao')).toBe(6);
     expect(count('operacional')).toBe(6);
@@ -85,6 +85,26 @@ describe('catálogo de modelos de planilha', () => {
           for (const col of tb.columns) {
             if (col.type === 'select') expect(col.options!.length).toBeGreaterThan(0);
             expect(!(col.type === 'calculated' && col.required)).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('linhas pré-definidas (initialRowValues) referenciam apenas colunas existentes', () => {
+    for (const t of SHEET_TEMPLATES) {
+      for (const s of t.sections) {
+        for (const tb of s.tables ?? []) {
+          const colKeys = new Set(tb.columns.map((c) => c.key));
+          const presets = tb.initialRowValues ?? [];
+          for (const preset of presets) {
+            for (const key of Object.keys(preset)) {
+              expect(colKeys.has(key)).toBe(true);
+            }
+          }
+          // Presets definem as linhas iniciais (não podem exceder o número gerado)
+          if (presets.length > 0) {
+            expect(Math.max(tb.initialRows ?? 0, presets.length)).toBeGreaterThanOrEqual(presets.length);
           }
         }
       }
@@ -212,7 +232,7 @@ describe('autofill: anotações dos modelos são seguras e consistentes', () => 
   it('o tipo do alvo combina com a anotação', () => {
     for (const { def } of allAnnotated) {
       const ann = def.autofill!;
-      if (ann === 'date') expect(def.type).toBe('date');
+      if (ann === 'date' || ann === 'dateEnd') expect(def.type).toBe('date');
       else if (ann === 'responsible') expect(def.type).toBe('text');
       else expect(['number', 'integer']).toContain(def.type);
     }
@@ -225,10 +245,13 @@ describe('autofill: anotações dos modelos são seguras e consistentes', () => 
     }
   });
 
-  it("'date' só é anotada em colunas de chave 'data' (nunca validade/prazo/ocorrência)", () => {
+  it("'date' só é anotada em campos de chave 'data'/'data_inicio' e 'dateEnd' em 'data2'/'data_fim' (nunca validade/prazo/ocorrência)", () => {
     for (const { def } of allAnnotated) {
       if (def.autofill === 'date') {
-        expect(def.key).toBe('data');
+        expect(['data', 'data_inicio']).toContain(def.key);
+      }
+      if (def.autofill === 'dateEnd') {
+        expect(['data2', 'data_fim']).toContain(def.key);
       }
     }
   });

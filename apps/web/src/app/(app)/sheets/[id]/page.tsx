@@ -5,7 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Save, Download, Share2, History, Lock, LockOpen,
-  AlertTriangle, AlertCircle, Info, Copy, Trash2, Loader2, FileSpreadsheet, Wand2,
+  AlertTriangle, AlertCircle, CheckCircle2, Info, Copy, Trash2, Loader2, FileSpreadsheet, Wand2,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -22,7 +23,7 @@ import {
   useSheet, useUpdateSheetCells, useSaveSheet, useAddRows, useRemoveRow,
   useCloseSheet, useReopenSheet, useArchiveSheet, useDuplicateSheet, useDeleteSheet,
   useSheetVersions, useRestoreVersion, useSheetShares, useCreateShare, useRevokeShare,
-  useAutofillSheet, useFillDownSheet, downloadSheetExport,
+  useAutofillSheet, useFillDownSheet, useVerifySheet, downloadSheetExport,
 } from '@/hooks/use-sheets';
 import {
   SHEET_STATUS_LABELS, categoryLabel, type SheetContent,
@@ -201,6 +202,12 @@ export default function SheetEditorPage() {
             <ArrowLeft className="h-4 w-4" /> Planilhas
           </button>
           <h1 className="text-2xl font-bold text-foreground">{sheet.name}</h1>
+          {sheet.demo && (
+            <div className="inline-flex items-center gap-2 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-1.5 text-sm font-semibold text-destructive">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              SIMULAÇÃO — NÃO UTILIZAR COMO REGISTRO REAL
+            </div>
+          )}
           <div className="flex items-center gap-2 flex-wrap text-sm text-muted-foreground">
             <Badge variant={sheet.status === 'OPEN' ? 'success' : sheet.status === 'CLOSED' ? 'warning' : 'default'}>
               {SHEET_STATUS_LABELS[sheet.status]}
@@ -317,6 +324,9 @@ export default function SheetEditorPage() {
         </CardContent>
       </Card>
 
+      {/* ── Verificação pré-exportação ────────────────────────────── */}
+      <VerifyCard sheetId={id} />
+
       {/* ── Alertas ───────────────────────────────────────────────── */}
       {meta.alerts.length > 0 && (
         <Card className="border-warning/50">
@@ -420,11 +430,21 @@ function mergeEvaluated(local: SheetContent | null, evaluated: SheetContent): Sh
 
 function ExportMenu({ sheetId }: { sheetId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const verify = useVerifySheet(sheetId);
   const run = async (format: 'xlsx' | 'pdf' | 'csv') => {
     setBusy(format);
     try {
+      // Verificação pré-exportação (informativa — nunca bloqueia o download)
+      const check = verify.refetch().catch(() => undefined);
       await downloadSheetExport(sheetId, format);
-      toast.success(`Exportação ${format.toUpperCase()} concluída.`);
+      const result = await check;
+      if (result?.data && !result.data.ok) {
+        toast.warning(
+          `Exportado com pendências: ${result.data.pendingCount} célula(s) ainda a preencher — confira o card de verificação.`,
+        );
+      } else {
+        toast.success(`Exportação ${format.toUpperCase()} concluída.`);
+      }
     } catch (e: any) {
       toast.error(e?.response?.data?.message || 'Erro na exportação');
     } finally {
@@ -440,6 +460,82 @@ function ExportMenu({ sheetId }: { sheetId: string }) {
         </Button>
       ))}
     </div>
+  );
+}
+
+/** Verificação pré-exportação: linhas esperadas × existentes + pendências honestas. */
+function VerifyCard({ sheetId }: { sheetId: string }) {
+  const { data: verify, isFetching, refetch } = useVerifySheet(sheetId);
+  if (!verify) return null;
+
+  return (
+    <Card className={verify.ok ? 'border-success/50' : 'border-warning/50'}>
+      <CardContent className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            {verify.ok ? (
+              <>
+                <CheckCircle2 className="h-4 w-4 text-success" />
+                Verificação pré-exportação — pronto para exportar
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="h-4 w-4 text-warning" />
+                Verificação pré-exportação — pendências encontradas
+              </>
+            )}
+          </h3>
+          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            {isFetching ? (
+              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4 mr-1.5" />
+            )}
+            Verificar agora
+          </Button>
+        </div>
+
+        <ul className="space-y-1 text-sm text-muted-foreground">
+          {verify.tables.map((t) => (
+            <li key={t.key} className="flex items-center gap-2">
+              {t.ok ? (
+                <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 text-warning shrink-0" />
+              )}
+              <span>
+                {t.title}: {t.actual}/{t.expected} linha(s) esperada(s)
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        {verify.pendingCount > 0 && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-2.5 text-xs text-muted-foreground space-y-1">
+            <p className="font-medium text-warning">
+              {verify.pendingCount} célula(s) obrigatória(s) ainda pendente(s):
+            </p>
+            <ul className="space-y-0.5">
+              {verify.pending.slice(0, 8).map((p) => (
+                <li key={p.address}>
+                  • {p.label} <span className="text-muted-foreground/70">({p.address})</span>
+                </li>
+              ))}
+              {verify.pending.length > 8 && <li>• …</li>}
+            </ul>
+            <p>
+              O download <strong>não</strong> é bloqueado — mas o arquivo sairá com células a preencher.
+            </p>
+          </div>
+        )}
+
+        {verify.ok && (
+          <p className="text-xs text-success">
+            Estrutura completa, sem pendências e preenchimento em {verify.progressPercent}% — pode exportar.
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

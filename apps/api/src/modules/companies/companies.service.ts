@@ -1,8 +1,10 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { generateSlug } from '../../common/utils/slug.util';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { StripeService } from '../payments/stripe.service';
+import { UploadService } from '../upload/upload.service';
+import { generateLogoPng } from './logo-generator';
 
 @Injectable()
 export class CompaniesService {
@@ -11,6 +13,7 @@ export class CompaniesService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly stripeService: StripeService,
+    @Optional() private readonly uploadService?: UploadService,
   ) {}
 
   /**
@@ -155,6 +158,64 @@ export class CompaniesService {
       data: { logo: logoUrl },
       select: { id: true, logo: true },
     });
+  }
+
+  /**
+   * Gera um logotipo procedimental a partir do nome da empresa e o
+   * armazena no S3, substituindo o logotipo atual. Honesto sobre a
+   * dependência: não há modelo de geração de imagem na stack — o logo
+   * é tipográfico (iniciais + gradiente), não uma imagem "de IA".
+   */
+  async generateLogo(companyId: string) {
+    if (!this.uploadService) {
+      throw new NotFoundException('Armazenamento de arquivos não configurado neste ambiente.');
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, name: true },
+    });
+    if (!company) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    const png = generateLogoPng(company.name);
+    const uploaded = await this.uploadService.uploadBuffer(
+      png,
+      'logo-gerado.png',
+      'logos',
+      'image/png',
+    );
+
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: { logo: uploaded.key },
+    });
+    this.logger.log(`Logotipo procedimental gerado para empresa ${companyId} (${uploaded.key})`);
+    return { logo: uploaded.key, url: uploaded.url };
+  }
+
+  /** Remove o logotipo atual — as exportações voltam ao cabeçalho tipográfico. */
+  async removeLogo(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, logo: true },
+    });
+    if (!company) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+    if (company.logo && this.uploadService) {
+      try {
+        await this.uploadService.deleteFile(company.logo);
+      } catch (e) {
+        // falha ao apagar o objeto não pode impedir a remoção do vínculo
+        this.logger.warn(`Falha ao apagar arquivo de logo ${company.logo}: ${e}`);
+      }
+    }
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: { logo: null },
+    });
+    return { logo: null };
   }
 
   async getSettings(companyId: string) {

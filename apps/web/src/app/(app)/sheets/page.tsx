@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   Plus, FileSpreadsheet, Clock, CheckCircle2, AlertTriangle, ArrowRight, ChevronLeft, ChevronRight,
+  FileText, Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -151,7 +152,7 @@ export default function SheetsPage() {
           {!isLoading && !error && sheets.length === 0 && (
             <EmptyState
               title="Nenhuma planilha encontrada"
-              description="Gere a primeira planilha a partir de um dos 26 modelos disponíveis."
+              description="Gere a primeira planilha a partir de um dos 28 modelos disponíveis."
               icon={FileSpreadsheet}
               action={{ label: 'Gerar planilha', onClick: () => setGenerateOpen(true) }}
             />
@@ -181,7 +182,10 @@ export default function SheetsPage() {
                       className="border-b border-border/60 cursor-pointer hover:bg-muted/40 transition-colors"
                     >
                       <td className="py-3 pr-3">
-                        <div className="font-medium text-foreground">{sheet.name}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap font-medium text-foreground">
+                          {sheet.name}
+                          {sheet.demo && <Badge variant="destructive">SIMULAÇÃO</Badge>}
+                        </div>
                         <div className="text-xs text-muted-foreground">v{sheet.version}</div>
                       </td>
                       <td className="py-3 pr-3 text-muted-foreground">{categoryLabel(sheet.category)}</td>
@@ -261,6 +265,8 @@ function GenerateSheetModal({
   const generate = useGenerateSheet();
 
   const [templateId, setTemplateId] = useState('');
+  const [mode, setMode] = useState<'blank' | 'filled'>('filled');
+  const [demo, setDemo] = useState(false);
   const [referenceDate, setReferenceDate] = useState('');
   const [referenceEndAt, setReferenceEndAt] = useState('');
   const [period, setPeriod] = useState('custom');
@@ -286,6 +292,8 @@ function GenerateSheetModal({
     const result = await generate.mutateAsync({
       templateId: selected.id,
       referenceDate,
+      mode,
+      ...(mode === 'filled' && demo ? { demo: true } : {}),
       ...(referenceEndAt ? { referenceEndAt } : {}),
       period,
       ...(clientId ? { clientId } : {}),
@@ -299,6 +307,8 @@ function GenerateSheetModal({
 
   const resetForm = () => {
     setTemplateId('');
+    setMode('filled');
+    setDemo(false);
     setReferenceDate('');
     setReferenceEndAt('');
     setPeriod('custom');
@@ -311,7 +321,7 @@ function GenerateSheetModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Nova Planilha</DialogTitle>
+          <DialogTitle>Gerador Inteligente de Planilhas Sanitárias</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>
@@ -339,6 +349,62 @@ function GenerateSheetModal({
 
           {selected && (
             <>
+              <div>
+                <label className="text-xs font-medium text-muted-foreground">Modo de geração *</label>
+                <div className="grid grid-cols-2 gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => { setMode('blank'); setDemo(false); }}
+                    className={`rounded-md border px-3 py-2 text-left transition-colors ${
+                      mode === 'blank'
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-border bg-background hover:border-muted-foreground/40'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      <FileText className="h-4 w-4" /> Em branco
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                      Estrutura completa com datas, parâmetros e instruções; campos de medição vazios.
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('filled')}
+                    className={`rounded-md border px-3 py-2 text-left transition-colors ${
+                      mode === 'filled'
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-border bg-background hover:border-muted-foreground/40'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      <Wand2 className="h-4 w-4" /> Preenchida
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                      Preenche datas, responsável e limites deriváveis; medições exigem dado real.
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {mode === 'filled' && (
+                <label className="flex items-start gap-2 rounded-md border border-dashed border-border px-3 py-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={demo}
+                    onChange={(e) => setDemo(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span className="text-xs leading-snug">
+                    <span className="font-medium">Exemplo demonstrativo (SIMULAÇÃO)</span>{' '}
+                    <span className="text-muted-foreground">
+                      — preenche medições com valores de exemplo e marca o documento como
+                      “SIMULAÇÃO — NÃO UTILIZAR COMO REGISTRO REAL”.
+                    </span>
+                  </span>
+                </label>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">Data de referência *</label>

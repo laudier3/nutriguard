@@ -49,7 +49,7 @@ export interface SheetFieldDef {
   max?: number;
   defaultValue?: CellValue;
   /** Preenchimento automático (espelho do tipo do backend — só tipagem). */
-  autofill?: 'date' | 'responsible' | { type: 'limit'; from: string };
+  autofill?: 'date' | 'dateEnd' | 'responsible' | { type: 'limit'; from: string };
   formula?: SheetFormula;
 }
 
@@ -77,6 +77,8 @@ export interface SheetTableDef {
   addRows?: boolean;
   minRows?: number;
   initialRows?: number;
+  /** Valores pré-definidos das linhas iniciais (lista de alimentos/equipamentos). */
+  initialRowValues?: Record<string, CellValue>[];
   rowLabelPrefix?: string;
   expiry?: { column: string; days: number; label?: string };
   overdue?: { column: string; doneColumn?: string; doneValues?: string[]; label?: string };
@@ -105,6 +107,7 @@ export interface SheetTemplate {
   instructions: string[];
   params?: SheetParam[];
   signature?: { fill: boolean; verify: boolean };
+  pageOrientation?: 'portrait' | 'landscape';
   sections: SheetSectionDef[];
 }
 
@@ -153,6 +156,8 @@ export interface SheetListItem {
   category: SheetCategoryId;
   status: SheetStatus;
   version: number;
+  /** Documento demonstrativo: medições são SIMULAÇÃO, nunca registro real. */
+  demo: boolean;
   referenceDate: string;
   referenceEndAt: string | null;
   period: string | null;
@@ -167,6 +172,16 @@ export interface SheetListItem {
 export interface SheetDetail extends SheetListItem {
   template: SheetTemplate;
   content: SheetContent;
+}
+
+/** Resultado da verificação pré-exportação (estrutura + pendências). */
+export interface SheetVerifyResult {
+  id: string;
+  ok: boolean;
+  tables: { key: string; title: string; expected: number; actual: number; ok: boolean }[];
+  pendingCount: number;
+  pending: { address: string; label: string; reason: string }[];
+  progressPercent: number;
 }
 
 export interface SheetsResponse {

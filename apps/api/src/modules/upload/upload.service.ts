@@ -162,4 +162,27 @@ export class UploadService {
       throw new BadRequestException('Falha ao gerar URL de upload');
     }
   }
+
+  /**
+   * Baixa os bytes de um arquivo do armazenamento (ex.: logotipo da
+   * empresa para embutir na exportação de planilhas).
+   */
+  async getFileBuffer(
+    key: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; size: number }> {
+    try {
+      const result = await this.s3.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      const body = await result.Body!.transformToByteArray();
+      return {
+        buffer: Buffer.from(body),
+        mimeType: result.ContentType ?? 'application/octet-stream',
+        size: result.ContentLength ?? body.byteLength,
+      };
+    } catch (error) {
+      this.logger.error(`File fetch failed: ${key}`, error);
+      throw new BadRequestException('Falha ao buscar arquivo no armazenamento');
+    }
+  }
 }

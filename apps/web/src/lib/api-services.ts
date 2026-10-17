@@ -550,6 +550,12 @@ export const companiesApi = {
 
   updateLogo: (logo: string) => api.patch('/companies/logo', { logo }),
 
+  /** Gera logotipo procedimental a partir do nome da empresa (substitui o atual). */
+  generateLogo: () => api.post('/companies/logo/generate'),
+
+  /** Remove o logo atual (as exportações voltam ao cabeçalho tipográfico). */
+  removeLogo: () => api.delete('/companies/logo'),
+
   getMine: () => api.get('/companies/mine'),
 
   create: (data: { name: string }) => api.post('/companies', data),
@@ -655,6 +661,9 @@ export const sheetsApi = {
   generate: (data: any) => api.post('/sheets', data),
 
   getById: (id: string) => api.get(`/sheets/${id}`),
+
+  /** Verificação pré-exportação: estrutura esperada + pendências honestas. */
+  verify: (id: string) => api.get(`/sheets/${id}/verify`),
 
   updateCells: (id: string, updates: any[]) =>
     api.patch(`/sheets/${id}/cells`, { updates }),

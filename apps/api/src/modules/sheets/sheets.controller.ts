@@ -29,7 +29,7 @@ export class SheetsController {
 
   @Get('templates')
   @CanRead('sheets')
-  @ApiOperation({ summary: 'Catálogo de modelos de planilha (26 modelos)' })
+  @ApiOperation({ summary: 'Catálogo de modelos de planilha (28 modelos)' })
   async templates() {
     return this.sheetsService.getCatalog();
   }
@@ -85,6 +85,16 @@ export class SheetsController {
     @CurrentCompanyId() companyId: string,
   ) {
     return this.sheetsService.findById(id, companyId);
+  }
+
+  @Get(':id/verify')
+  @CanRead('sheets')
+  @ApiOperation({ summary: 'Verificar estrutura esperada e pendências antes da exportação' })
+  async verify(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+  ) {
+    return this.sheetsService.verify(id, companyId);
   }
 
   @Patch(':id/cells')

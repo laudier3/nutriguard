@@ -66,7 +66,8 @@ export function buildSheetContent(template: SheetTemplate): SheetContent {
           : null;
     }
     for (const table of section.tables ?? []) {
-      const initialRows = Math.max(table.minRows ?? 0, table.initialRows ?? 1);
+      const presetRows = table.initialRowValues ?? [];
+      const initialRows = Math.max(table.minRows ?? 0, table.initialRows ?? 1, presetRows.length);
       const rows: Record<string, CellValue>[] = [];
       for (let i = 0; i < initialRows; i++) {
         const row: Record<string, CellValue> = {};
@@ -75,6 +76,14 @@ export function buildSheetContent(template: SheetTemplate): SheetContent {
             col.defaultValue !== undefined && col.type !== 'calculated'
               ? col.defaultValue
               : null;
+        }
+        // Valores pré-definidos da linha (ex.: nome do alimento/equipamento).
+        // Tolerante: só aplica chaves que existem nas colunas da tabela.
+        const preset = presetRows[i];
+        if (preset) {
+          for (const [key, value] of Object.entries(preset)) {
+            if (key in row) row[key] = value;
+          }
         }
         rows.push(row);
       }
@@ -473,6 +482,14 @@ export function formatLocalDateIso(date: Date): string | null {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Soma dias em calendário local (sem deslocamento de fuso) e devolve 'AAAA-MM-DD'. */
+export function addDaysSafe(date: Date, days: number): string | null {
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const next = new Date(date.getTime());
+  next.setDate(next.getDate() + days);
+  return formatLocalDateIso(next);
+}
+
 /**
  * Formata a hora LOCAL como 'HH:mm' (nunca toISOString — fuso).
  * Retorna null para datas inválidas.
@@ -744,6 +761,8 @@ export interface AutofillEntry {
 export interface AutofillOptions {
   /** Data do período da planilha (usa a data atual se ausente). */
   referenceDate?: Date;
+  /** Data final do período (usada por anotações 'dateEnd'). */
+  referenceEndAt?: Date;
   /** Nome do responsável pelo preenchimento (identificação). */
   responsibleName?: string;
 }
@@ -755,6 +774,7 @@ function isAutofillEmpty(value: CellValue | undefined): boolean {
 /**
  * Calcula o que o botão "Preencher automaticamente" pode preencher:
  *  - 'date' → data do período (local, AAAA-MM-DD);
+ *  - 'dateEnd' → data final do período (referenceEndAt), quando informada;
  *  - 'responsible' → nome do responsável;
  *  - { type:'limit', from } → limite fixado em norma da coluna `from`
  *    (value = max ?? min; sem resolução → entrada honestamente omitida).
@@ -769,6 +789,7 @@ export function computeAutofill(
 ): AutofillEntry[] {
   const entries: AutofillEntry[] = [];
   const refDate = formatLocalDateIso(opts.referenceDate ?? new Date());
+  const refEndDate = opts.referenceEndAt ? formatLocalDateIso(opts.referenceEndAt) : null;
   const responsible = opts.responsibleName?.trim();
 
   // ── Campos de seção ──────────────────────────────────────────────
@@ -780,6 +801,9 @@ export function computeAutofill(
       if (field.autofill === 'date') {
         if (field.type !== 'date' || !refDate) continue;
         entries.push({ address: fieldAddress(field.key), value: refDate });
+      } else if (field.autofill === 'dateEnd') {
+        if (field.type !== 'date' || !refEndDate) continue;
+        entries.push({ address: fieldAddress(field.key), value: refEndDate });
       } else if (field.autofill === 'responsible') {
         if (field.type !== 'text' || !responsible) continue;
         entries.push({ address: fieldAddress(field.key), value: responsible });
@@ -805,6 +829,9 @@ export function computeAutofill(
           if (ann === 'date') {
             if (col.type !== 'date' || !refDate) continue;
             entries.push({ address: cellAddress(table.key, i, col.key), value: refDate });
+          } else if (ann === 'dateEnd') {
+            if (col.type !== 'date' || !refEndDate) continue;
+            entries.push({ address: cellAddress(table.key, i, col.key), value: refEndDate });
           } else if (ann === 'responsible') {
             if (col.type !== 'text' || !responsible) continue;
             entries.push({ address: cellAddress(table.key, i, col.key), value: responsible });
@@ -861,6 +888,125 @@ export function computeFillDown(
       current[column.key] = value;
     }
   }
+  return entries;
+}
+
+// ---------------------------------------------------------------------------
+// Preenchimento demonstrativo (SIMULAÇÃO — nunca usar como registro real)
+// ---------------------------------------------------------------------------
+
+/**
+ * PRNG determinístico (mulberry32) — os valores simulados são reprodutíveis
+ * para os mesmos insumos (empresa/modelo/período), sem depender de Math.random.
+ */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Arredonda para 1 casa decimal (formato típico de leitura de termômetro). */
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Gera valores SIMULADOS para as células de medição ainda vazias do modelo,
+ * respeitando os limites legais configurados: ~85% dos valores ficam
+ * dentro do limite e ~15% fora (NC), para demonstrar a classificação.
+ * Também preenche as colunas de data do período (autofill date/dateEnd):
+ * a data final usa o período configurado ou, na falta dele, o dia seguinte
+ * à data de referência (simulação, nunca um registro real).
+ * O resultado é determinístico (mesma planilha + mesmo período = mesmos
+ * valores). NUNCA sobrescreve células preenchidas e nunca toca células
+ * readonly/calculated. Este preenchimento só deve ser usado quando o
+ * usuário pedir explicitamente um exemplo demonstrativo — o documento
+ * recebe a marca visível de SIMULAÇÃO (campo `demo` da planilha e
+ * avisos nas exportações).
+ */
+export function computeDemoFill(
+  template: SheetTemplate,
+  content: SheetContent,
+  opts: { referenceDate?: Date; referenceEndAt?: Date } = {},
+): AutofillEntry[] {
+  const entries: AutofillEntry[] = [];
+  const dateKey = formatLocalDateIso(opts.referenceDate ?? new Date()) ?? 'demo';
+  const endDate = opts.referenceEndAt
+    ? formatLocalDateIso(opts.referenceEndAt)
+    : addDaysSafe(opts.referenceDate ?? new Date(), 1);
+
+  for (const section of template.sections) {
+    for (const table of section.tables ?? []) {
+      const data = content.tables[table.key];
+      if (!data) continue;
+
+      const measurementColumns = table.columns.filter(
+        (c) =>
+          (c.type === 'number' || c.type === 'integer') &&
+          !c.readonly &&
+          hasLimitConfig(c),
+      );
+      const dateColumns = table.columns.filter(
+        (c) =>
+          c.type === 'date' &&
+          !c.readonly &&
+          (c.autofill === 'date' || c.autofill === 'dateEnd'),
+      );
+      if (measurementColumns.length === 0 && dateColumns.length === 0) continue;
+
+      for (let i = 0; i < data.rows.length; i++) {
+        const row = data.rows[i];
+
+        // Datas do período (1º e 2º controle etc.) — simulação
+        for (const col of dateColumns) {
+          if (!isAutofillEmpty(row[col.key])) continue; // nunca sobrescreve
+          if (col.autofill === 'dateEnd' && !endDate) continue; // sem data final derivável
+          entries.push({
+            address: cellAddress(table.key, i, col.key),
+            value: col.autofill === 'date' ? dateKey : endDate,
+          });
+        }
+
+        for (const col of measurementColumns) {
+          if (!isAutofillEmpty(row[col.key])) continue; // nunca sobrescreve
+          const limit = resolveLimit(template, col, row, content.fields);
+          if (!limit) continue;
+
+          const rnd = mulberry32(hashSeed(`${template.id}|${table.key}|${i}|${col.key}|${dateKey}`));
+          const conforming = rnd() < 0.85;
+          const spread = rnd();
+
+          let value: number;
+          if (limit.min !== null && limit.min !== undefined) {
+            // Limite inferior (ex.: conservação a quente ≥ 60°C)
+            value = conforming ? limit.min + 0.2 + spread * 2.8 : limit.min - 0.5 - spread * 3;
+          } else if (limit.max !== null && limit.max !== undefined) {
+            // Limite superior (ex.: refrigeração ≤ 5°C, congelados ≤ -18°C)
+            value = conforming ? limit.max - 0.2 - spread * 2.8 : limit.max + 0.5 + spread * 3;
+          } else {
+            continue;
+          }
+
+          entries.push({ address: cellAddress(table.key, i, col.key), value: round1(value) });
+        }
+      }
+    }
+  }
+
   return entries;
 }
 

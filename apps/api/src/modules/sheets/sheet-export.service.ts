@@ -60,11 +60,17 @@ function formatNumber(value: CellValue, decimals = 2): string {
 export interface SheetExportContext {
   companyName: string;
   companyDoc?: string | null;
+  fantasyName?: string | null;
+  companyAddress?: string | null;
   unitName?: string | null;
   responsibleName?: string | null;
   verifiedByName?: string | null;
   referenceDate: Date;
   referenceEndAt?: Date | null;
+  /** Documento simulado: marcação visível em todos os formatos. */
+  demo?: boolean;
+  /** Logotipo da empresa para o cabeçalho (PNG/JPEG). */
+  logo?: { data: Buffer; mimeType: string } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -87,7 +93,13 @@ export function toCsv(template: SheetTemplate, content: SheetContent, context: S
   };
 
   // Cabeçalho de identificação
+  if (context.demo) {
+    pushRow(['SIMULAÇÃO — NÃO UTILIZAR COMO REGISTRO REAL']);
+  }
   pushRow(['EMPRESA', context.companyName]);
+  pushRow(['CNPJ/CPF', context.companyDoc ?? '']);
+  if (context.fantasyName) pushRow(['NOME FANTASIA', context.fantasyName]);
+  if (context.companyAddress) pushRow(['ENDEREÇO', context.companyAddress]);
   pushRow(['UNIDADE', context.unitName ?? '']);
   pushRow(['PERÍODO', formatPeriod(context)]);
   pushRow(['RESPONSÁVEL', context.responsibleName ?? '']);
@@ -227,8 +239,18 @@ export async function toXlsx(
   // ── Aba de identificação ─────────────────────────────────────────
   const info = workbook.addWorksheet('Identificação', { views: [{ showGridLines: false }] });
   info.columns = [{ width: 30 }, { width: 60 }];
+  if (context.demo) {
+    const banner = info.addRow(['SIMULAÇÃO — NÃO UTILIZAR COMO REGISTRO REAL']);
+    banner.getCell(1).font = { bold: true, color: { argb: 'FFC62828' }, size: 12 };
+    info.mergeCells(1, 1, 1, 2);
+    info.getRow(1).height = 22;
+    info.addRow([]);
+  }
   const infoRows: [string, string][] = [
     ['Empresa', context.companyName],
+    ['CNPJ/CPF', context.companyDoc ?? ''],
+    ...(context.fantasyName ? [['Nome fantasia', context.fantasyName] as [string, string]] : []),
+    ...(context.companyAddress ? [['Endereço', context.companyAddress] as [string, string]] : []),
     ['Unidade', context.unitName ?? ''],
     ['Período de referência', formatPeriod(context)],
     ['Responsável pelo preenchimento', context.responsibleName ?? ''],
@@ -239,6 +261,22 @@ export async function toXlsx(
   for (const [label, value] of infoRows) {
     const row = info.addRow([label, value]);
     row.getCell(1).font = { bold: true };
+  }
+  if (context.logo) {
+    try {
+      const extension = context.logo.mimeType === 'image/jpeg' ? 'jpeg' : 'png';
+      const logoImage = workbook.addImage({
+        base64: context.logo.data.toString('base64'),
+        extension,
+      });
+      // Logotipo ao lado da identificação (coluna C), sem sobrepor texto.
+      info.addImage(logoImage, {
+        tl: { col: 2.4, row: 0.2 },
+        ext: { width: 110, height: 110 },
+      });
+    } catch (error) {
+      // Logotipo inválido não impede a exportação
+    }
   }
   if (template.legalRefs?.length) {
     info.addRow([]);
@@ -374,13 +412,25 @@ export async function toPdf(
   context: SheetExportContext,
 ): Promise<Buffer> {
   const { jsPDF, autoTable } = await ensureJsPDF();
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const orientation = template.pageOrientation === 'portrait' ? 'portrait' : 'landscape';
+  const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 12;
   let y = margin;
 
   // ── Cabeçalho ────────────────────────────────────────────────────
+  if (context.logo) {
+    try {
+      doc.addImage(
+        `data:${context.logo.mimeType};base64,${context.logo.data.toString('base64')}`,
+        context.logo.mimeType === 'image/jpeg' ? 'JPEG' : 'PNG',
+        margin, y - 2, 20, 20,
+      );
+    } catch {
+      // Logotipo inválido não impede a exportação
+    }
+  }
   doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
   doc.text(context.companyName, pageWidth / 2, y, { align: 'center' });
@@ -394,7 +444,17 @@ export async function toPdf(
     `Período: ${formatPeriod(context)}   |   Unidade: ${context.unitName ?? '—'}   |   Responsável: ${context.responsibleName ?? '—'}`,
     pageWidth / 2, y, { align: 'center' },
   );
-  y += 8;
+  y += 5;
+  if (context.demo) {
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(198, 40, 40);
+    doc.text('SIMULAÇÃO — NÃO UTILIZAR COMO REGISTRO REAL', pageWidth / 2, y, { align: 'center' });
+    doc.setTextColor(0, 0, 0);
+    y += 6;
+  } else {
+    y += 3;
+  }
 
   // ── Parâmetros / referências ─────────────────────────────────────
   if (template.params?.length) {
@@ -473,7 +533,7 @@ export async function toPdf(
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.text(
-      `${context.companyName} — ${template.name} — página ${page} de ${totalPages}`,
+      `${context.demo ? 'SIMULAÇÃO — NÃO UTILIZAR COMO REGISTRO REAL — ' : ''}${context.companyName} — ${template.name} — página ${page} de ${totalPages}`,
       pageWidth / 2, h - 6, { align: 'center' },
     );
   }

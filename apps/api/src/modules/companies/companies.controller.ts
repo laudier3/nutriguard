@@ -91,6 +91,20 @@ export class CompaniesController {
     return this.companiesService.updateLogo(companyId, body.logo);
   }
 
+  @Post('logo/generate')
+  @ApiOperation({
+    summary: 'Gerar logotipo procedimental a partir do nome da empresa (substitui o atual)',
+  })
+  async generateLogo(@CurrentCompanyId() companyId: string) {
+    return this.companiesService.generateLogo(companyId);
+  }
+
+  @Delete('logo')
+  @ApiOperation({ summary: 'Remover o logo da empresa (volta ao cabeçalho tipográfico)' })
+  async removeLogo(@CurrentCompanyId() companyId: string) {
+    return this.companiesService.removeLogo(companyId);
+  }
+
   @Delete()
   @ApiOperation({ summary: 'Apagar a empresa ativa (apenas o dono ou SUPER_ADMIN)' })
   async remove(

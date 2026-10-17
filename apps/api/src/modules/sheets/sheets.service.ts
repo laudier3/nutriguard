@@ -1,6 +1,6 @@
 import {
   Injectable, Logger, NotFoundException, BadRequestException,
-  ConflictException, ForbiddenException,
+  ConflictException, ForbiddenException, Optional,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
@@ -12,8 +12,8 @@ import {
   validateAddRows, addRows, validateRemoveRow, removeRow,
   cloneContent, parseLocalDate, computeAutofill, computeFillDown,
   computeClassification, computePending, applyAutofillEntries,
-  findTable, hasLimitConfig, deriveConformityStatus, formatLocalTimeIso,
-  DEFAULT_CORRECTIVE_GUIDANCE,
+  computeDemoFill, findTable, hasLimitConfig, deriveConformityStatus,
+  formatLocalTimeIso, DEFAULT_CORRECTIVE_GUIDANCE,
 } from './sheet-engine';
 import { getTemplate, SHEET_TEMPLATES } from './templates';
 import {
@@ -22,6 +22,7 @@ import {
   SharedUpdateCellsDto, RestoreVersionDto,
 } from './dto/sheet.dto';
 import { SheetExportService, SheetExportContext } from './sheet-export.service';
+import { UploadService } from '../upload/upload.service';
 
 // ===================================================================
 // Serviço de Planilhas Inteligentes.
@@ -49,6 +50,8 @@ type SheetRecord = {
   meta: unknown;
   status: string;
   version: number;
+  demo: boolean;
+  mode: string;
   lockedAt: Date | null;
   closedAt: Date | null;
 };
@@ -76,6 +79,7 @@ export class SheetsService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly exportService: SheetExportService,
+    @Optional() private readonly uploadService?: UploadService,
   ) {}
 
   // ===================================================================
@@ -213,6 +217,11 @@ export class SheetsService {
   async generate(companyId: string | null, userId: string, dto: GenerateSheetDto) {
     const template = this.getTemplateDetail(dto.templateId);
 
+    // Modo "filled" (default) preserva o comportamento histórico; "blank"
+    // gera a estrutura completa com os campos de medição vazios.
+    const mode = dto.mode ?? 'filled';
+    const demo = mode !== 'blank' && dto.demo === true;
+
     if (dto.period && !template.periods.includes(dto.period as any)) {
       throw new BadRequestException(
         `O período "${dto.period}" não é válido para o modelo "${template.name}".`,
@@ -221,7 +230,8 @@ export class SheetsService {
     if (template.unitRequired && !dto.clientId && !dto.unitName) {
       throw new BadRequestException('Este modelo exige a unidade (cliente ou nome da unidade).');
     }
-    if (template.responsibleRequired && !dto.responsibleName) {
+    // Em branco, o responsável fica para preenchimento posterior ("A PREENCHER")
+    if (mode === 'filled' && template.responsibleRequired && !dto.responsibleName) {
       throw new BadRequestException('Este modelo exige o responsável pelo preenchimento.');
     }
 
@@ -246,36 +256,66 @@ export class SheetsService {
     if (Number.isNaN(referenceDate.getTime())) {
       throw new BadRequestException('Data de referência inválida.');
     }
+    const referenceEndAt = dto.referenceEndAt
+      ? parseLocalDate(dto.referenceEndAt) ?? new Date(dto.referenceEndAt)
+      : null;
 
-    // Proteção contra duplicidade na regeneração (empresa + modelo + período + unidade)
+    // Proteção contra duplicidade na regeneração (empresa + modelo + período
+    // + unidade + modo + demo). Um documento simulado não bloqueia o real,
+    // e uma planilha em branco não bloqueia a preenchida.
     const existing = await this.prisma.sheet.findFirst({
       where: {
         companyId: targetCompanyId,
         templateId: dto.templateId,
         referenceDate,
         clientId: dto.clientId ?? null,
+        demo,
+        mode,
         status: { not: 'ARCHIVED' },
       },
     });
     if (existing) {
       throw new ConflictException(
-        `Já existe uma planilha deste modelo para esta data${dto.clientId ? ' e unidade' : ''} (id ${existing.id}). Use "Duplicar" para um novo período.`,
+        `Já existe uma planilha${demo ? ' simulada' : ''} deste modelo para esta data${dto.clientId ? ' e unidade' : ''} (id ${existing.id}). Use "Duplicar" para um novo período.`,
       );
     }
 
-    // Geração já preenchida: data do período, responsável e limites legais
-    // deriváveis entram preenchidos; medições continuam vazias (exigem dado
-    // real). A planilha nasce OPEN e totalmente editável.
+    // Geração já preenchida: data do período (inclusive final), responsável
+    // e limites legais deriváveis entram preenchidos; medições continuam
+    // vazias (exigem dado real). No modo "blank" nem o responsável é
+    // preenchido nas células. A planilha nasce OPEN e totalmente editável.
     const baseContent = buildSheetContent(template);
     const initial = applyAutofillEntries(
       template,
       baseContent,
       computeAutofill(template, baseContent, {
         referenceDate,
-        responsibleName: dto.responsibleName ?? undefined,
+        referenceEndAt: referenceEndAt ?? undefined,
+        responsibleName: mode === 'filled' ? dto.responsibleName ?? undefined : undefined,
       }),
     );
-    const evaluated = evaluateSheet(template, initial.content, { referenceDate });
+    let content = initial.content;
+
+    // Simulação: medições de exemplo determinísticas (mesmo seed = mesmos
+    // valores) e classificação C/NC derivada delas. O sistema nunca inventa
+    // medições fora do modo demo.
+    let simulated = 0;
+    if (demo) {
+      const demoApplied = applyAutofillEntries(
+        template,
+        content,
+        computeDemoFill(template, content, { referenceDate, referenceEndAt: referenceEndAt ?? undefined }),
+      );
+      content = demoApplied.content;
+      simulated = demoApplied.applied.length;
+      content = applyAutofillEntries(
+        template,
+        content,
+        computeClassification(template, content),
+      ).content;
+    }
+
+    const evaluated = evaluateSheet(template, content, { referenceDate });
 
     const period = dto.period ?? 'custom';
     const sheet = await this.prisma.sheet.create({
@@ -285,9 +325,9 @@ export class SheetsService {
         templateId: template.id,
         templateVersion: template.version,
         category: template.category,
-        name: `${template.name} — ${formatRefDate(referenceDate)}`,
+        name: `${demo ? '[SIMULAÇÃO] ' : ''}${template.name} — ${formatRefDate(referenceDate)}`,
         referenceDate,
-        referenceEndAt: dto.referenceEndAt ? parseLocalDate(dto.referenceEndAt) ?? new Date(dto.referenceEndAt) : null,
+        referenceEndAt,
         period,
         unitName: dto.unitName ?? null,
         responsibleName: dto.responsibleName ?? null,
@@ -295,6 +335,8 @@ export class SheetsService {
         meta: evaluated.meta as any,
         status: 'OPEN',
         version: 1,
+        demo,
+        mode,
         createdById: userId,
       },
     });
@@ -312,12 +354,59 @@ export class SheetsService {
     });
 
     await this.audit(userId, targetCompanyId, 'CREATE', sheet.id, {
-      after: { templateId: template.id, referenceDate: dto.referenceDate },
+      after: { templateId: template.id, referenceDate: dto.referenceDate, mode, demo },
       autofilled: initial.applied.length,
+      simulated,
     });
 
-    this.logger.log(`Planilha ${sheet.id} gerada (${template.id}) para empresa ${targetCompanyId}`);
+    this.logger.log(`Planilha ${sheet.id} gerada (${template.id}, ${mode}${demo ? ', demo' : ''}) para empresa ${targetCompanyId}`);
     return this.present(sheet, template, evaluated.content, evaluated.meta);
+  }
+
+  // ===================================================================
+  // Verificação pré-exportação (estrutura esperada + pendências honestas)
+  // ===================================================================
+
+  /**
+   * Confere a estrutura esperada (linhas por tabela), o inventário de
+   * células pendentes e o percentual preenchido. NUNCA bloqueia a
+   * exportação — informa o que falta para a decisão do usuário.
+   */
+  async verify(id: string, companyId: string | null) {
+    const sheet = await this.loadSheet(id, companyId);
+    const template = this.getTemplateDetail(sheet.templateId);
+    const evaluated = evaluateSheet(template, this.toContent(sheet.content), {
+      referenceDate: sheet.referenceDate,
+    });
+    const pending = computePending(template, evaluated.content);
+
+    const tables = template.sections
+      .flatMap((section) => section.tables ?? [])
+      .map((table) => {
+        const expected = Math.max(table.initialRows ?? 0, table.initialRowValues?.length ?? 0);
+        const actual = evaluated.content.tables[table.key]?.rows.length ?? 0;
+        return {
+          key: table.key,
+          title: table.title,
+          expected,
+          actual,
+          ok: actual >= expected,
+        };
+      });
+
+    const ok =
+      tables.every((t) => t.ok) &&
+      pending.length === 0 &&
+      evaluated.meta.progressPercent >= 100;
+
+    return {
+      id: sheet.id,
+      ok,
+      tables,
+      pendingCount: pending.length,
+      pending,
+      progressPercent: evaluated.meta.progressPercent,
+    };
   }
 
   // ===================================================================
@@ -827,6 +916,8 @@ export class SheetsService {
         templateId: sheet.templateId,
         referenceDate,
         clientId: sheet.clientId,
+        mode: sheet.mode,
+        demo: sheet.demo,
         status: { not: 'ARCHIVED' },
       },
     });
@@ -857,6 +948,8 @@ export class SheetsService {
         meta: evaluated.meta as any,
         status: 'OPEN',
         version: 1,
+        demo: sheet.demo,
+        mode: sheet.mode,
         createdById: userId,
       },
     });
@@ -1068,20 +1161,47 @@ export class SheetsService {
 
     const company = await this.prisma.company.findUnique({
       where: { id: sheet.companyId },
-      select: { name: true, cnpj: true },
+      select: {
+        name: true, fantasyName: true, cnpj: true, logo: true,
+        street: true, number: true, complement: true, neighborhood: true,
+        city: true, state: true, zipCode: true,
+      },
     });
     const client = sheet.clientId
       ? await this.prisma.client.findUnique({ where: { id: sheet.clientId }, select: { name: true } })
       : null;
 
+    // Logotipo da empresa embutido na exportação (se configurado e acessível).
+    let logo: { data: Buffer; mimeType: string } | null = null;
+    if (company?.logo && this.uploadService) {
+      try {
+        const file = await this.uploadService.getFileBuffer(company.logo);
+        logo = { data: file.buffer, mimeType: file.mimeType };
+      } catch (error) {
+        this.logger.warn(`Logotipo "${company.logo}" indisponível na exportação: ${error}`);
+      }
+    }
+
+    const companyAddress = company
+      ? [
+          company.street, company.number, company.complement,
+          company.neighborhood, company.city, company.state,
+          company.zipCode ? `CEP ${company.zipCode}` : null,
+        ].filter(Boolean).join(', ')
+      : null;
+
     const context: SheetExportContext = {
       companyName: company?.name ?? 'Empresa',
       companyDoc: company?.cnpj ?? null,
+      fantasyName: company?.fantasyName ?? null,
+      companyAddress,
       unitName: sheet.unitName ?? client?.name ?? null,
       responsibleName: sheet.responsibleName,
       verifiedByName: sheet.verifiedByName,
       referenceDate: sheet.referenceDate,
       referenceEndAt: sheet.referenceEndAt,
+      demo: sheet.demo,
+      logo,
     };
 
     const safeId = sheet.templateId.replace(/[^a-z0-9-]/gi, '');
@@ -1155,6 +1275,7 @@ export class SheetsService {
       verifiedByName: sheet.verifiedByName,
       status: sheet.status,
       version: sheet.version,
+      demo: sheet.demo ?? false,
       lockedAt: sheet.lockedAt,
       closedAt: sheet.closedAt,
       template,

@@ -2,7 +2,7 @@ import {
   toNumber, buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, validateRemoveRow, addRows, removeRow, parseLocalDate,
   computeAutofill, computeFillDown, computeClassification, computePending,
-  applyAutofillEntries, formatLocalDateIso, formatLocalTimeIso,
+  applyAutofillEntries, computeDemoFill, formatLocalDateIso, formatLocalTimeIso,
   hasLimitConfig, deriveConformityStatus, DEFAULT_CORRECTIVE_GUIDANCE,
 } from './sheet-engine';
 import { SHEET_TEMPLATES, getTemplate } from './templates';
@@ -78,16 +78,26 @@ describe('sheet-engine: buildSheetContent (sem dados inventados)', () => {
         }
       }
 
-      // Tabelas: linhas iniciais existem, mas todas vazias
+      // Tabelas: linhas iniciais existem (inclusive as pré-definidas com
+      // nomes de itens/equipamentos), mas medições ficam todas vazias
       for (const section of template.sections) {
         for (const table of section.tables ?? []) {
           const data = content.tables[table.key];
-          expect(data.rows).toHaveLength(table.initialRows ?? 1);
-          for (const row of data.rows) {
+          const expectedRows = Math.max(
+            table.minRows ?? 0,
+            table.initialRows ?? 1,
+            table.initialRowValues?.length ?? 0,
+          );
+          expect(data.rows).toHaveLength(expectedRows);
+          for (const [i, row] of data.rows.entries()) {
             for (const col of table.columns) {
               const value = row[col.key];
+              const preset = table.initialRowValues?.[i]?.[col.key];
               if (col.defaultValue !== undefined && col.type !== 'calculated') {
                 expect(value).toEqual(col.defaultValue);
+              } else if (preset !== undefined) {
+                // Nomes pré-definidos da estrutura (lista de alimentos/equipamentos)
+                expect(value).toEqual(preset);
               } else {
                 expect(value ?? null).toBeNull();
               }
@@ -1094,5 +1104,194 @@ describe('sheet-engine: classificação e pendências no preenchimento automáti
     expect(result.skipped).toHaveLength(2);
     expect(result.content.tables.leituras_tab.rows[0].data).toBe('2026-10-16');
     expect(result.content.tables.leituras_tab.rows[0].temperatura ?? null).toBeNull();
+  });
+});
+
+// ===================================================================
+// Estrutura pré-definida (listas de alimentos/equipamentos)
+// ===================================================================
+
+describe('sheet-engine: linhas pré-definidas (initialRowValues)', () => {
+  it('buffet frio nasce com 49 alimentos nomeados e medições vazias', () => {
+    const template = tpl('controle-buffet-frio');
+    const content = buildSheetContent(template);
+    const rows = content.tables.alimentos_tab.rows;
+
+    expect(rows).toHaveLength(49);
+    expect(rows[0].alimento).toBe('Abóbora');
+    expect(rows[48].alimento).toBe('Torta holandesa');
+    // Nenhuma medição/classificação inventada na estrutura
+    for (const row of rows) {
+      expect(row.temp1_11 ?? null).toBeNull();
+      expect(row.temp2_18 ?? null).toBeNull();
+      expect(row.status ?? null).toBeNull();
+    }
+  });
+
+  it('equipamentos semanais nascem com 22 itens e tipo que define o limite', () => {
+    const template = tpl('controle-diario-temperaturas-semana');
+    const content = buildSheetContent(template);
+    const rows = content.tables.equipamentos_tab.rows;
+
+    expect(rows).toHaveLength(22);
+    expect(rows[0].equipamento).toBe('Câmara congelada');
+    expect(rows[0].tipo).toBe('Congelamento');
+    const quente = rows.find((r) => r.equipamento === 'Pista quente — buffet');
+    expect(quente?.tipo).toBe('Quente');
+    expect(rows[0].seg_manha ?? null).toBeNull();
+  });
+});
+
+// ===================================================================
+// Data final do período (dateEnd) — sem invenção de datas
+// ===================================================================
+
+describe('sheet-engine: computeAutofill com data final (dateEnd)', () => {
+  const REF_DATE = new Date(2026, 9, 16, 10, 30);
+  const REF_END = new Date(2026, 9, 22, 10, 30);
+
+  it('preenche data2/data_fim somente quando referenceEndAt é informada', () => {
+    const template = tpl('controle-buffet-frio');
+    const content = buildSheetContent(template);
+
+    const comFim = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      referenceEndAt: REF_END,
+    });
+    const data2 = comFim.filter((e) => e.address.startsWith('cell:alimentos_tab:') && e.address.endsWith(':data2'));
+    expect(data2).toHaveLength(49);
+    expect(data2[0].value).toBe('2026-10-22');
+
+    const semFim = computeAutofill(template, content, { referenceDate: REF_DATE });
+    expect(semFim.some((e) => e.address.endsWith(':data2'))).toBe(false);
+  });
+
+  it('preenche data_fim (fim de semana) no modelo diário de equipamentos', () => {
+    const template = tpl('controle-diario-temperaturas-semana');
+    const content = buildSheetContent(template);
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      referenceEndAt: REF_END,
+    });
+    const byAddress = Object.fromEntries(entries.map((e) => [e.address, e.value]));
+    expect(byAddress['field:data_inicio']).toBe('2026-10-16');
+    expect(byAddress['field:data_fim']).toBe('2026-10-22');
+  });
+});
+
+// ===================================================================
+// Simulação determinística (computeDemoFill) — marcada, nunca real
+// ===================================================================
+
+describe('sheet-engine: computeDemoFill (valores simulados determinísticos)', () => {
+  const REF_DATE = new Date(2026, 9, 16, 10, 30);
+
+  it('é determinístico: mesmo modelo + mesma data = mesmos valores', () => {
+    const template = tpl('controle-buffet-frio');
+    const content = buildSheetContent(template);
+
+    const a = computeDemoFill(template, content, { referenceDate: REF_DATE });
+    const b = computeDemoFill(template, content, { referenceDate: REF_DATE });
+    expect(a).toEqual(b);
+
+    const outraData = computeDemoFill(template, content, {
+      referenceDate: new Date(2026, 9, 17, 10, 30),
+    });
+    expect(outraData).not.toEqual(a);
+  });
+
+  it('preenche só células de medição vazias, nunca sobrescreve nem toca calculadas', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.tables.leituras_tab.rows[0].temperatura = 3; // medição real do usuário
+
+    const entries = computeDemoFill(template, content, { referenceDate: REF_DATE });
+    const addresses = entries.map((e) => e.address);
+
+    // nunca toca a medição já digitada
+    expect(addresses).not.toContain('cell:leituras_tab:0:temperatura');
+    // apenas colunas com limite configurado (número/inteiro)
+    for (const entry of entries) {
+      expect(entry.address).toMatch(/^cell:/);
+    }
+  });
+
+  it('respeita os limites legais: conforme dentro do limite e NC fora', () => {
+    const template = tpl('controle-buffet-frio');
+    const content = buildSheetContent(template);
+
+    const entries = computeDemoFill(template, content, { referenceDate: REF_DATE });
+    expect(entries.length).toBeGreaterThanOrEqual(49 * 4); // 49 itens × 4 medições
+
+    // Limite máximo 5°C: conforme ≤ 5 e NC > 5 (nunca um valor absurdo)
+    const applied = applyAutofillEntries(template, content, entries);
+    const rows = applied.content.tables.alimentos_tab.rows;
+    for (const row of rows) {
+      for (const key of ['temp1_11', 'temp1_18', 'temp2_11', 'temp2_18']) {
+        const value = toNumber(row[key]);
+        expect(value).not.toBeNull();
+        expect(Math.abs(value!)).toBeLessThan(30); // plausibilidade
+      }
+    }
+
+    // Determinístico: gera NC reais (fora do limite) para demonstrar classificação
+    const classified = applyAutofillEntries(
+      template, applied.content, computeClassification(template, applied.content),
+    ).content;
+    const statuses = classified.tables.alimentos_tab.rows.map((r) => r.status);
+    expect(statuses.filter((s) => s === 'NC').length).toBeGreaterThan(0);
+    expect(statuses.filter((s) => s === 'C').length).toBeGreaterThan(0);
+  });
+
+  it('grade semanal: valores por tipo de equipamento respeitam o limite do tipo', () => {
+    const template = tpl('controle-diario-temperaturas-semana');
+    const content = buildSheetContent(template);
+
+    const entries = computeDemoFill(template, content, { referenceDate: REF_DATE });
+    const applied = applyAutofillEntries(template, content, entries);
+    const rows = applied.content.tables.equipamentos_tab.rows;
+
+    for (const row of rows) {
+      const tipo = row.tipo;
+      for (const key of ['seg_manha', 'qua_noite', 'dom_manha']) {
+        const value = toNumber(row[key]);
+        expect(value).not.toBeNull();
+        if (tipo === 'Congelamento') expect(value!).toBeLessThanOrEqual(0); // freezer realista (≤ -18 conforme, NC um pouco acima)
+        if (tipo === 'Quente') expect(value!).toBeGreaterThanOrEqual(30); // nunca vira geladeira
+      }
+    }
+  });
+
+  it('preenche as datas do período na simulação (date → referência; dateEnd → fim ou dia seguinte)', () => {
+    const template = tpl('controle-buffet-frio');
+    const content = buildSheetContent(template);
+
+    // com data final configurada: data2 usa o fim do período
+    const withEnd = applyAutofillEntries(
+      template, content,
+      computeDemoFill(template, content, {
+        referenceDate: REF_DATE,
+        referenceEndAt: new Date(2026, 9, 18),
+      }),
+    ).content;
+    expect(withEnd.tables.alimentos_tab.rows.every((r) => r.data === '2026-10-16')).toBe(true);
+    expect(withEnd.tables.alimentos_tab.rows.every((r) => r.data2 === '2026-10-18')).toBe(true);
+
+    // sem data final: simula o dia seguinte (nunca um registro real)
+    const noEnd = applyAutofillEntries(
+      template, content,
+      computeDemoFill(template, content, { referenceDate: REF_DATE }),
+    ).content;
+    expect(noEnd.tables.alimentos_tab.rows.every((r) => r.data2 === '2026-10-17')).toBe(true);
+
+    // nunca sobrescreve data digitada pelo usuário
+    const manual = buildSheetContent(template);
+    manual.tables.alimentos_tab.rows[0].data2 = '2026-11-01';
+    const preserved = applyAutofillEntries(
+      template, manual,
+      computeDemoFill(template, manual, { referenceDate: REF_DATE }),
+    ).content;
+    expect(preserved.tables.alimentos_tab.rows[0].data2).toBe('2026-11-01');
   });
 });

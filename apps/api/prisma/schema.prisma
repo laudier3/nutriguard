@@ -1900,6 +1900,10 @@ model Sheet {
   // Status / fluxo
   status          SheetStatus @default(OPEN)
   version         Int         @default(1)
+  /** Documento demonstrativo (SIMULAÇÃO): medições são exemplos gerados, nunca registros reais. */
+  demo            Boolean     @default(false)
+  /** Modo de geração: 'filled' (preenchido) ou 'blank' (em branco) — entram na chave de deduplicação. */
+  mode            String      @default("filled")
   lockedAt        DateTime?
   closedAt        DateTime?
 

@@ -5,7 +5,7 @@ import { sheetsApi } from '@/lib/api-services';
 import { toast } from 'sonner';
 import type {
   SheetsResponse, SheetDetail, SheetTemplate, SheetShare, SheetVersionInfo,
-  SheetMeta, SheetContent,
+  SheetMeta, SheetContent, SheetVerifyResult,
 } from '@/lib/sheet-types';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -51,6 +51,18 @@ export function useSheet(id: string | undefined) {
     queryKey: ['sheets', id],
     queryFn: async () => {
       const { data } = await sheetsApi.getById(id!);
+      return data;
+    },
+    enabled: !!id,
+  });
+}
+
+/** Verificação pré-exportação: linhas esperadas × existentes + pendências. */
+export function useVerifySheet(id: string | undefined) {
+  return useQuery<SheetVerifyResult>({
+    queryKey: ['sheets', id, 'verify'],
+    queryFn: async () => {
+      const { data } = await sheetsApi.verify(id!);
       return data;
     },
     enabled: !!id,
