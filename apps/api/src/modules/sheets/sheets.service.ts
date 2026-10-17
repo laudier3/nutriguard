@@ -734,17 +734,12 @@ export class SheetsService {
   }
 
   /**
-   * Apaga definitivamente uma planilha. Somente ARQUIVADAS (proteção
-   * contra perda acidental de registros em uso). Versões e links
-   * compartilhados caem em cascata; a auditoria permanece no histórico.
+   * Apaga definitivamente uma planilha em qualquer status (decisão do
+   * usuário). Versões e links compartilhados caem em cascata; a auditoria
+   * da exclusão permanece no histórico.
    */
   async remove(id: string, companyId: string | null, userId: string) {
     const sheet = await this.loadSheet(id, companyId);
-    if (sheet.status !== 'ARCHIVED') {
-      throw new BadRequestException(
-        'Somente planilhas arquivadas podem ser apagadas. Arquive a planilha antes de excluí-la.',
-      );
-    }
     const snapshot = {
       name: sheet.name,
       templateId: sheet.templateId,

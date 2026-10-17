@@ -323,35 +323,26 @@ describe('SheetsService: edição de células', () => {
 // ===================================================================
 
 describe('SheetsService: apagar planilha', () => {
-  it('apaga somente ARQUIVADA, com cascata e auditoria DELETE', async () => {
-    const prisma = prismaFor();
-    const archived = makeSheet({ status: 'ARCHIVED' });
-    prisma.sheet.findFirst.mockResolvedValue(archived);
-    prisma.sheet.delete.mockResolvedValue({ id: archived.id });
-    const service = makeService(prisma);
-
-    const result = await service.remove(archived.id, 'company-a', 'u');
-
-    expect(result).toEqual({ id: archived.id, deleted: true });
-    expect(prisma.sheet.delete).toHaveBeenCalledWith({ where: { id: archived.id } });
-    expect(prisma.auditLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          action: 'DELETE', resource: 'sheets', resourceId: archived.id,
-          metadata: expect.objectContaining({ before: expect.objectContaining({ name: archived.name }) }),
-        }),
-      }),
-    );
-  });
-
-  it('OPEN e CLOSED não podem ser apagadas diretamente → 400', async () => {
-    for (const status of ['OPEN', 'CLOSED']) {
+  it('apaga em QUALQUER status, com cascata e auditoria DELETE', async () => {
+    for (const status of ['OPEN', 'CLOSED', 'ARCHIVED']) {
       const prisma = prismaFor();
       const sheet = makeSheet({ status });
       prisma.sheet.findFirst.mockResolvedValue(sheet);
+      prisma.sheet.delete.mockResolvedValue({ id: sheet.id });
       const service = makeService(prisma);
-      await expect(service.remove(sheet.id, 'company-a', 'u')).rejects.toThrow('Somente planilhas arquivadas');
-      expect(prisma.sheet.delete).not.toHaveBeenCalled();
+
+      const result = await service.remove(sheet.id, 'company-a', 'u');
+
+      expect(result).toEqual({ id: sheet.id, deleted: true });
+      expect(prisma.sheet.delete).toHaveBeenCalledWith({ where: { id: sheet.id } });
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'DELETE', resource: 'sheets', resourceId: sheet.id,
+            metadata: expect.objectContaining({ before: expect.objectContaining({ name: sheet.name }) }),
+          }),
+        }),
+      );
     }
   });
 

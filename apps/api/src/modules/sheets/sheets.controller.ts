@@ -195,7 +195,7 @@ export class SheetsController {
 
   @Delete(':id')
   @CanDelete('sheets')
-  @ApiOperation({ summary: 'Apagar planilha definitivamente (somente arquivadas)' })
+  @ApiOperation({ summary: 'Apagar planilha definitivamente (qualquer status)' })
   async remove(
     @Param('id') id: string,
     @CurrentCompanyId() companyId: string,

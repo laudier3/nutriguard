@@ -253,28 +253,24 @@ export default function SheetEditorPage() {
               Arquivar
             </Button>
           )}
-          {sheet.status === 'ARCHIVED' && (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-destructive"
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2 className="h-4 w-4 mr-1.5" /> Apagar
-              </Button>
-              <ConfirmDialog
-                open={deleteOpen}
-                onOpenChange={setDeleteOpen}
-                title="Apagar planilha definitivamente"
-                description="A planilha e todo o seu histórico de versões serão removidos permanentemente. Esta ação não pode ser desfeita."
-                confirmLabel="Apagar definitivamente"
-                variant="destructive"
-                onConfirm={() => deleteSheet.mutateAsync({}).then(() => router.push('/sheets')).catch(() => undefined)}
-                loading={deleteSheet.isPending}
-              />
-            </>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-destructive"
+            onClick={() => setDeleteOpen(true)}
+          >
+            <Trash2 className="h-4 w-4 mr-1.5" /> Apagar
+          </Button>
+          <ConfirmDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            title="Apagar planilha definitivamente"
+            description="A planilha e todo o seu histórico de versões serão removidos permanentemente. Esta ação não pode ser desfeita."
+            confirmLabel="Apagar definitivamente"
+            variant="destructive"
+            onConfirm={() => deleteSheet.mutateAsync({}).then(() => router.push('/sheets')).catch(() => undefined)}
+            loading={deleteSheet.isPending}
+          />
         </div>
       </div>
 

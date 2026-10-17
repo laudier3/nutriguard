@@ -649,7 +649,7 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   // ─────────────────────────────────────────────────────────────────
 
   describe('exclusão de planilhas', () => {
-    it('fluxo completo: gerar → bloquear sem arquivar → arquivar → apagar → 404; auditoria DELETE', async () => {
+    it('fluxo completo: gerar → apagar direto (qualquer status) → 404; auditoria DELETE', async () => {
       const gen = await request(server())
         .post('/api/v1/sheets')
         .set('Authorization', `Bearer ${adminA.token}`)
@@ -662,17 +662,7 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
         .expect(201);
       const id = gen.body.id;
 
-      // aberta não pode ser apagada
-      await request(server())
-        .delete(`/api/v1/sheets/${id}`)
-        .set('Authorization', `Bearer ${adminA.token}`)
-        .expect(400);
-
-      await request(server())
-        .post(`/api/v1/sheets/${id}/archive`)
-        .set('Authorization', `Bearer ${adminA.token}`)
-        .expect(201);
-
+      // aberta pode ser apagada quando o usuário quiser
       const del = await request(server())
         .delete(`/api/v1/sheets/${id}`)
         .set('Authorization', `Bearer ${adminA.token}`)
