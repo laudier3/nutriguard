@@ -55,7 +55,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
             key: 'entregas_tab', title: 'Recebimentos',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Entrega',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', colWidth: 10 },
               {
                 key: 'fornecedor', label: 'Fornecedor', type: 'text', required: true, colWidth: 22,
@@ -93,7 +93,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
               {
                 key: 'motivo_reprovacao', label: 'Motivo da reprovação / destinação', type: 'text', colWidth: 26,
               },
-              { key: 'responsavel', label: 'Recebido por', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Recebido por', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -142,7 +142,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
             key: 'inspecoes_tab', title: 'Inspeção de embalagens',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Item',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               {
                 key: 'produto', label: 'Produto', type: 'text', required: true, colWidth: 22,
               },
@@ -167,7 +167,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
               {
                 key: 'destinacao', label: 'Destinação (devolução/descarte)', type: 'text', colWidth: 20,
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -225,7 +225,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
             key: 'medicoes_tab', title: 'Temperaturas de recebimento',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Medição',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', required: true, colWidth: 10 },
               {
                 key: 'produto', label: 'Produto', type: 'text', required: true, colWidth: 22,
@@ -248,13 +248,14 @@ export const recebimentoTemplates: SheetTemplate[] = [
               {
                 key: 'limite', label: 'Limite (°C)', type: 'number', colWidth: 12,
                 help: 'Conforme condição do produto (parâmetro do modelo).',
+                autofill: { type: 'limit', from: 'temperatura' },
               },
               { key: 'status', label: 'Status', type: 'select', required: true, colWidth: 10, options: ['C', 'NC', 'NA'] },
               {
                 key: 'acao', label: 'Ação (quando NC)', type: 'text', colWidth: 26,
                 placeholder: 'Ex.: recusa da entrega, devolução',
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -303,7 +304,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
             key: 'veiculos_tab', title: 'Checklist de veículos',
             addRows: true, minRows: 1, initialRows: 3, rowLabelPrefix: 'Veículo',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               {
                 key: 'fornecedor', label: 'Fornecedor / transportadora', type: 'text', required: true, colWidth: 22,
               },
@@ -333,7 +334,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
               {
                 key: 'observacao', label: 'Observação / ação', type: 'text', colWidth: 26,
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -406,7 +407,7 @@ export const recebimentoTemplates: SheetTemplate[] = [
                 key: 'plano_acao', label: 'Plano de ação / observação', type: 'text', colWidth: 26,
               },
               { key: 'avaliado_por', label: 'Avaliado por', type: 'text', required: true, colWidth: 18 },
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
             ],
           },
         ],

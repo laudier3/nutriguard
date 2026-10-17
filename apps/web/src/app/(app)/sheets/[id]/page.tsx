@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Save, Download, Share2, History, Lock, LockOpen,
-  AlertTriangle, AlertCircle, Info, Copy, Trash2, Loader2, FileSpreadsheet,
+  AlertTriangle, AlertCircle, Info, Copy, Trash2, Loader2, FileSpreadsheet, Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -22,7 +22,7 @@ import {
   useSheet, useUpdateSheetCells, useSaveSheet, useAddRows, useRemoveRow,
   useCloseSheet, useReopenSheet, useArchiveSheet, useDuplicateSheet,
   useSheetVersions, useRestoreVersion, useSheetShares, useCreateShare, useRevokeShare,
-  downloadSheetExport,
+  useAutofillSheet, downloadSheetExport,
 } from '@/hooks/use-sheets';
 import {
   SHEET_STATUS_LABELS, categoryLabel, type SheetContent,
@@ -46,6 +46,7 @@ export default function SheetEditorPage() {
   // Mutations
   const updateCells = useUpdateSheetCells(id);
   const save = useSaveSheet(id);
+  const autofill = useAutofillSheet(id);
   const addRows = useAddRows(id);
   const removeRow = useRemoveRow(id);
   const closeSheet = useCloseSheet(id);
@@ -114,20 +115,41 @@ export default function SheetEditorPage() {
       .catch(() => undefined);
   };
 
+  /** Envia as alterações pendentes imediatamente. Retorna false se falhar. */
+  const flushPending = async (): Promise<boolean> => {
+    if (pendingRef.current.size === 0) return true;
+    const updates = Array.from(pendingRef.current.entries()).map(([address, value]) => ({ address, value }));
+    pendingRef.current.clear();
+    setDirty(0);
+    try {
+      const result = await updateCells.mutateAsync(updates);
+      setContent((prev) => mergeEvaluated(prev, result.content));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const handleSave = async () => {
     // envia pendências imediatamente antes de versionar
-    if (pendingRef.current.size > 0) {
-      const updates = Array.from(pendingRef.current.entries()).map(([address, value]) => ({ address, value }));
-      pendingRef.current.clear();
-      setDirty(0);
-      try {
-        const result = await updateCells.mutateAsync(updates);
-        setContent((prev) => mergeEvaluated(prev, result.content));
-      } catch {
-        return;
-      }
-    }
+    if (!(await flushPending())) return;
     await save.mutateAsync({});
+  };
+
+  const handleAutofill = async () => {
+    // pendências primeiro: o autofill preenche SÓ células vazias no servidor
+    if (!(await flushPending())) return;
+    try {
+      const result = await autofill.mutateAsync();
+      setContent((prev) => mergeEvaluated(prev, result.content));
+      if (result.filled.length > 0) {
+        toast.success(`${result.filled.length} célula(s) preenchida(s) automaticamente.`);
+      } else {
+        toast.info('Nada a preencher automaticamente — células já preenchidas ou modelo sem limites determináveis.');
+      }
+    } catch {
+      // erro já exibido pelo hook
+    }
   };
 
   return (
@@ -165,6 +187,15 @@ export default function SheetEditorPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleAutofill}
+            disabled={!editable || autofill.isPending}
+            loading={autofill.isPending}
+          >
+            <Wand2 className="h-4 w-4 mr-1.5" /> Preencher automaticamente
+          </Button>
           <Button variant="outline" size="sm" onClick={handleSave} disabled={!editable || save.isPending}>
             <Save className="h-4 w-4 mr-1.5" /> Salvar versão
           </Button>

@@ -5,12 +5,12 @@ import {
 import { PrismaClient } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import {
-  SheetTemplate, SheetContent, SheetMeta, SHEET_CATEGORIES,
+  SheetTemplate, SheetContent, SheetMeta, SHEET_CATEGORIES, parseCellAddress,
 } from './sheets.types';
 import {
   buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, addRows, validateRemoveRow, removeRow,
-  cloneContent, parseLocalDate,
+  cloneContent, parseLocalDate, computeAutofill,
 } from './sheet-engine';
 import { getTemplate, SHEET_TEMPLATES } from './templates';
 import {
@@ -329,6 +329,76 @@ export class SheetsService {
       addresses: dto.updates.map((u) => u.address).slice(0, 50),
     });
     return result;
+  }
+
+  // ===================================================================
+  // Preenchimento automático (um clique)
+  // ===================================================================
+
+  /**
+   * Preenche células vazias com dados derivados do período (data) e do
+   * responsável, e com limites legais fixos quando o modelo os declara.
+   * Nunca sobrescreve células preenchidas nem inventa medições.
+   */
+  async autofill(id: string, companyId: string | null, userId: string) {
+    const sheet = await this.loadSheet(id, companyId);
+    this.ensureOpen(sheet);
+    const template = this.getTemplateDetail(sheet.templateId);
+    const content = this.toContent(sheet.content);
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: sheet.referenceDate,
+      responsibleName: sheet.responsibleName ?? undefined,
+    });
+
+    // Nada a preencher: não grava nem audita (idempotente).
+    if (entries.length === 0) {
+      const evaluated = evaluateSheet(template, content, { referenceDate: sheet.referenceDate });
+      return { id: sheet.id, content: evaluated.content, meta: evaluated.meta, filled: [] };
+    }
+
+    // Valida TODAS as entradas antes de aplicar qualquer mudança.
+    const normalized: { address: string; value: unknown }[] = [];
+    for (const entry of entries) {
+      const result = validateCellUpdate(template, content, entry.address, entry.value);
+      if (result.error) {
+        throw new BadRequestException(`Célula "${entry.address}": ${result.error}`);
+      }
+      normalized.push({ address: entry.address, value: result.value });
+    }
+
+    const next = cloneContent(content);
+    for (const update of normalized) {
+      const parsed = parseCellAddress(update.address);
+      if (!parsed) continue; // impossível: gerado pelo engine e validado acima
+      if (parsed.kind === 'field') {
+        next.fields[parsed.key] = update.value as any;
+      } else {
+        next.tables[parsed.table].rows[parsed.row][parsed.col] = update.value as any;
+      }
+    }
+
+    // Avalia com a data de referência (alertas comparam com o período).
+    const evaluated = evaluateSheet(template, next, { referenceDate: sheet.referenceDate });
+
+    await this.prisma.sheet.update({
+      where: { id: sheet.id },
+      data: {
+        content: evaluated.content as any,
+        meta: evaluated.meta as any,
+      },
+    });
+    await this.audit(userId, sheet.companyId, 'AUTOFILL', sheet.id, {
+      count: normalized.length,
+      addresses: normalized.map((u) => u.address).slice(0, 50),
+    });
+
+    return {
+      id: sheet.id,
+      content: evaluated.content,
+      meta: evaluated.meta,
+      filled: normalized,
+    };
   }
 
   /**

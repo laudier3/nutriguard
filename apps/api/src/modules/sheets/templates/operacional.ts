@@ -156,7 +156,7 @@ export const operacionalTemplates: SheetTemplate[] = [
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Item',
             expiry: { column: 'validade', days: 15, label: 'Produto em estoque' },
             columns: [
-              { key: 'data', label: 'Data do inventário', type: 'date', required: true, colWidth: 14 },
+              { key: 'data', label: 'Data do inventário', type: 'date', required: true, colWidth: 14, autofill: 'date' },
               {
                 key: 'produto', label: 'Produto', type: 'text', required: true, colWidth: 22,
               },
@@ -179,7 +179,7 @@ export const operacionalTemplates: SheetTemplate[] = [
                 key: 'destinacao', label: 'Destinação', type: 'text', colWidth: 18,
                 placeholder: 'Ex.: descarte, devolução',
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -226,7 +226,7 @@ export const operacionalTemplates: SheetTemplate[] = [
             key: 'sobras_tab', title: 'Sobras e resto-ingestão',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Dia',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               {
                 key: 'refeicao', label: 'Refeição', type: 'select', required: true, colWidth: 14,
                 options: ['Desjejum', 'Almoço', 'Jantar', 'Lanche', 'Outra'],
@@ -268,7 +268,7 @@ export const operacionalTemplates: SheetTemplate[] = [
               {
                 key: 'observacao', label: 'Observação', type: 'text', colWidth: 22,
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -313,7 +313,7 @@ export const operacionalTemplates: SheetTemplate[] = [
             key: 'desperdicios_tab', title: 'Desperdícios',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Registro',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               {
                 key: 'etapa', label: 'Etapa', type: 'select', required: true, colWidth: 16,
                 options: ['Pré-preparo', 'Preparo', 'Distribuição', 'Armazenamento', 'Recepção'],
@@ -343,7 +343,7 @@ export const operacionalTemplates: SheetTemplate[] = [
               {
                 key: 'acao_preventiva', label: 'Ação para evitar recorrência', type: 'text', colWidth: 24,
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],

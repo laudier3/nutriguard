@@ -68,7 +68,7 @@ export const higienizacaoTemplates: SheetTemplate[] = [
                 placeholder: 'Ex.: limpeza + desinfecção por aspersão',
               },
               {
-                key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18,
+                key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible',
               },
             ],
           },
@@ -118,7 +118,7 @@ export const higienizacaoTemplates: SheetTemplate[] = [
             key: 'execucoes_tab', title: 'Registros de execução',
             addRows: true, minRows: 3, initialRows: 8, rowLabelPrefix: 'Execução',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', colWidth: 10 },
               {
                 key: 'item', label: 'Ambiente / equipamento / utensílio', type: 'text', required: true, colWidth: 26,
@@ -186,7 +186,7 @@ export const higienizacaoTemplates: SheetTemplate[] = [
             key: 'checklist_tab', title: 'Checklist de higiene pessoal',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Manipulador',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               {
                 key: 'manipulador', label: 'Manipulador', type: 'text', required: true, colWidth: 22,
               },
@@ -273,7 +273,7 @@ export const higienizacaoTemplates: SheetTemplate[] = [
             key: 'medicoes_tab', title: 'Sanitizantes',
             addRows: true, minRows: 2, initialRows: 6, rowLabelPrefix: 'Medição',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', colWidth: 10 },
               {
                 key: 'aplicacao', label: 'Aplicação', type: 'select', required: true, colWidth: 20,
@@ -285,11 +285,20 @@ export const higienizacaoTemplates: SheetTemplate[] = [
               },
               {
                 key: 'concentracao', label: 'Concentração medida (ppm)', type: 'number', required: true, colWidth: 16,
-                minRef: 'limite_minimo',
-                help: 'Alerta quando abaixo do mínimo informado na linha.',
+                limitBy: {
+                  column: 'aplicacao',
+                  rules: {
+                    'Hortaliças/vegetais': { min: 'ppm_min_hortalicas' },
+                    Superfícies: { min: 'ppm_min_superficies' },
+                    Utensílios: { min: 'ppm_min_superficies' },
+                    Equipamentos: { min: 'ppm_min_superficies' },
+                  },
+                },
+                help: 'Alerta quando abaixo do mínimo da aplicação (parâmetro do modelo).',
               },
               {
                 key: 'limite_minimo', label: 'Mínimo (ppm)', type: 'number', colWidth: 12,
+                autofill: { type: 'limit', from: 'concentracao' },
               },
               { key: 'status', label: 'Status', type: 'select', required: true, colWidth: 10, options: ['C', 'NC', 'NA'] },
               {
@@ -359,7 +368,7 @@ export const higienizacaoTemplates: SheetTemplate[] = [
               reference: 'RDC Anvisa nº 216/2004 (4.8.11)',
             },
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', colWidth: 10 },
               {
                 key: 'equipamento', label: 'Fritadeira / tacho', type: 'text', colWidth: 18,

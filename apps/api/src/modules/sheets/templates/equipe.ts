@@ -43,7 +43,7 @@ export const equipeTemplates: SheetTemplate[] = [
             key: 'treinamentos_tab', title: 'Capacitações realizadas',
             addRows: true, minRows: 1, initialRows: 4, rowLabelPrefix: 'Treinamento',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               {
                 key: 'tema', label: 'Tema / conteúdo', type: 'text', required: true, colWidth: 28,
               },
@@ -217,7 +217,7 @@ export const equipeTemplates: SheetTemplate[] = [
                 key: 'renovacao_prevista', label: 'Renovação prevista', type: 'date', colWidth: 14,
               },
               {
-                key: 'responsavel', label: 'Responsável pelo acompanhamento', type: 'text', colWidth: 22,
+                key: 'responsavel', label: 'Responsável pelo acompanhamento', type: 'text', colWidth: 22, autofill: 'responsible',
               },
             ],
           },
@@ -366,7 +366,7 @@ export const equipeTemplates: SheetTemplate[] = [
                 options: ['Auditoria interna', 'Inspeção', 'Rotina', 'Reclamação', 'Órgão fiscalizador', 'Outra'],
               },
               {
-                key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 20,
+                key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 20, autofill: 'responsible',
               },
               { key: 'prazo', label: 'Prazo', type: 'date', required: true, colWidth: 12 },
               {

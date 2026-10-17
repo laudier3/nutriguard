@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SheetsService } from './sheets.service';
-import { buildSheetContent, evaluateSheet } from './sheet-engine';
+import { buildSheetContent, evaluateSheet, addRows } from './sheet-engine';
 import { getTemplate } from './templates';
 import type { SheetContent } from './sheets.types';
 
@@ -396,5 +396,114 @@ describe('SheetsService: compartilhamento (hash, revogação, expiração)', () 
         data: expect.objectContaining({ action: 'SHARE_EDIT', resourceId: sheet.id, resource: 'sheets' }),
       }),
     );
+  });
+});
+
+// ===================================================================
+// Preenchimento automático (autofill)
+// ===================================================================
+
+describe('SheetsService: preenchimento automático', () => {
+  const sheetComGeladeira = () => {
+    const content = buildSheetContent(TEMPLATE);
+    content.fields.tipo_equipamento = 'Geladeira';
+    return makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+  };
+
+  it('preenche data, limite e responsável; grava 1× e audita AUTOFILL', async () => {
+    const prisma = prismaFor();
+    const sheet = sheetComGeladeira();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    const result = await service.autofill(sheet.id, 'company-a', 'user-1');
+
+    // 6 linhas × (data + limite + responsável)
+    expect(result.filled).toHaveLength(18);
+    expect(prisma.sheet.update).toHaveBeenCalledTimes(1);
+
+    const updateCall = prisma.sheet.update.mock.calls[0][0];
+    const content = updateCall.data.content as SheetContent;
+    expect(content.tables.leituras_tab.rows[0].data).toBe('2026-10-16');
+    expect(content.tables.leituras_tab.rows[0].limite).toBe(5);
+    expect(content.tables.leituras_tab.rows[0].responsavel).toBe('Maria');
+    expect(content.tables.leituras_tab.rows[0].hora ?? null).toBeNull();
+    expect(content.tables.leituras_tab.rows[0].temperatura ?? null).toBeNull();
+    // sem nova versão (contrato do PATCH cells)
+    expect(updateCall.data.version).toBeUndefined();
+
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'AUTOFILL', resource: 'sheets', resourceId: sheet.id,
+          metadata: expect.objectContaining({ count: 18 }),
+        }),
+      }),
+    );
+    // meta avaliado com a data de referência do período
+    expect(updateCall.data.meta.evaluatedAt).toBeTruthy();
+  });
+
+  it('nada a preencher: retorna filled vazio SEM gravar nem auditar (idempotente)', async () => {
+    const prisma = prismaFor();
+    const content = buildSheetContent(TEMPLATE);
+    content.fields.tipo_equipamento = 'Geladeira';
+    for (const row of content.tables.leituras_tab.rows) {
+      row.data = '2026-10-16';
+      row.limite = 5;
+      row.responsavel = 'Maria';
+    }
+    const sheet = makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+
+    const service = makeService(prisma);
+    const result = await service.autofill(sheet.id, 'company-a', 'user-1');
+
+    expect(result.filled).toEqual([]);
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('planilha encerrada ou arquivada → 400', async () => {
+    const prisma = prismaFor();
+    const closed = sheetComGeladeira();
+    prisma.sheet.findFirst.mockResolvedValue({ ...closed, status: 'CLOSED' });
+    const service = makeService(prisma);
+    await expect(service.autofill(closed.id, 'company-a', 'u')).rejects.toThrow('encerrada');
+
+    const archived = sheetComGeladeira();
+    prisma.sheet.findFirst.mockResolvedValue({ ...archived, status: 'ARCHIVED' });
+    await expect(service.autofill(archived.id, 'company-a', 'u')).rejects.toThrow('arquivada');
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+  });
+
+  it('planilha de outra empresa → 404, sem gravar nada', async () => {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    const service = makeService(prisma);
+    await expect(service.autofill('sheet-x', 'company-b', 'u')).rejects.toThrow(NotFoundException);
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('auditoria trunca a lista de endereços em 50', async () => {
+    const prisma = prismaFor();
+    const content = buildSheetContent(TEMPLATE);
+    content.fields.tipo_equipamento = 'Geladeira';
+    addRows(content, TEMPLATE, 'leituras_tab', 30); // 36 linhas × 3 = 108 endereços
+    const sheet = makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    const result = await service.autofill(sheet.id, 'company-a', 'u');
+
+    expect(result.filled.length).toBeGreaterThan(50);
+    const auditCall = prisma.auditLog.create.mock.calls[0][0];
+    expect(auditCall.data.metadata.count).toBe(result.filled.length);
+    expect(auditCall.data.metadata.addresses).toHaveLength(50);
   });
 });

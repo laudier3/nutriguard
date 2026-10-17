@@ -455,6 +455,121 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────
+  // Preenchimento automático (um clique)
+  // ─────────────────────────────────────────────────────────────────
+
+  describe('preenchimento automático', () => {
+    let autofillSheetId: string;
+
+    it('preenche data, limite legal e responsável nas células vazias (201, 18 células)', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-temperatura-equipamentos',
+          referenceDate: '2026-10-17',
+          period: 'daily',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+      autofillSheetId = gen.body.id;
+
+      await request(server())
+        .patch(`/api/v1/sheets/${autofillSheetId}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ updates: [{ address: 'field:tipo_equipamento', value: 'Geladeira' }] })
+        .expect(200);
+
+      const res = await request(server())
+        .post(`/api/v1/sheets/${autofillSheetId}/autofill`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+
+      expect(res.body.filled).toHaveLength(18);
+      for (let i = 0; i < 6; i++) {
+        expect(res.body.content.tables.leituras_tab.rows[i].data).toBe('2026-10-17');
+        expect(res.body.content.tables.leituras_tab.rows[i].limite).toBe(5);
+        expect(res.body.content.tables.leituras_tab.rows[i].responsavel).toBe('Maria Nutri');
+        expect(res.body.content.tables.leituras_tab.rows[i].hora ?? null).toBeNull();
+        expect(res.body.content.tables.leituras_tab.rows[i].temperatura ?? null).toBeNull();
+        expect(res.body.content.tables.leituras_tab.rows[i].status ?? null).toBeNull();
+      }
+    });
+
+    it('segunda chamada é idempotente: 201 com filled vazio e conteúdo idêntico', async () => {
+      const before = await request(server())
+        .get(`/api/v1/sheets/${autofillSheetId}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(200);
+
+      const res = await request(server())
+        .post(`/api/v1/sheets/${autofillSheetId}/autofill`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+
+      expect(res.body.filled).toEqual([]);
+      expect(res.body.content).toEqual(before.body.content);
+    });
+
+    it('não preenche validade nem medições (modelo de estoque)', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-estoque-validade',
+          referenceDate: '2026-10-18',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+
+      const res = await request(server())
+        .post(`/api/v1/sheets/${gen.body.id}/autofill`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+
+      for (const row of res.body.content.tables.estoque_tab.rows) {
+        expect(row.data).toBe('2026-10-18');
+        expect(row.responsavel).toBe('Maria Nutri');
+        expect(row.validade ?? null).toBeNull();
+        expect(row.quantidade ?? null).toBeNull();
+      }
+    });
+
+    it('CLIENT não pode preencher (RBAC) → 403; outra empresa → 404', async () => {
+      await request(server())
+        .post(`/api/v1/sheets/${autofillSheetId}/autofill`)
+        .set('Authorization', `Bearer ${clientB.token}`)
+        .expect(403);
+
+      await request(server())
+        .post(`/api/v1/sheets/${autofillSheetId}/autofill`)
+        .set('Authorization', `Bearer ${employeeB.token}`)
+        .expect(404);
+    });
+
+    it('planilha encerrada → 400; auditoria AUTOFILL registrada com count', async () => {
+      await request(server())
+        .post(`/api/v1/sheets/${autofillSheetId}/close`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+
+      await request(server())
+        .post(`/api/v1/sheets/${autofillSheetId}/autofill`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(400);
+
+      const audit = await prisma.auditLog.findFirst({
+        where: { resource: 'sheets', resourceId: autofillSheetId, action: 'AUTOFILL' },
+      });
+      expect(audit).toBeTruthy();
+      expect((audit!.metadata as any).count).toBe(18);
+      expect((audit!.metadata as any).addresses).toHaveLength(18);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────
   // Encerramento
   // ─────────────────────────────────────────────────────────────────
 

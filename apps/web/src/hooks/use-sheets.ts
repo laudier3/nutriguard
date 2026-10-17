@@ -135,6 +135,28 @@ export function useUpdateSheetCells(id: string) {
   });
 }
 
+/** Preenchimento automático: data do período, responsável e limites legais. */
+export function useAutofillSheet(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data } = await sheetsApi.autofill(id);
+      return data as {
+        content: SheetContent;
+        meta: SheetMeta;
+        filled: { address: string; value: unknown }[];
+      };
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sheets', id] });
+      qc.invalidateQueries({ queryKey: ['sheets'] });
+    },
+    onError: (e: any) => {
+      toast.error(e?.response?.data?.message || 'Erro ao preencher automaticamente');
+    },
+  });
+}
+
 export function useSaveSheet(id: string) {
   return useSheetMutation(
     (body: { changes?: string } | undefined) => sheetsApi.save(id, body ?? {}),

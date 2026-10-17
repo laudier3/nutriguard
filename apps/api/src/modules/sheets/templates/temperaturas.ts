@@ -80,7 +80,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
             key: 'leituras_tab', title: 'Leituras',
             addRows: true, minRows: 3, initialRows: 6, rowLabelPrefix: 'Verificação',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', required: true, colWidth: 10 },
               {
                 key: 'temperatura', label: 'Temperatura (°C)', type: 'number', required: true, colWidth: 14,
@@ -98,6 +98,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
               {
                 key: 'limite', label: 'Limite (°C)', type: 'number', colWidth: 12,
                 help: 'Limite aplicável ao tipo de equipamento (parâmetro do modelo).',
+                autofill: { type: 'limit', from: 'temperatura' },
               },
               {
                 key: 'status', label: 'Status', type: 'select', required: true, colWidth: 10,
@@ -107,7 +108,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
                 key: 'acao_corretiva', label: 'Ação corretiva', type: 'text', colWidth: 30,
                 placeholder: 'Descrever quando NC',
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', colWidth: 20 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', colWidth: 20, autofill: 'responsible' },
             ],
           },
         ],
@@ -179,7 +180,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
             key: 'etapas_tab', title: 'Registros de temperatura por etapa',
             addRows: true, minRows: 3, initialRows: 8, rowLabelPrefix: 'Registro',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', required: true, colWidth: 10 },
               {
                 key: 'etapa', label: 'Etapa', type: 'select', required: true, colWidth: 16,
@@ -206,7 +207,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
               {
                 key: 'acao_corretiva', label: 'Ação corretiva (quando NC)', type: 'text', colWidth: 30,
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -267,7 +268,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
             key: 'cadeia_tab', title: 'Registros de cadeia quente/fria',
             addRows: true, minRows: 3, initialRows: 8, rowLabelPrefix: 'Registro',
             columns: [
-              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12 },
+              { key: 'data', label: 'Data', type: 'date', required: true, colWidth: 12, autofill: 'date' },
               { key: 'hora', label: 'Horário', type: 'time', required: true, colWidth: 10 },
               {
                 key: 'tipo_cadeia', label: 'Cadeia', type: 'select', required: true, colWidth: 12,
@@ -296,7 +297,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
                 key: 'acao_corretiva', label: 'Ação corretiva (quando NC)', type: 'text', colWidth: 30,
                 placeholder: 'Ex.: reaquecimento, descarte, resfriamento controlado',
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', colWidth: 18, autofill: 'responsible' },
             ],
           },
         ],
@@ -368,7 +369,7 @@ export const temperaturaTemplates: SheetTemplate[] = [
               {
                 key: 'acao_corretiva', label: 'Ação corretiva', type: 'text', required: true, colWidth: 28,
               },
-              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18 },
+              { key: 'responsavel', label: 'Responsável', type: 'text', required: true, colWidth: 18, autofill: 'responsible' },
               { key: 'prazo', label: 'Prazo', type: 'date', required: true, colWidth: 12 },
               {
                 key: 'status', label: 'Status', type: 'select', required: true, colWidth: 12,

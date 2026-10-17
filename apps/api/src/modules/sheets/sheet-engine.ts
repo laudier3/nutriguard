@@ -463,6 +463,17 @@ export function parseLocalDate(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * Formata uma data como 'AAAA-MM-DD' usando componentes LOCAIS (nunca
+ * toISOString — em fusos negativos o UTC desloca o dia após as 21h).
+ * Retorna null para datas inválidas.
+ */
+export function formatLocalDateIso(date: Date): string | null {
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function parseDate(value: string): Date | null {
   if (!value) return null;
   const d = parseLocalDate(value) ?? new Date(value);
@@ -664,6 +675,102 @@ function coerceValue(
     default:
       return { value: String(value) };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Preenchimento automático (um clique — só células vazias, nada inventado)
+// ---------------------------------------------------------------------------
+
+export interface AutofillEntry {
+  address: string;
+  value: CellValue;
+}
+
+export interface AutofillOptions {
+  /** Data do período da planilha (usa a data atual se ausente). */
+  referenceDate?: Date;
+  /** Nome do responsável pelo preenchimento (identificação). */
+  responsibleName?: string;
+}
+
+function isAutofillEmpty(value: CellValue | undefined): boolean {
+  return value === null || value === undefined || value === '';
+}
+
+/**
+ * Calcula o que o botão "Preencher automaticamente" pode preencher:
+ *  - 'date' → data do período (local, AAAA-MM-DD);
+ *  - 'responsible' → nome do responsável;
+ *  - { type:'limit', from } → limite fixado em norma da coluna `from`
+ *    (value = max ?? min; sem resolução → entrada honestamente omitida).
+ * Regras invioláveis: apenas células vazias, nunca readonly/calculated,
+ * nunca medições operacionais, validade, prazos, hora ou assinatura
+ * (esses campos simplesmente não têm anotação nos modelos).
+ */
+export function computeAutofill(
+  template: SheetTemplate,
+  content: SheetContent,
+  opts: AutofillOptions = {},
+): AutofillEntry[] {
+  const entries: AutofillEntry[] = [];
+  const refDate = formatLocalDateIso(opts.referenceDate ?? new Date());
+  const responsible = opts.responsibleName?.trim();
+
+  // ── Campos de seção ──────────────────────────────────────────────
+  for (const section of template.sections) {
+    for (const field of section.fields ?? []) {
+      if (!field.autofill || field.readonly || field.type === 'calculated') continue;
+      if (!isAutofillEmpty(content.fields[field.key])) continue;
+
+      if (field.autofill === 'date') {
+        if (field.type !== 'date' || !refDate) continue;
+        entries.push({ address: fieldAddress(field.key), value: refDate });
+      } else if (field.autofill === 'responsible') {
+        if (field.type !== 'text' || !responsible) continue;
+        entries.push({ address: fieldAddress(field.key), value: responsible });
+      }
+      // 'limit' só faz sentido em colunas de tabela (depende da linha)
+    }
+
+    // ── Tabelas (todas as linhas existentes, incluindo addRows) ────
+    for (const table of section.tables ?? []) {
+      const data = content.tables[table.key];
+      if (!data) continue;
+
+      const autofillColumns = table.columns.filter((c) => c.autofill);
+      if (autofillColumns.length === 0) continue;
+
+      for (let i = 0; i < data.rows.length; i++) {
+        const row = data.rows[i];
+        for (const col of autofillColumns) {
+          if (col.readonly || col.type === 'calculated') continue;
+          if (!isAutofillEmpty(row[col.key])) continue;
+
+          const ann = col.autofill!;
+          if (ann === 'date') {
+            if (col.type !== 'date' || !refDate) continue;
+            entries.push({ address: cellAddress(table.key, i, col.key), value: refDate });
+          } else if (ann === 'responsible') {
+            if (col.type !== 'text' || !responsible) continue;
+            entries.push({ address: cellAddress(table.key, i, col.key), value: responsible });
+          } else {
+            // { type: 'limit', from }
+            if (col.type !== 'number' && col.type !== 'integer') continue;
+            if (ann.from === col.key) continue;
+            const source = table.columns.find((c) => c.key === ann.from);
+            if (!source) continue;
+            const limit = resolveLimit(template, source, row, content.fields);
+            if (!limit) continue;
+            const value = limit.max ?? limit.min ?? null;
+            if (value === null || value === undefined) continue;
+            entries.push({ address: cellAddress(table.key, i, col.key), value });
+          }
+        }
+      }
+    }
+  }
+
+  return entries;
 }
 
 // ---------------------------------------------------------------------------

@@ -99,6 +99,17 @@ export class SheetsController {
     return this.sheetsService.updateCells(id, companyId, user.sub, dto);
   }
 
+  @Post(':id/autofill')
+  @CanUpdate('sheets')
+  @ApiOperation({ summary: 'Preencher automaticamente células vazias (data, responsável e limites legais)' })
+  async autofill(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.sheetsService.autofill(id, companyId, user.sub);
+  }
+
   @Post(':id/save')
   @CanUpdate('sheets')
   @ApiOperation({ summary: 'Salvar (reavalia e cria nova versão no histórico)' })

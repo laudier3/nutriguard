@@ -106,6 +106,7 @@ describe('segurança: metadados de permissão das rotas de planilhas', () => {
     expect(permsFor('findAll')).toEqual([{ resource: 'sheets', action: 'read' }]);
     expect(permsFor('generate')).toEqual([{ resource: 'sheets', action: 'create' }]);
     expect(permsFor('updateCells')).toEqual([{ resource: 'sheets', action: 'update' }]);
+    expect(permsFor('autofill')).toEqual([{ resource: 'sheets', action: 'update' }]);
     expect(permsFor('close')).toEqual([{ resource: 'sheets', action: 'update' }]);
   });
 

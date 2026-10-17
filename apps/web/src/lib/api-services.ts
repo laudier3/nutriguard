@@ -659,6 +659,8 @@ export const sheetsApi = {
   updateCells: (id: string, updates: any[]) =>
     api.patch(`/sheets/${id}/cells`, { updates }),
 
+  autofill: (id: string) => api.post(`/sheets/${id}/autofill`),
+
   save: (id: string, data?: any) => api.post(`/sheets/${id}/save`, data ?? {}),
 
   addRows: (id: string, table: string, count = 1) =>

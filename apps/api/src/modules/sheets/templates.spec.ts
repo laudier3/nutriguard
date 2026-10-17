@@ -181,5 +181,102 @@ describe('modelos-chave usados nos demais testes', () => {
   });
 });
 
+// ===================================================================
+// Anotações de preenchimento automático (invariantes de segurança)
+// ===================================================================
+
+// Colunas que JAMAIS podem ser preenchidas automaticamente: medições
+// operacionais, validade, prazos, hora, assinatura e conclusões.
+const AUTOFILL_FORBIDDEN_KEYS = [
+  'hora', 'hora_inicio', 'validade', 'prazo', 'vencimento',
+  'assinatura', 'conclusao', 'temperatura', 'temperatura_receb',
+  'temperatura_registrada', 'concentracao',
+];
+const AUTOFILL_FORBIDDEN_TYPES = ['time', 'signature', 'select', 'check'];
+
+describe('autofill: anotações dos modelos são seguras e consistentes', () => {
+  const allAnnotated = SHEET_TEMPLATES.flatMap((t) =>
+    t.sections.flatMap((s) => [
+      ...(s.fields ?? []).map((f) => ({ t, def: f, table: null as string | null })),
+      ...(s.tables ?? []).flatMap((tb) => tb.columns.map((c) => ({ t, def: c, table: tb.key }))),
+    ]),
+  ).filter(({ def }) => def.autofill);
+
+  it('há anotações no catálogo (data, responsável e limite)', () => {
+    expect(allAnnotated.length).toBeGreaterThan(0);
+    expect(allAnnotated.some(({ def }) => def.autofill === 'date')).toBe(true);
+    expect(allAnnotated.some(({ def }) => def.autofill === 'responsible')).toBe(true);
+    expect(allAnnotated.some(({ def }) => typeof def.autofill === 'object')).toBe(true);
+  });
+
+  it('o tipo do alvo combina com a anotação', () => {
+    for (const { def } of allAnnotated) {
+      const ann = def.autofill!;
+      if (ann === 'date') expect(def.type).toBe('date');
+      else if (ann === 'responsible') expect(def.type).toBe('text');
+      else expect(['number', 'integer']).toContain(def.type);
+    }
+  });
+
+  it('alvos calculados ou protegidos nunca são anotados', () => {
+    for (const { def } of allAnnotated) {
+      expect(def.type === 'calculated').toBe(false);
+      expect(def.readonly).toBeFalsy();
+    }
+  });
+
+  it("'date' só é anotada em colunas de chave 'data' (nunca validade/prazo/ocorrência)", () => {
+    for (const { def } of allAnnotated) {
+      if (def.autofill === 'date') {
+        expect(def.key).toBe('data');
+      }
+    }
+  });
+
+  it('medições operacionais, validade, prazos, hora e assinatura nunca são anotadas', () => {
+    for (const { def } of allAnnotated) {
+      expect(AUTOFILL_FORBIDDEN_KEYS).not.toContain(def.key);
+      expect(AUTOFILL_FORBIDDEN_TYPES).not.toContain(def.type);
+    }
+  });
+
+  it('anotações de limite: fonte existe na MESMA tabela, não é a própria coluna e tem limite configurado', () => {
+    for (const { t, def, table } of allAnnotated) {
+      const ann = def.autofill;
+      if (typeof ann !== 'object') continue;
+      expect(table).toBeTruthy(); // limite só existe em colunas de tabela
+      const from = t.sections
+        .flatMap((s) => s.tables ?? [])
+        .find((tb) => tb.key === table)!
+        .columns.find((c) => c.key === ann.from);
+      expect(from).toBeTruthy();
+      expect(ann.from).not.toBe(def.key);
+      // Fonte com limite resolvível (min/max fixos, parâmetro ou limitBy).
+      // minRef/maxRef são excluídos de propósito: permitiriam referência
+      // circular (coluna apontando para o próprio alvo).
+      const hasLimit =
+        from!.min !== undefined || from!.max !== undefined ||
+        from!.minParam !== undefined || from!.maxParam !== undefined ||
+        from!.limitBy !== undefined;
+      expect(hasLimit).toBe(true);
+    }
+  });
+
+  it('anotações de limite esperadas existem nos modelos-chave', () => {
+    const limite = (templateId: string, colKey: string) =>
+      getTemplate(templateId)!.sections
+        .flatMap((s) => s.tables ?? [])
+        .flatMap((tb) => tb.columns)
+        .find((c) => c.key === colKey)!.autofill;
+
+    expect(limite('controle-temperatura-equipamentos', 'limite'))
+      .toEqual({ type: 'limit', from: 'temperatura' });
+    expect(limite('controle-temperatura-recebimento', 'limite'))
+      .toEqual({ type: 'limit', from: 'temperatura' });
+    expect(limite('controle-sanitizantes-cloro', 'limite_minimo'))
+      .toEqual({ type: 'limit', from: 'concentracao' });
+  });
+});
+
 // silencia o lint de variável não usada em mensagens de erro
 void (null as unknown as SheetTemplate);

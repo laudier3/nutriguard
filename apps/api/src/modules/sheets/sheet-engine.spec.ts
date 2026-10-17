@@ -1,9 +1,10 @@
 import {
   toNumber, buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, validateRemoveRow, addRows, removeRow, parseLocalDate,
+  computeAutofill, formatLocalDateIso,
 } from './sheet-engine';
 import { SHEET_TEMPLATES, getTemplate } from './templates';
-import type { SheetContent } from './sheets.types';
+import type { SheetContent, SheetTemplate } from './sheets.types';
 
 const tpl = (id: string) => {
   const template = getTemplate(id);
@@ -624,3 +625,203 @@ function sampleValue(type: string, options?: string[]): string | number | boolea
       return 'preenchido no teste';
   }
 }
+
+// ===================================================================
+// Preenchimento automático (computeAutofill) — um clique, sem invenção
+// ===================================================================
+
+describe('sheet-engine: computeAutofill (preenchimento automático)', () => {
+  const REF_DATE = new Date(2026, 9, 16, 10, 30); // 16/10/2026 10:30 local
+
+  it('formatLocalDateIso usa componentes locais (nunca UTC)', () => {
+    // 21:30 local em fuso negativo: toISOString deslocaria o dia
+    const late = new Date(2026, 9, 16, 21, 30);
+    expect(formatLocalDateIso(late)).toBe('2026-10-16');
+    expect(formatLocalDateIso(REF_DATE)).toBe('2026-10-16');
+    expect(formatLocalDateIso(new Date('inválido'))).toBeNull();
+  });
+
+  it('T1 (equipamentos): preenche data, limite por tipo e responsável — e nada de medições', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.fields.tipo_equipamento = 'Geladeira';
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      responsibleName: 'Ana Silva',
+    });
+
+    // 6 linhas × (data + limite + responsável) = 18
+    expect(entries).toHaveLength(18);
+    const byAddress = Object.fromEntries(entries.map((e) => [e.address, e.value]));
+
+    for (let i = 0; i < 6; i++) {
+      expect(byAddress[`cell:leituras_tab:${i}:data`]).toBe('2026-10-16');
+      expect(byAddress[`cell:leituras_tab:${i}:limite`]).toBe(5);
+      expect(byAddress[`cell:leituras_tab:${i}:responsavel`]).toBe('Ana Silva');
+      expect(byAddress[`cell:leituras_tab:${i}:hora`]).toBeUndefined();
+      expect(byAddress[`cell:leituras_tab:${i}:temperatura`]).toBeUndefined();
+      expect(byAddress[`cell:leituras_tab:${i}:status`]).toBeUndefined();
+    }
+  });
+
+  it('T1: limite varia pelo tipo de equipamento; tipo sem regra não gera limite', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.fields.tipo_equipamento = 'Freezer';
+    const entries = computeAutofill(template, content, { referenceDate: REF_DATE });
+    expect(entries.filter((e) => e.address.endsWith(':limite'))).toHaveLength(6);
+    expect(entries.find((e) => e.address === 'cell:leituras_tab:0:limite')!.value).toBe(-18);
+
+    // 'Outro' não tem regra no limitBy → sem limite (honesto)
+    const outro = buildSheetContent(template);
+    outro.fields.tipo_equipamento = 'Outro';
+    const entriesOutro = computeAutofill(template, outro, { referenceDate: REF_DATE });
+    expect(entriesOutro.filter((e) => e.address.endsWith(':limite'))).toHaveLength(0);
+  });
+
+  it('nunca sobrescreve células já preenchidas (nem default)', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.fields.tipo_equipamento = 'Geladeira';
+    content.tables.leituras_tab.rows[0].data = '2026-10-01';
+    content.tables.leituras_tab.rows[0].limite = 4;
+    content.tables.leituras_tab.rows[1].responsavel = 'Beto';
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      responsibleName: 'Ana Silva',
+    });
+
+    expect(entries.find((e) => e.address === 'cell:leituras_tab:0:data')).toBeUndefined();
+    expect(entries.find((e) => e.address === 'cell:leituras_tab:0:limite')).toBeUndefined();
+    expect(entries.find((e) => e.address === 'cell:leituras_tab:1:responsavel')).toBeUndefined();
+  });
+
+  it('T7 (recebimento): limite pela condição da própria linha; condição vazia não gera limite', () => {
+    const template = tpl('controle-temperatura-recebimento');
+    const content = buildSheetContent(template);
+    content.tables.medicoes_tab.rows[0].condicao = 'Congelado';
+    content.tables.medicoes_tab.rows[1].condicao = 'Refrigerado';
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      responsibleName: 'Ana',
+    });
+
+    expect(entries.find((e) => e.address === 'cell:medicoes_tab:0:limite')!.value).toBe(-12);
+    expect(entries.find((e) => e.address === 'cell:medicoes_tab:1:limite')!.value).toBe(5);
+    // linhas 2-5 com condição vazia: sem limite
+    for (let i = 2; i < 6; i++) {
+      expect(entries.find((e) => e.address === `cell:medicoes_tab:${i}:limite`)).toBeUndefined();
+    }
+    expect(entries.find((e) => e.address === 'cell:medicoes_tab:0:data')!.value).toBe('2026-10-16');
+  });
+
+  it('T13 (sanitizantes): mínimo de ppm pela aplicação, via parâmetro legal', () => {
+    const template = tpl('controle-sanitizantes-cloro');
+    const content = buildSheetContent(template);
+    content.tables.medicoes_tab.rows[0].aplicacao = 'Hortaliças/vegetais';
+    content.tables.medicoes_tab.rows[1].aplicacao = 'Superfícies';
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      responsibleName: 'Ana',
+    });
+
+    expect(entries.find((e) => e.address === 'cell:medicoes_tab:0:limite_minimo')!.value).toBe(100);
+    expect(entries.find((e) => e.address === 'cell:medicoes_tab:1:limite_minimo')!.value).toBe(200);
+    expect(entries.find((e) => e.address === 'cell:medicoes_tab:0:concentracao')).toBeUndefined();
+  });
+
+  it('T4 (ações corretivas): sem limite (fonte sem configuração) e sem data de ocorrência', () => {
+    const template = tpl('acoes-corretivas-temperatura');
+    const content = buildSheetContent(template);
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      responsibleName: 'Ana',
+    });
+
+    const addresses = entries.map((e) => e.address);
+    expect(addresses.some((a) => a.includes(':limite_aplicavel'))).toBe(false);
+    expect(addresses.some((a) => a.includes(':data_ocorrencia'))).toBe(false);
+    expect(addresses.some((a) => a.includes(':prazo'))).toBe(false);
+    // apenas responsável (5 linhas iniciais)
+    expect(entries.filter((e) => e.value === 'Ana')).toHaveLength(5);
+  });
+
+  it('T17 (estoque): data e responsável sim, validade nunca', () => {
+    const template = tpl('controle-estoque-validade');
+    const content = buildSheetContent(template);
+    const entries = computeAutofill(template, content, { referenceDate: REF_DATE, responsibleName: 'Ana' });
+
+    expect(entries.filter((e) => e.address.endsWith(':data'))).toHaveLength(6);
+    expect(entries.filter((e) => e.address.endsWith(':responsavel'))).toHaveLength(6);
+    expect(entries.some((e) => e.address.endsWith(':validade'))).toBe(false);
+  });
+
+  it('sem responsibleName preenche só a data; sem referenceDate usa hoje (local)', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.fields.tipo_equipamento = 'Geladeira';
+
+    const entries = computeAutofill(template, content, { referenceDate: REF_DATE });
+    expect(entries.some((e) => e.address.endsWith(':data'))).toBe(true);
+    expect(entries.some((e) => e.address.endsWith(':limite'))).toBe(true);
+    expect(entries.some((e) => e.address.endsWith(':responsavel'))).toBe(false);
+
+    const hoje = computeAutofill(template, buildSheetContent(template), { responsibleName: 'Ana' });
+    expect(hoje.find((e) => e.address === 'cell:leituras_tab:0:data')!.value)
+      .toBe(formatLocalDateIso(new Date()));
+  });
+
+  it('referenceDate inválida: pula data sem lançar erro', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.fields.tipo_equipamento = 'Geladeira';
+    const entries = computeAutofill(template, content, {
+      referenceDate: new Date('inválido'),
+      responsibleName: 'Ana',
+    });
+    expect(entries.some((e) => e.address.endsWith(':data'))).toBe(false);
+    expect(entries.some((e) => e.address.endsWith(':responsavel'))).toBe(true);
+  });
+
+  it('linhas adicionadas com addRows também são preenchidas', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = buildSheetContent(template);
+    content.fields.tipo_equipamento = 'Geladeira';
+    addRows(content, template, 'leituras_tab', 2);
+
+    const entries = computeAutofill(template, content, {
+      referenceDate: REF_DATE,
+      responsibleName: 'Ana',
+    });
+    expect(entries.filter((e) => e.address.startsWith('cell:leituras_tab:6:'))).toHaveLength(3);
+    expect(entries.filter((e) => e.address.startsWith('cell:leituras_tab:7:'))).toHaveLength(3);
+  });
+
+  it('guarda final: alvos calculated/readonly nunca recebem entradas, mesmo anotados', () => {
+    const synthetic: SheetTemplate = {
+      id: 'sintetico-autofill', name: 'Sintético', description: '', category: 'equipe',
+      version: 1, updatedAt: '2026-10-16', periods: ['custom'], sections: [
+        {
+          key: 's', title: 'S', tables: [{
+            key: 'tab', title: 'T', initialRows: 1, columns: [
+              { key: 'data', label: 'D', type: 'date', autofill: 'date' },
+              {
+                key: 'calc', label: 'C', type: 'calculated', readonly: true, autofill: 'responsible',
+                formula: { op: 'count', column: 'data' },
+              },
+            ],
+          }],
+        },
+      ],
+    };
+    const content = buildSheetContent(synthetic);
+    const entries = computeAutofill(synthetic, content, {
+      referenceDate: REF_DATE, responsibleName: 'Ana',
+    });
+    expect(entries.map((e) => e.address)).toEqual(['cell:tab:0:data']);
+  });
+});

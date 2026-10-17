@@ -88,6 +88,15 @@ interface SheetFieldBase {
   /** Referência normativa exibida como ajuda. */
   reference?: string;
   defaultValue?: CellValue;
+  /**
+   * Preenchimento automático (botão "Preencher automaticamente"):
+   *  - 'date' — data do período da planilha (somente colunas/campos de data).
+   *  - 'responsible' — nome do responsável (somente texto livre).
+   *  - { type: 'limit'; from } — valor de limite fixado em norma, resolvido
+   *    a partir da coluna `from` da MESMA tabela (mesma semântica do resolveLimit).
+   * Nunca anotar medições operacionais, validade, prazos, hora ou assinatura.
+   */
+  autofill?: 'date' | 'responsible' | { type: 'limit'; from: string };
   formula?: CalcFormula;
   /** Largura de exibição (1-12). */
   width?: number;

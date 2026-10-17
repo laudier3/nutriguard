@@ -48,6 +48,8 @@ export interface SheetFieldDef {
   min?: number;
   max?: number;
   defaultValue?: CellValue;
+  /** Preenchimento automático (espelho do tipo do backend — só tipagem). */
+  autofill?: 'date' | 'responsible' | { type: 'limit'; from: string };
   formula?: SheetFormula;
 }
 
