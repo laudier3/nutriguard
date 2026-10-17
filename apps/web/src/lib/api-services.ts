@@ -475,6 +475,10 @@ export const paymentsApi = {
   createCheckout: (data: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY'; couponCode?: string }) =>
     api.post('/payments/create-checkout', data),
 
+  // Chave PÚBLICA do Stripe (pk_) para o checkout embutido — o segredo sk_
+  // nunca sai do servidor
+  getStripePublicKey: () => api.get('/payments/stripe-public-key'),
+
   createPreference: (data: any) => api.post('/payments/create-preference', data),
 
   getStatus: (paymentId: string) => api.get(`/payments/status/${paymentId}`),

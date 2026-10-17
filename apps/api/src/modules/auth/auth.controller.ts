@@ -6,12 +6,14 @@ import {
   Body,
   Param,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
-import { Request } from 'express';
+import { Request, Response } from 'express';
+import { randomBytes, timingSafeEqual } from 'crypto';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -23,12 +25,16 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { ConfigService } from '../../config/config.service';
 
 @ApiTags('Auth')
 @Controller('auth')
 @UseGuards(JwtAuthGuard)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly config: ConfigService,
+  ) {}
 
   // ===================================================================
   // PUBLIC ROUTES
@@ -65,6 +71,75 @@ export class AuthController {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
     return this.authService.googleLogin(dto.credential, ip, userAgent);
+  }
+
+  // ===================================================================
+  // LOGIN COM GOOGLE — FLUXO OAuth DE REDIRECT
+  // GET /auth/google inicia o fluxo (state anti-CSRF em cookie httpOnly);
+  // o Google chama de volta GET /auth/google/callback, que troca o code
+  // e entrega os tokens ao frontend via fragmento de URL (#payload=...),
+  // que nunca é enviado a servidor nenhum.
+  // ===================================================================
+
+  @Get('google')
+  @Public()
+  @ApiOperation({ summary: 'Inicia login com Google (OAuth authorization code)' })
+  @ApiResponse({ status: 302, description: 'Redireciona para o consentimento do Google' })
+  async googleAuth(@Res({ passthrough: false }) res: Response) {
+    const state = randomBytes(24).toString('hex');
+    res.cookie('google_oauth_state', state, {
+      httpOnly: true,
+      secure: this.config.get('nodeEnv') === 'production',
+      sameSite: 'lax',
+      maxAge: 10 * 60 * 1000, // 10 min
+      path: '/',
+    });
+    res.redirect(this.authService.buildGoogleAuthUrl(state));
+  }
+
+  @Get('google/callback')
+  @Public()
+  @ApiOperation({ summary: 'Callback do login com Google (OAuth authorization code)' })
+  @ApiResponse({ status: 302, description: 'Redireciona para o frontend com tokens ou erro' })
+  async googleCallback(@Req() req: Request, @Res({ passthrough: false }) res: Response) {
+    const appUrl = this.config.get('appUrl');
+    const fail = (reason: 'denied' | 'error') => res.redirect(`${appUrl}/login?google=${reason}`);
+
+    // Usuário negou o consentimento no Google
+    if (req.query.error) {
+      res.clearCookie('google_oauth_state', { path: '/' });
+      return fail('denied');
+    }
+
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const cookieState = req.cookies?.google_oauth_state || '';
+    if (!code || !state || !this.safeEqual(state, cookieState)) {
+      // state ausente/divergente → provável CSRF ou link reutilizado
+      res.clearCookie('google_oauth_state', { path: '/' });
+      return fail('error');
+    }
+    // Consome o state imediatamente (evita replay do code)
+    res.clearCookie('google_oauth_state', { path: '/' });
+
+    try {
+      const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
+      const userAgent = req.headers['user-agent'] || 'unknown';
+      const result = await this.authService.handleGoogleCallback(code, ip, userAgent);
+
+      if ('requiresTwoFactor' in result && result.requiresTwoFactor) {
+        return res.redirect(
+          `${appUrl}/login/google-handler#requiresTwoFactor=1&userId=${encodeURIComponent(
+            result.userId,
+          )}&tempToken=${encodeURIComponent(result.tempToken)}`,
+        );
+      }
+
+      const payload = Buffer.from(JSON.stringify(result), 'utf8').toString('base64url');
+      return res.redirect(`${appUrl}/login/google-handler#payload=${payload}`);
+    } catch {
+      return fail('error');
+    }
   }
 
   @Post('refresh-token')
@@ -188,6 +263,12 @@ export class AuthController {
 
   private bearerToken(req: Request): string | undefined {
     return req.headers.authorization?.replace(/^Bearer\s+/i, '') || undefined;
+  }
+
+  /** Comparação em tempo constante para o state OAuth (anti-CSRF). */
+  private safeEqual(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(Buffer.from(a), Buffer.from(b));
   }
 
   @Post('2fa/enable')

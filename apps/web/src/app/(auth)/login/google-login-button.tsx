@@ -1,129 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { useAuth, type LoginResult } from '@/stores/auth-store';
+// Login com Google via OAuth de REDIRECT (authorization code):
+// o clique leva o navegador para /api/v1/auth/google (proxy do Next/nginx),
+// que define o state anti-CSRF em cookie httpOnly e redireciona para o
+// consentimento do Google. O callback da API devolve os tokens ao frontend
+// via fragmento de URL (#payload=...), tratado em /login/google-handler.
+// Nada de JS do Google aqui — navegação pura de topo, sem popup e sem
+// depender de cookies de terceiros.
 
-const GIS_SRC = 'https://accounts.google.com/gsi/client';
-const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
-
-// Tipagem mínima do Google Identity Services (não há @types oficial)
-declare global {
-  interface Window {
-    google?: GoogleAccounts;
-  }
-}
-
-interface GoogleAccounts {
-  accounts: {
-    id: {
-      initialize: (config: Record<string, unknown>) => void;
-      prompt: (momentListener?: (n: PromptMomentNotification) => void) => void;
-    };
-  };
-}
-
-interface PromptMomentNotification {
-  isSkippedMoment: (reason?: string) => boolean;
-  isDismissedMoment: (reason?: string) => boolean;
-  getSkippedReason: () => string;
-}
-
-// Singleton no módulo: o <script> é injetado UMA vez por página.
-// StrictMode monta/desmonta duas vezes; a promise dedup garante que a
-// 2ª montagem reutilize a carga e apenas re-execute initialize() (idempotente).
-let gisPromise: Promise<void> | null = null;
-function loadGisScript(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.reject(new Error('ssr'));
-  if (gisPromise) return gisPromise;
-  gisPromise = new Promise<void>((resolve, reject) => {
-    if (document.querySelector(`script[src="${GIS_SRC}"]`)) {
-      resolve();
-      return;
-    }
-    const s = document.createElement('script');
-    s.src = GIS_SRC;
-    s.async = true;
-    s.defer = true;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('gis-load-failed'));
-    document.head.appendChild(s);
-  });
-  return gisPromise;
-}
-
-export function GoogleLoginButton({ onSuccess }: { onSuccess: (result: LoginResult) => void }) {
-  const { loginWithGoogle } = useAuth();
-  const [loading, setLoading] = useState(false);
-  const onSuccessRef = useRef(onSuccess);
-  onSuccessRef.current = onSuccess; // evita re-inicializar o GIS quando o callback da página muda
-
-  const handleCredential = useCallback(
-    async (credential: string) => {
-      setLoading(true);
-      try {
-        const result = await loginWithGoogle(credential);
-        onSuccessRef.current(result);
-      } catch (err: any) {
-        const message = err?.response?.data?.message || 'Não foi possível entrar com o Google';
-        toast.error(message);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [loginWithGoogle],
-  );
-
-  useEffect(() => {
-    if (!clientId) return; // sem client id o botão nem renderiza
-    loadGisScript()
-      .then(() => {
-        window.google?.accounts.id.initialize({
-          client_id: clientId,
-          callback: (resp: { credential?: string }) => {
-            if (resp?.credential) void handleCredential(resp.credential);
-          },
-          cancel_on_tap_outside: false,
-          // FedCM: o prompt funciona mesmo com cookies de terceiros bloqueados
-          // (Chrome 123+, Safari recente); cai para o fluxo legado quando não suportado.
-          use_fedcm_for_prompt: true,
-        });
-      })
-      .catch(() => toast.error('Não foi possível carregar o login do Google'));
-    // Sem cleanup: cancel() suprimiria o prompt pelo resto da vida da página
-    // e remover o <script> quebraria re-inicializações em StrictMode.
-  }, [handleCredential]);
-
-  const handleClick = () => {
-    setLoading(true);
-    window.google?.accounts.id.prompt((notification) => {
-      if (notification.isSkippedMoment()) {
-        const reason = notification.getSkippedReason();
-        setLoading(false);
-        if (reason === 'opt_out_or_no_session' || reason === 'issuing_failed') {
-          toast.error(
-            'O Google bloqueou o popup. Verifique se o navegador está bloqueando cookies de terceiros e tente novamente.',
-          );
-        } else {
-          toast.error('Não foi possível abrir o login do Google. Tente novamente.');
-        }
-      }
-      // dismissed: usuário fechou o popup — o callback do credential decide o fim
-    });
-  };
-
-  if (!clientId) return null;
-
+export function GoogleLoginButton() {
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={loading}
-      className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white text-sm font-medium text-[#1f1f1f] transition-colors hover:bg-[#f8f9fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-70"
+    <a
+      href="/api/v1/auth/google"
+      className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white text-sm font-medium text-[#1f1f1f] transition-colors hover:bg-[#f8f9fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <GoogleGIcon />
-      {loading ? 'Entrando...' : 'Entrar com Google'}
-    </button>
+      Entrar com Google
+    </a>
   );
 }
 

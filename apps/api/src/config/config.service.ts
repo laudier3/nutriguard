@@ -37,6 +37,7 @@ export interface AppConfig {
 
   // Stripe
   stripeSecretKey: string;
+  stripePublishableKey: string;
   stripeWebhookSecret: string;
 
   // DeepSeek (Assistente IA)
@@ -49,6 +50,8 @@ export interface AppConfig {
 
   // Google OAuth (login social)
   googleClientId: string;
+  googleClientSecret: string;
+  googleRedirectUri: string;
 }
 
 @Injectable()
@@ -92,6 +95,7 @@ export class ConfigService {
       mercadoPagoSandbox: process.env.MERCADO_PAGO_SANDBOX !== 'false',
 
       stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+      stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '',
       stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
 
       deepSeekApiKey: process.env.DEEPSEEK_API_KEY || '',
@@ -101,6 +105,12 @@ export class ConfigService {
       twoFactorAppName: process.env.TWO_FACTOR_APP_NAME || 'NutriGuards',
 
       googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+      // Secret só para o fluxo OAuth de redirect (authorization code) —
+      // o fluxo GIS (ID token no POST /auth/google) não usa.
+      googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+      googleRedirectUri:
+        process.env.GOOGLE_REDIRECT_URI ||
+        `${process.env.API_URL || 'http://localhost:3001'}/api/v1/auth/google/callback`,
     };
   }
 

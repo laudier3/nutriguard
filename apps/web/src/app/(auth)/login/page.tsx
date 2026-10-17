@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Shield, ArrowRight, ChefHat, Sparkles } from 'lucide-react';
-import { useAuth, type LoginResult } from '@/stores/auth-store';
+import { useAuth } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
@@ -91,16 +91,33 @@ function LoginForm() {
     }
   };
 
-  const handleGoogleResult = (result: LoginResult) => {
-    if (result.requiresTwoFactor) {
-      setTwoFactorUserId(result.userId!);
-      setShowTwoFactor(true);
-      return;
+  // Resultado do fluxo OAuth do Google (redirect):
+  // - ?google=denied → usuário negou o consentimento no Google
+  // - ?google=error  → falha no fluxo (state inválido, code reutilizado etc.)
+  // - sessionStorage pending_google_2fa → conta tem 2FA: exibe o formulário
+  //   de código deixado por /login/google-handler
+  useEffect(() => {
+    const reason = searchParams.get('google');
+    if (reason === 'denied') {
+      toast.error('Login com Google cancelado');
+    } else if (reason === 'error') {
+      toast.error('Não foi possível entrar com o Google. Tente novamente.');
     }
-    toast.success('Login realizado com sucesso!');
-    const redirect = searchParams.get('redirect') || '/dashboard';
-    router.push(redirect);
-  };
+
+    try {
+      const pending = sessionStorage.getItem('pending_google_2fa');
+      if (pending) {
+        sessionStorage.removeItem('pending_google_2fa');
+        const { userId } = JSON.parse(pending);
+        if (userId) {
+          setTwoFactorUserId(userId);
+          setShowTwoFactor(true);
+        }
+      }
+    } catch {
+      // sessionStorage indisponível (modo privado etc.) — segue o fluxo normal
+    }
+  }, [searchParams]);
 
   return (
     <div className="relative flex min-h-dvh overflow-hidden p-4 sm:p-6">
@@ -268,7 +285,7 @@ function LoginForm() {
                     <span className="text-xs text-white/40">ou continue com</span>
                     <div className="h-px flex-1 bg-white/10" />
                   </div>
-                  <GoogleLoginButton onSuccess={handleGoogleResult} />
+                  <GoogleLoginButton />
                 </motion.div>
               )}
             </AnimatePresence>

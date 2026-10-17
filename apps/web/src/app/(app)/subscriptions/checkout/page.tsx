@@ -1,14 +1,57 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { ArrowLeft, CreditCard, Shield, Loader2, AlertCircle, Tag, Sparkles } from 'lucide-react';
+import { ArrowLeft, CreditCard, Shield, Loader2, AlertCircle, Tag, Sparkles, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { paymentsApi, subscriptionsApi } from '@/lib/api-services';
 import { formatCurrency } from '@/lib/utils';
+
+// ===================================================================
+// Stripe EMBEDDED CHECKOUT — pagamento dentro da própria plataforma.
+// A API devolve {mode:'embedded', clientSecret} quando a chave pública
+// está configurada; sem ela, cai no fallback hospedado (data.url).
+// ===================================================================
+
+const STRIPE_JS_SRC = 'https://js.stripe.com/v3/';
+
+// Tipagem mínima do Stripe.js (não há dependência @stripe/stripe-js no projeto)
+interface StripeEmbeddedCheckout {
+  mount: (selector: string) => void;
+  destroy: () => void;
+}
+interface StripeJs {
+  initEmbeddedCheckout: (opts: { clientSecret: string; onComplete: () => void }) => Promise<StripeEmbeddedCheckout>;
+}
+declare global {
+  interface Window {
+    Stripe?: (publishableKey: string) => StripeJs;
+  }
+}
+
+// Singleton no módulo: o <script> do Stripe é injetado UMA vez por página
+// (StrictMode monta/desmonta duas vezes; a promise dedup evita carga dupla).
+let stripeJsPromise: Promise<void> | null = null;
+function loadStripeJs(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('ssr'));
+  if (stripeJsPromise) return stripeJsPromise;
+  stripeJsPromise = new Promise<void>((resolve, reject) => {
+    if (document.querySelector(`script[src="${STRIPE_JS_SRC}"]`)) {
+      resolve();
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = STRIPE_JS_SRC;
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('stripe-js-load-failed'));
+    document.head.appendChild(s);
+  });
+  return stripeJsPromise;
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -24,6 +67,11 @@ export default function CheckoutPage() {
   const [couponValid, setCouponValid] = useState<boolean | null>(null);
   const [coupon, setCoupon] = useState<{ type: string; value: number; discountAmount: number; message: string } | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
+
+  // Checkout embutido
+  const [embeddedActive, setEmbeddedActive] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const embeddedRef = useRef<StripeEmbeddedCheckout | null>(null);
 
   useEffect(() => {
     const fetchPlan = async () => {
@@ -43,6 +91,17 @@ export default function CheckoutPage() {
     };
     fetchPlan();
   }, [planId]);
+
+  // Limpa a instância embutida se a página for desmontada
+  useEffect(() => {
+    return () => {
+      try {
+        embeddedRef.current?.destroy();
+      } catch {
+        // Stripe.js já descarregado
+      }
+    };
+  }, []);
 
   const handleValidateCoupon = async () => {
     if (!couponCode.trim() || !plan) return;
@@ -64,24 +123,77 @@ export default function CheckoutPage() {
     }
   };
 
+  const mountEmbeddedCheckout = useCallback(
+    async (clientSecret: string) => {
+      try {
+        await loadStripeJs();
+        const pkRes = await paymentsApi.getStripePublicKey();
+        const pk = pkRes.data?.publishableKey;
+        if (!pk) {
+          throw new Error('Chave pública do Stripe não configurada no servidor');
+        }
+        if (!window.Stripe) {
+          throw new Error('Falha ao carregar o Stripe.js');
+        }
+        const stripe = window.Stripe(pk);
+        embeddedRef.current = await stripe.initEmbeddedCheckout({
+          clientSecret,
+          // Dispara quando o pagamento termina (sucesso ou falha).
+          // A assinatura é ativada pelo webhook no backend — ao voltar,
+          // a tela de assinaturas já reflete o estado real.
+          onComplete: () => router.replace('/subscriptions'),
+        });
+        embeddedRef.current.mount('#embedded-checkout');
+        setEmbeddedActive(true);
+      } catch (err: any) {
+        setCheckoutError(err?.response?.data?.message || err?.message || 'Não foi possível abrir o pagamento');
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [router],
+  );
+
   const handleCheckout = async () => {
     if (!plan) return;
     setSubmitting(true);
+    setCheckoutError(null);
     try {
       const { data } = await paymentsApi.createCheckout({
         planId: plan.id,
         billingCycle: cycle,
         couponCode: couponValid ? couponCode : undefined,
       });
-      // Redirect to Stripe Checkout
+
+      // Fallback: sessão HOSPEDADA no Stripe (chave pública não configurada
+      // no servidor) — mantém o redirect de antes.
       if (data.url) {
         window.location.href = data.url;
+        return;
       }
+
+      // Checkout EMBUTIDO: o pagamento roda dentro da plataforma.
+      if (data.mode === 'embedded' && data.clientSecret) {
+        await mountEmbeddedCheckout(data.clientSecret);
+        return;
+      }
+
+      throw new Error('Servidor não retornou uma sessão de pagamento válida');
     } catch (err: any) {
-      alert('Erro ao iniciar checkout: ' + (err?.response?.data?.message || err?.message));
-    } finally {
+      setCheckoutError(err?.response?.data?.message || err?.message || 'Erro ao iniciar checkout');
       setSubmitting(false);
     }
+  };
+
+  const handleCancelEmbedded = () => {
+    try {
+      embeddedRef.current?.destroy();
+    } catch {
+      // instância já destruída
+    }
+    embeddedRef.current = null;
+    setEmbeddedActive(false);
+    setCheckoutError('Pagamento cancelado. Você pode tentar novamente.');
   };
 
   if (loading) {
@@ -222,10 +334,26 @@ export default function CheckoutPage() {
             </div>
           )}
 
-          <Button variant="gradient" className="w-full" onClick={handleCheckout} disabled={submitting}>
-            {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
-            Finalizar Pagamento via Stripe
-          </Button>
+          {embeddedActive ? (
+            <div className="space-y-3">
+              {/* O Stripe injeta o formulário de pagamento aqui */}
+              <div id="embedded-checkout" className="min-h-[120px]" />
+              <Button variant="ghost" size="sm" className="w-full" onClick={handleCancelEmbedded}>
+                <XCircle className="h-4 w-4 mr-2" />
+                Cancelar pagamento
+              </Button>
+            </div>
+          ) : (
+            <Button variant="gradient" className="w-full" onClick={handleCheckout} disabled={submitting}>
+              {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
+              {submitting ? 'Abrindo pagamento…' : 'Finalizar Pagamento via Stripe'}
+            </Button>
+          )}
+          {checkoutError && (
+            <p className="text-xs text-destructive text-center flex items-center justify-center gap-1">
+              <AlertCircle className="h-3 w-3" /> {checkoutError}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground text-center flex items-center justify-center gap-1">
             <Shield className="h-3 w-3" /> Pagamento seguro processado pelo Stripe
           </p>

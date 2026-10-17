@@ -206,19 +206,94 @@ export class AuthService {
       throw new UnauthorizedException('Email do Google não verificado');
     }
 
-    // 2. Localiza a conta: primeiro por googleId (sub), depois por email
-    //    (conta criada por senha é vinculada ao Google automaticamente).
-    let user = await this.prisma.user.findUnique({ where: { googleId: payload.sub } });
-    if (!user) {
-      user = await this.prisma.user.findUnique({ where: { email: payload.email } });
+    const user = await this.resolveGoogleUser(payload);
+    return this.completeGoogleAuth(user, ip, userAgent);
+  }
+
+  // ===================================================================
+  // LOGIN COM GOOGLE — FLUXO OAuth DE REDIRECT (authorization code)
+  // GET /auth/google → consentimento no Google → GET /auth/google/callback
+  // ===================================================================
+
+  buildGoogleAuthUrl(state: string): string {
+    const clientId = this.config.get('googleClientId');
+    if (!clientId) {
+      this.logger.error('buildGoogleAuthUrl: GOOGLE_CLIENT_ID não configurado no servidor');
+      throw new InternalServerErrorException('Login com Google não configurado');
+    }
+    return this.googleClient.generateAuthUrl({
+      access_type: 'online',
+      scope: ['openid', 'email', 'profile'],
+      state,
+      prompt: 'select_account',
+    });
+  }
+
+  /**
+   * Troca o authorization code por tokens, valida o ID token e completa o
+   * login (mesma esteira do googleLogin: cria/víncula conta, gate de status,
+   * 2FA e geração de tokens).
+   */
+  async handleGoogleCallback(code: string, ip: string, userAgent: string) {
+    const clientId = this.config.get('googleClientId');
+    const clientSecret = this.config.get('googleClientSecret');
+    if (!clientId || !clientSecret) {
+      this.logger.error('handleGoogleCallback: GOOGLE_CLIENT_ID/SECRET não configurados no servidor');
+      throw new InternalServerErrorException('Login com Google não configurado');
     }
 
-    // 3. Cria a conta automaticamente quando o email ainda não existe
+    // 1. Troca o code por tokens (rede; exige client secret + redirect URI
+    //    registrados no Google Console).
+    let idToken: string | null | undefined;
+    try {
+      const { tokens } = await this.googleClient.getToken(code);
+      idToken = tokens.id_token;
+    } catch (err) {
+      this.logger.warn(`handleGoogleCallback: code inválido — ${(err as Error).message}`);
+      throw new UnauthorizedException('Não foi possível autenticar com o Google');
+    }
+    if (!idToken) {
+      throw new UnauthorizedException('Não foi possível autenticar com o Google');
+    }
+
+    // 2. Valida o ID token (assinatura, emissor e audiência)
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch (err) {
+      this.logger.warn(`handleGoogleCallback: ID token inválido — ${(err as Error).message}`);
+      throw new UnauthorizedException('Não foi possível autenticar com o Google');
+    }
+
+    if (!payload?.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('Email do Google não verificado');
+    }
+
+    const user = await this.resolveGoogleUser(payload);
+    return this.completeGoogleAuth(user, ip, userAgent);
+  }
+
+  /**
+   * Localiza a conta: primeiro por googleId (sub), depois por email
+   * (conta criada por senha é vinculada ao Google automaticamente).
+   * Cria a conta quando o email ainda não existe. Aplica o gate de status.
+   * Compartilhado pelos dois fluxos Google (GIS e redirect).
+   */
+  private async resolveGoogleUser(payload: TokenPayload) {
+    let user = await this.prisma.user.findUnique({ where: { googleId: payload.sub } });
+    if (!user) {
+      user = await this.prisma.user.findUnique({ where: { email: payload.email! } });
+    }
+
     if (!user) {
       user = await this.prisma.user.create({
         data: {
-          email: payload.email,
-          name: payload.name || payload.email.split('@')[0],
+          email: payload.email!,
+          name: payload.name || payload.email!.split('@')[0],
           passwordHash: null, // conta só-Google: login por senha fica bloqueado
           googleId: payload.sub,
           avatar: payload.picture,
@@ -246,12 +321,16 @@ export class AuthService {
       });
     }
 
-    // 4. Gate de status (igual ao login por senha)
+    // Gate de status (igual ao login por senha)
     if (user.status === 'INACTIVE' || user.status === 'SUSPENDED') {
       throw new UnauthorizedException('Conta inativa ou suspensa');
     }
 
-    // 5. 2FA — mesmo contrato do login por senha
+    return user;
+  }
+
+  /** Cauda comum dos fluxos Google: 2FA (mesmo contrato do login por senha) e tokens. */
+  private async completeGoogleAuth(user: any, ip: string, userAgent: string) {
     if (user.twoFactorEnabled) {
       return {
         requiresTwoFactor: true,

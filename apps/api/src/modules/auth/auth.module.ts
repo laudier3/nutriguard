@@ -20,7 +20,18 @@ import { ConfigService } from '../../config/config.service';
   controllers: [AuthController],
   providers: [
     AuthService,
-    { provide: OAuth2Client, useFactory: () => new OAuth2Client() },
+    {
+      provide: OAuth2Client,
+      // Com client secret e redirect URI, o mesmo client serve aos dois fluxos:
+      // GIS (verifyIdToken) e OAuth redirect (getToken no callback).
+      useFactory: (config: ConfigService) =>
+        new OAuth2Client(
+          config.get('googleClientId') || undefined,
+          config.get('googleClientSecret') || undefined,
+          config.get('googleRedirectUri') || undefined,
+        ),
+      inject: [ConfigService],
+    },
   ],
   exports: [AuthService, JwtModule],
 })

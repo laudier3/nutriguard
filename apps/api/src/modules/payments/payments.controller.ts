@@ -18,6 +18,11 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Métodos de pagamento disponíveis' })
   async getMethods() { return this.svc.getPaymentMethods(); }
 
+  @Get('stripe-public-key')
+  @Public()
+  @ApiOperation({ summary: 'Chave pública do Stripe (checkout embutido na plataforma)' })
+  async getStripePublicKey() { return this.svc.getStripePublicKey(); }
+
   @Get('debug-stripe')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, PermissionsGuard)

@@ -368,7 +368,12 @@ describe('PaymentsService — webhooks', () => {
         ownerId: 'owner-1',
         users: [],
       });
-      stripe.createCheckoutSession.mockResolvedValue({ sessionId: 'cs_new', url: 'https://checkout.stripe.com/pay/cs_new' });
+      stripe.createCheckoutSession.mockResolvedValue({
+        sessionId: 'cs_new',
+        url: null,
+        clientSecret: 'cs_secret_new',
+        mode: 'embedded',
+      });
     });
 
     it('plano ENTERPRISE é bloqueado — contratação sob medida (falar com vendas)', async () => {
@@ -426,7 +431,9 @@ describe('PaymentsService — webhooks', () => {
         billingCycle: 'MONTHLY',
       });
 
-      expect(result.url).toBe('https://checkout.stripe.com/pay/cs_new');
+      // Checkout embutido: clientSecret para o Stripe.js e mode 'embedded'
+      expect(result.mode).toBe('embedded');
+      expect(result.clientSecret).toBe('cs_secret_new');
       expect(stripe.createCheckoutSession).toHaveBeenCalledWith(
         expect.objectContaining({
           planSlug: 'pro',
@@ -463,11 +470,31 @@ describe('PaymentsService — webhooks', () => {
       );
 
       prisma.plan.findUnique.mockResolvedValue(plan);
-      stripe.createCheckoutSession.mockResolvedValue({ sessionId: 'cs_y', url: 'https://checkout.stripe.com/pay/cs_y' });
+      stripe.createCheckoutSession.mockResolvedValue({
+        sessionId: 'cs_y', url: null, clientSecret: 'cs_secret_y', mode: 'embedded',
+      });
       await service.createCheckoutSession('company-1', { planId: 'plan-pro', billingCycle: 'YEARLY' });
       expect(stripe.createCheckoutSession).toHaveBeenCalledWith(
         expect.objectContaining({ yearlyTotal: 1290 }),
       );
+    });
+  });
+
+  describe('getStripePublicKey (checkout embutido)', () => {
+    it('expõe a chave PÚBLICA (pk_) — nunca o segredo (sk_)', async () => {
+      (service as any).config.get.mockImplementation((key: string) =>
+        key === 'stripePublishableKey' ? 'pk_test_public_abc123' : 'sk_test_secret_xyz789',
+      );
+
+      const result = service.getStripePublicKey();
+
+      expect(result.publishableKey).toBe('pk_test_public_abc123');
+      expect(JSON.stringify(result)).not.toContain('sk_');
+    });
+
+    it('sem chave pública configurada → null (front cai no redirect hospedado)', async () => {
+      (service as any).config.get.mockReturnValue('');
+      expect(service.getStripePublicKey()).toEqual({ publishableKey: null });
     });
   });
 });

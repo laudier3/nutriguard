@@ -441,14 +441,22 @@ describe('sheet-engine: alertas de temperatura (limites por tipo)', () => {
 // ===================================================================
 
 describe('sheet-engine: alertas de validade, prazo e qualidade', () => {
+  // Data no calendário LOCAL (YYYY-MM-DD). O engine compara contra a
+  // meia-noite local; toISOString() usaria o calendário UTC e, após as
+  // 21h (UTC-3), a data "de amanhã" vazaria para o teste.
+  const localDateStr = (daysFromNow: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + daysFromNow);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
   it('validade dentro de 15 dias → warning; vencida → error', () => {
     const template = tpl('controle-estoque-validade');
     const base = (daysFromNow: number) =>
       makeContent(template.id, (c) => {
-        const date = new Date();
-        date.setDate(date.getDate() + daysFromNow);
         c.tables.estoque_tab.rows[0].produto = 'Leite UHT';
-        c.tables.estoque_tab.rows[0].validade = date.toISOString().slice(0, 10);
+        c.tables.estoque_tab.rows[0].validade = localDateStr(daysFromNow);
       });
 
     const soon = evaluateSheet(template, base(10));
@@ -465,10 +473,8 @@ describe('sheet-engine: alertas de validade, prazo e qualidade', () => {
     const template = tpl('plano-acao');
     const base = (status: string) =>
       makeContent(template.id, (c) => {
-        const date = new Date();
-        date.setDate(date.getDate() - 2);
         c.tables.acoes_tab.rows[0].descricao = 'Corrigir temperatura da geladeira';
-        c.tables.acoes_tab.rows[0].prazo = date.toISOString().slice(0, 10);
+        c.tables.acoes_tab.rows[0].prazo = localDateStr(-2);
         c.tables.acoes_tab.rows[0].status = status;
       });
 

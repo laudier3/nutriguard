@@ -94,6 +94,9 @@ services:
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       # Google OAuth (login social)
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      # Stripe — pk_ é pública (checkout embutido no frontend); sk_ nunca sai daqui
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
     depends_on:
       postgres:
         condition: service_healthy
@@ -112,14 +115,12 @@ services:
         NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
         NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
         NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
-        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
     container_name: nutriguard-web
     restart: always
     environment:
       NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
-      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
     depends_on:
       - api
     ports:

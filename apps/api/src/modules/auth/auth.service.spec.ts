@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcryptjs';
 
@@ -68,6 +68,8 @@ describe('AuthService', () => {
                 appUrl: 'http://localhost:3000',
                 twoFactorAppName: 'NutriGuards',
                 googleClientId: 'test-client-id',
+                googleClientSecret: 'test-client-secret',
+                googleRedirectUri: 'http://localhost:3001/api/v1/auth/google/callback',
               };
               return mocks[key] || '';
             }),
@@ -84,7 +86,12 @@ describe('AuthService', () => {
         },
         {
           provide: OAuth2Client,
-          useValue: { verifyIdToken: jest.fn() },
+          useValue: {
+            verifyIdToken: jest.fn(),
+            // Fluxo OAuth de redirect (authorization code)
+            generateAuthUrl: jest.fn(),
+            getToken: jest.fn(),
+          },
         },
       ],
     }).compile();
@@ -408,6 +415,179 @@ describe('AuthService', () => {
       await expect(
         service.googleLogin('token', '127.0.0.1', 'test'),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  // ===================================================================
+  // FLUXO OAuth DE REDIRECT — GET /auth/google → Google → callback
+  // ===================================================================
+
+  describe('buildGoogleAuthUrl (OAuth redirect)', () => {
+    const generate = () => {
+      const client = module.get<OAuth2Client>(OAuth2Client);
+      return client.generateAuthUrl as jest.Mock;
+    };
+
+    it('gera a URL do Google com o state anti-CSRF e escopos openid/email/profile', () => {
+      generate().mockReturnValue('https://accounts.google.com/o/oauth2/v2/auth?x=1');
+
+      const url = service.buildGoogleAuthUrl('state-abc');
+
+      expect(url).toBe('https://accounts.google.com/o/oauth2/v2/auth?x=1');
+      expect(generate()).toHaveBeenCalledWith(
+        expect.objectContaining({
+          access_type: 'online',
+          state: 'state-abc',
+          prompt: 'select_account',
+          scope: ['openid', 'email', 'profile'],
+        }),
+      );
+    });
+
+    it('falha com 500 quando GOOGLE_CLIENT_ID não está configurado', () => {
+      const config = module.get<ConfigService>(ConfigService);
+      (config.get as jest.Mock).mockImplementation((key: string) =>
+        key === 'googleClientId' ? '' : 'test-client-secret',
+      );
+
+      expect(() => service.buildGoogleAuthUrl('state-abc')).toThrow(
+        InternalServerErrorException,
+      );
+    });
+  });
+
+  describe('handleGoogleCallback (OAuth redirect)', () => {
+    const getToken = () => {
+      const client = module.get<OAuth2Client>(OAuth2Client);
+      return client.getToken as jest.Mock;
+    };
+    const verify = () => {
+      const client = module.get<OAuth2Client>(OAuth2Client);
+      return client.verifyIdToken as jest.Mock;
+    };
+
+    const mockTicket = (payload: Record<string, unknown>) =>
+      Promise.resolve({ getPayload: () => payload });
+
+    const validPayload = {
+      sub: 'google-sub-123',
+      email: 'usuario@gmail.com',
+      email_verified: true,
+      name: 'Usuário Google',
+      picture: 'https://lh3.googleusercontent.com/foto.png',
+    };
+
+    const activeUser = {
+      id: 'user-1',
+      email: 'usuario@gmail.com',
+      name: 'Usuário Google',
+      role: 'CLIENT',
+      companyId: null,
+      avatar: null,
+      phone: null,
+      emailVerified: true,
+      twoFactorEnabled: false,
+      status: 'ACTIVE',
+      passwordHash: 'hash',
+      googleId: 'google-sub-123',
+    };
+
+    beforeEach(() => {
+      (prisma.session.count as jest.Mock).mockResolvedValue(0);
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+      (prisma.session.create as jest.Mock).mockResolvedValue({ id: 'session-1' });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+    });
+
+    it('rejeita code inválido na troca com 401 (sem nem validar ID token)', async () => {
+      getToken().mockRejectedValue(new Error('invalid_grant'));
+
+      await expect(
+        service.handleGoogleCallback('code-ruim', '127.0.0.1', 'test'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(verify()).not.toHaveBeenCalled();
+    });
+
+    it('rejeita quando o Google não devolve ID token', async () => {
+      getToken().mockResolvedValue({ tokens: {} });
+
+      await expect(
+        service.handleGoogleCallback('code', '127.0.0.1', 'test'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(verify()).not.toHaveBeenCalled();
+    });
+
+    it('troca o code, valida o ID token com a audiência e cria a conta', async () => {
+      getToken().mockResolvedValue({ tokens: { id_token: 'id-token-google' } });
+      verify().mockReturnValue(mockTicket(validPayload));
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.create as jest.Mock).mockResolvedValue(activeUser);
+
+      const result = (await service.handleGoogleCallback(
+        'code-ok',
+        '127.0.0.1',
+        'test',
+      )) as { accessToken: string; user: { id: string } };
+
+      expect(verify()).toHaveBeenCalledWith({
+        idToken: 'id-token-google',
+        audience: 'test-client-id',
+      });
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          email: 'usuario@gmail.com',
+          googleId: 'google-sub-123',
+          passwordHash: null,
+          status: 'ACTIVE',
+          emailVerified: true,
+        }),
+      });
+      expect(result.accessToken).toBe('mock-token');
+      expect(result.user.id).toBe('user-1');
+    });
+
+    it('rejeita email não verificado no ID token', async () => {
+      getToken().mockResolvedValue({ tokens: { id_token: 'id-token-google' } });
+      verify().mockReturnValue(
+        mockTicket({ ...validPayload, email_verified: false }),
+      );
+
+      await expect(
+        service.handleGoogleCallback('code', '127.0.0.1', 'test'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('retorna requiresTwoFactor para conta com 2FA (mesmo contrato do login por senha)', async () => {
+      getToken().mockResolvedValue({ tokens: { id_token: 'id-token-google' } });
+      verify().mockReturnValue(mockTicket(validPayload));
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...activeUser,
+        avatar: validPayload.picture, // já vinculado (sem branch de update)
+        twoFactorEnabled: true,
+      });
+
+      const result = await service.handleGoogleCallback('code', '127.0.0.1', 'test');
+
+      expect(result).toEqual({
+        requiresTwoFactor: true,
+        userId: 'user-1',
+        tempToken: 'mock-token',
+      });
+      expect(prisma.session.count).not.toHaveBeenCalled();
+    });
+
+    it('falha com 500 quando o client secret não está configurado', async () => {
+      const config = module.get<ConfigService>(ConfigService);
+      const original = (config.get as jest.Mock).getMockImplementation()!;
+      (config.get as jest.Mock).mockImplementation((key: string) =>
+        key === 'googleClientSecret' ? '' : original(key),
+      );
+
+      await expect(
+        service.handleGoogleCallback('code', '127.0.0.1', 'test'),
+      ).rejects.toThrow(InternalServerErrorException);
+      expect(getToken()).not.toHaveBeenCalled();
     });
   });
 });

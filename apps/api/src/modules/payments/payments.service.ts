@@ -144,11 +144,21 @@ export class PaymentsService {
       // (webhook checkout.session.completed pago ou invoice.paid) — não na criação
       // do checkout, para cliente que desiste não consumir o cupom.
 
-      return { sessionId: session.sessionId, url: session.url };
+      return { sessionId: session.sessionId, url: session.url, clientSecret: session.clientSecret, mode: session.mode };
     } catch (err: any) {
       this.logger.error('Stripe checkout failed:', err?.message || err, err?.stack);
       throw err;
     }
+  }
+
+  /**
+   * Chave pública do Stripe para o checkout EMBUTIDO (pagamento dentro da
+   * própria plataforma). A chave pública (pk_...) é pública por natureza —
+   * o Stripe exige que ela trafegue no cliente; o segredo (sk_...) nunca sai
+   * do servidor.
+   */
+  getStripePublicKey() {
+    return { publishableKey: this.config.get('stripePublishableKey') || null };
   }
 
   async handleWebhook(payload: Buffer, signature: string) {

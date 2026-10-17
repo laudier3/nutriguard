@@ -30,32 +30,50 @@ export class StripeService {
     couponCode?: string;
     // Código local do cupom — vai no metadata para vincular a sub ao cupom no webhook
     localCouponCode?: string;
-  }): Promise<{ sessionId: string; url: string }> {
+  }): Promise<{ sessionId: string; url: string | null; clientSecret: string | null; mode: 'embedded' | 'hosted' }> {
     const {
       planName, planSlug, monthlyPrice, yearlyTotal, billingCycle,
       companyId, companyName, userEmail, successUrl, cancelUrl,
       trialDays, couponCode, localCouponCode,
     } = params;
 
+    // Checkout EMBUTIDO (pagamento dentro da própria plataforma) quando a
+    // chave pública está configurada; sem ela, mantém o redirect hospedado
+    // para o checkout não quebrar.
+    const embedded = !!this.config.get('stripePublishableKey');
+
     const metadata: Record<string, string> = { companyId, planSlug, billingCycle };
     if (localCouponCode) metadata.couponCode = localCouponCode;
+
+    const baseParams: Stripe.Checkout.SessionCreateParams = {
+      mode: 'subscription',
+      line_items: [],
+      subscription_data: {
+        trial_period_days: trialDays || undefined,
+        metadata: { companyId, planSlug },
+      },
+      customer_email: userEmail,
+      metadata,
+      ...(couponCode ? { discounts: [{ coupon: couponCode }] } : {}),
+      // Embutido: o cliente NÃO sai da plataforma — o formulário de
+      // pagamento (cartão/Pix) renderiza dentro do app via Stripe.js.
+      ...(embedded
+        ? { ui_mode: 'embedded', return_url: successUrl }
+        : { success_url: successUrl, cancel_url: cancelUrl }),
+    };
 
     // If we have a Stripe Price ID, use it directly
     if (params.stripePriceId) {
       const session = await this.stripe.checkout.sessions.create({
-        mode: 'subscription',
+        ...baseParams,
         line_items: [{ price: params.stripePriceId, quantity: 1 }],
-        subscription_data: {
-          trial_period_days: trialDays || undefined,
-          metadata: { companyId, planSlug },
-        },
-        customer_email: userEmail,
-        success_url: successUrl,
-        cancel_url: cancelUrl,
-        metadata,
-        ...(couponCode ? { discounts: [{ coupon: couponCode }] } : {}),
       });
-      return { sessionId: session.id, url: session.url! };
+      return {
+        sessionId: session.id,
+        url: session.url ?? null,
+        clientSecret: session.client_secret ?? null,
+        mode: embedded ? 'embedded' : 'hosted',
+      };
     }
 
     // Otherwise, create a line item with price data.
@@ -65,7 +83,7 @@ export class StripeService {
     const interval = billingCycle === 'YEARLY' ? 'year' : 'month';
 
     const session = await this.stripe.checkout.sessions.create({
-      mode: 'subscription',
+      ...baseParams,
       line_items: [
         {
           price_data: {
@@ -83,19 +101,15 @@ export class StripeService {
           quantity: 1,
         },
       ],
-      subscription_data: {
-        trial_period_days: trialDays || undefined,
-        metadata: { companyId, planSlug },
-      },
-      customer_email: userEmail,
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      metadata,
-      ...(couponCode ? { discounts: [{ coupon: couponCode }] } : {}),
     });
 
-    this.logger.log(`Checkout session created: ${session.id} for company ${companyId}`);
-    return { sessionId: session.id, url: session.url! };
+    this.logger.log(`Checkout session created: ${session.id} for company ${companyId} (mode=${embedded ? 'embedded' : 'hosted'})`);
+    return {
+      sessionId: session.id,
+      url: session.url ?? null,
+      clientSecret: session.client_secret ?? null,
+      mode: embedded ? 'embedded' : 'hosted',
+    };
   }
 
   async retrieveSession(sessionId: string) {
