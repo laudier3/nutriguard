@@ -1,31 +1,28 @@
-"""Interface de linha de comando do gerador de planilhas.
+"""Interface de linha de comando do gerador de planilhas de referência.
 
 Exemplos::
 
     python -m gerador_planilhas --modelo controle_diario
     python -m gerador_planilhas --modelo buffet_frio --empresa "Minha Empresa" \
         --logo logo.png --saida buffet.xlsx
-    python -m gerador_planilhas --modelo controle_diario --demo
 """
 from __future__ import annotations
 
 import argparse
 from typing import List, Optional
 
-from .gerador import gerar_planilha_modelo
-from .modelos import listar_modelos
+from .planilhas import gerar_planilha_modelo
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    disponiveis = listar_modelos()
     parser = argparse.ArgumentParser(
         prog="gerador_planilhas",
-        description="Gera planilhas sanitárias .xlsx nos modelos padrão do sistema.",
+        description="Gera as planilhas padrão de referência (.xlsx) do projeto.",
     )
     parser.add_argument(
         "--modelo",
         default="controle_diario",
-        help=f"Modelo de planilha. Disponíveis: {', '.join(disponiveis)}.",
+        help="Modelo de planilha: controle_diario ou buffet_frio.",
     )
     parser.add_argument(
         "--empresa",
@@ -42,22 +39,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=None,
         help="Arquivo .xlsx de saída (padrão: <modelo>.xlsx).",
     )
-    parser.add_argument(
-        "--ano",
-        type=int,
-        default=None,
-        help="Ano dos campos de data (padrão: ano atual).",
-    )
-    parser.add_argument(
-        "--subtitulo",
-        default="",
-        help="Subtítulo opcional (modelo buffet_frio).",
-    )
-    parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="Preenche com a amostra de demonstração e marca o arquivo como SIMULAÇÃO.",
-    )
     args = parser.parse_args(argv)
 
     saida = gerar_planilha_modelo(
@@ -65,9 +46,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         nome_empresa=args.empresa,
         logo_path=args.logo,
         arquivo_saida=args.saida,
-        ano=args.ano,
-        subtitulo=args.subtitulo,
-        demo=args.demo,
     )
     print(f"Planilha gerada: {saida}")
     return 0
