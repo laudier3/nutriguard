@@ -47,7 +47,7 @@ function makeService(prismaMock: Record<string, any>) {
 const prismaFor = () => ({
   company: { findFirst: jest.fn(), findUnique: jest.fn() },
   client: { findFirst: jest.fn() },
-  sheet: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
+  sheet: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn(), delete: jest.fn() },
   sheetVersion: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
   sheetShare: { create: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
   auditLog: { create: jest.fn() },
@@ -73,7 +73,7 @@ describe('SheetsService: catálogo', () => {
 describe('SheetsService: geração de planilhas', () => {
   const dto = { templateId: TEMPLATE.id, referenceDate: '2026-10-16', unitName: 'Cozinha 1', responsibleName: 'Maria' };
 
-  it('gera conteúdo vazio (nenhuma medição inventada), cria versão 1 e audita', async () => {
+  it('gera já preenchida com dados deriváveis (nenhuma medição inventada), versão 1 e auditoria', async () => {
     const prisma = prismaFor();
     prisma.sheet.findFirst.mockResolvedValue(null);
     prisma.sheet.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, id: 'sheet-new' }));
@@ -86,22 +86,29 @@ describe('SheetsService: geração de planilhas', () => {
     // sem empresa falsa: não busca a primeira empresa quando companyId existe
     expect(prisma.company.findFirst).not.toHaveBeenCalled();
 
-    // conteúdo gerado sem dados inventados
+    // conteúdo gerado com data do período e responsável preenchidos;
+    // medições e julgamentos continuam vazios (exigem dado real)
     const content = result.content as SheetContent;
     expect(content.fields.equipamento ?? null).toBeNull();
     expect(content.fields.tipo_equipamento ?? null).toBeNull();
     for (const row of content.tables.leituras_tab.rows) {
-      expect(Object.values(row).every((v) => v === null || v === undefined)).toBe(true);
+      expect(row.data).toBe('2026-10-16');
+      expect(row.responsavel).toBe('Maria');
+      expect(row.hora ?? null).toBeNull();
+      expect(row.temperatura ?? null).toBeNull();
+      expect(row.status ?? null).toBeNull();
     }
     expect(result.name).toContain(TEMPLATE.name);
     expect(result.name).toContain('16/10/2026');
 
-    // versão 1 + auditoria CREATE
+    // versão 1 + auditoria CREATE (com contagem do preenchimento inicial)
     expect(prisma.sheetVersion.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ version: 1, changes: 'Geração inicial' }) }),
     );
     expect(prisma.auditLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ action: 'CREATE', resource: 'sheets' }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'CREATE', resource: 'sheets', metadata: expect.objectContaining({ autofilled: 12 }) }),
+      }),
     );
   });
 
@@ -310,6 +317,52 @@ describe('SheetsService: edição de células', () => {
 // ===================================================================
 // Versões
 // ===================================================================
+
+// ===================================================================
+// Exclusão
+// ===================================================================
+
+describe('SheetsService: apagar planilha', () => {
+  it('apaga somente ARQUIVADA, com cascata e auditoria DELETE', async () => {
+    const prisma = prismaFor();
+    const archived = makeSheet({ status: 'ARCHIVED' });
+    prisma.sheet.findFirst.mockResolvedValue(archived);
+    prisma.sheet.delete.mockResolvedValue({ id: archived.id });
+    const service = makeService(prisma);
+
+    const result = await service.remove(archived.id, 'company-a', 'u');
+
+    expect(result).toEqual({ id: archived.id, deleted: true });
+    expect(prisma.sheet.delete).toHaveBeenCalledWith({ where: { id: archived.id } });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'DELETE', resource: 'sheets', resourceId: archived.id,
+          metadata: expect.objectContaining({ before: expect.objectContaining({ name: archived.name }) }),
+        }),
+      }),
+    );
+  });
+
+  it('OPEN e CLOSED não podem ser apagadas diretamente → 400', async () => {
+    for (const status of ['OPEN', 'CLOSED']) {
+      const prisma = prismaFor();
+      const sheet = makeSheet({ status });
+      prisma.sheet.findFirst.mockResolvedValue(sheet);
+      const service = makeService(prisma);
+      await expect(service.remove(sheet.id, 'company-a', 'u')).rejects.toThrow('Somente planilhas arquivadas');
+      expect(prisma.sheet.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('IDOR: planilha de outra empresa → 404, sem apagar', async () => {
+    const prisma = prismaFor();
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    const service = makeService(prisma);
+    await expect(service.remove('sheet-x', 'company-b', 'u')).rejects.toThrow(NotFoundException);
+    expect(prisma.sheet.delete).not.toHaveBeenCalled();
+  });
+});
 
 describe('SheetsService: salvar e versões', () => {
   it('save incrementa a versão e cria snapshot no histórico', async () => {

@@ -20,7 +20,7 @@ import { SheetViewer, applyAddress } from '@/components/shared/sheet-viewer';
 import { cn } from '@/lib/utils';
 import {
   useSheet, useUpdateSheetCells, useSaveSheet, useAddRows, useRemoveRow,
-  useCloseSheet, useReopenSheet, useArchiveSheet, useDuplicateSheet,
+  useCloseSheet, useReopenSheet, useArchiveSheet, useDuplicateSheet, useDeleteSheet,
   useSheetVersions, useRestoreVersion, useSheetShares, useCreateShare, useRevokeShare,
   useAutofillSheet, downloadSheetExport,
 } from '@/hooks/use-sheets';
@@ -41,6 +41,7 @@ export default function SheetEditorPage() {
   const [content, setContent] = useState<SheetContent | null>(null);
   const [dirty, setDirty] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const pendingRef = useRef<Map<string, unknown>>(new Map());
 
   // Mutations
@@ -52,6 +53,7 @@ export default function SheetEditorPage() {
   const closeSheet = useCloseSheet(id);
   const reopenSheet = useReopenSheet(id);
   const archiveSheet = useArchiveSheet(id);
+  const deleteSheet = useDeleteSheet(id);
   const duplicateSheet = useDuplicateSheet(id);
   const restoreVersion = useRestoreVersion(id);
 
@@ -250,6 +252,28 @@ export default function SheetEditorPage() {
             <Button variant="ghost" size="sm" onClick={() => setArchiveOpen(true)}>
               Arquivar
             </Button>
+          )}
+          {sheet.status === 'ARCHIVED' && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-4 w-4 mr-1.5" /> Apagar
+              </Button>
+              <ConfirmDialog
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                title="Apagar planilha definitivamente"
+                description="A planilha e todo o seu histórico de versões serão removidos permanentemente. Esta ação não pode ser desfeita."
+                confirmLabel="Apagar definitivamente"
+                variant="destructive"
+                onConfirm={() => deleteSheet.mutateAsync({}).then(() => router.push('/sheets')).catch(() => undefined)}
+                loading={deleteSheet.isPending}
+              />
+            </>
           )}
         </div>
       </div>

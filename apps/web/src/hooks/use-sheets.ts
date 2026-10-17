@@ -195,6 +195,14 @@ export function useArchiveSheet(id: string) {
   return useSheetMutation(() => sheetsApi.archive(id), id, 'Planilha arquivada.');
 }
 
+export function useDeleteSheet(id: string) {
+  return useSheetMutation(
+    () => sheetsApi.remove(id),
+    id,
+    'Planilha apagada definitivamente.',
+  );
+}
+
 export function useDuplicateSheet(id: string) {
   const qc = useQueryClient();
   return useMutation({

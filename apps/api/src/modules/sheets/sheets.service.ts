@@ -13,6 +13,7 @@ import {
   cloneContent, parseLocalDate, computeAutofill,
   findTable, hasLimitConfig, deriveConformityStatus, formatLocalTimeIso,
 } from './sheet-engine';
+import type { AutofillEntry } from './sheet-engine';
 import { getTemplate, SHEET_TEMPLATES } from './templates';
 import {
   GenerateSheetDto, UpdateCellsDto, SaveSheetDto, UpdateSheetMetaDto,
@@ -261,8 +262,19 @@ export class SheetsService {
       );
     }
 
+    // Geração já preenchida: data do período, responsável e limites legais
+    // deriváveis entram preenchidos; medições continuam vazias (exigem dado
+    // real). A planilha nasce OPEN e totalmente editável.
     const baseContent = buildSheetContent(template);
-    const evaluated = evaluateSheet(template, baseContent, { referenceDate });
+    const initial = this.applyAutofillEntries(
+      template,
+      baseContent,
+      computeAutofill(template, baseContent, {
+        referenceDate,
+        responsibleName: dto.responsibleName ?? undefined,
+      }),
+    );
+    const evaluated = evaluateSheet(template, initial.content, { referenceDate });
 
     const period = dto.period ?? 'custom';
     const sheet = await this.prisma.sheet.create({
@@ -300,6 +312,7 @@ export class SheetsService {
 
     await this.audit(userId, targetCompanyId, 'CREATE', sheet.id, {
       after: { templateId: template.id, referenceDate: dto.referenceDate },
+      autofilled: initial.applied.length,
     });
 
     this.logger.log(`Planilha ${sheet.id} gerada (${template.id}) para empresa ${targetCompanyId}`);
@@ -358,7 +371,40 @@ export class SheetsService {
       return { id: sheet.id, content: evaluated.content, meta: evaluated.meta, filled: [] };
     }
 
-    // Valida TODAS as entradas antes de aplicar qualquer mudança.
+    const { content: next, applied } = this.applyAutofillEntries(template, content, entries);
+
+    // Avalia com a data de referência (alertas comparam com o período).
+    const evaluated = evaluateSheet(template, next, { referenceDate: sheet.referenceDate });
+
+    await this.prisma.sheet.update({
+      where: { id: sheet.id },
+      data: {
+        content: evaluated.content as any,
+        meta: evaluated.meta as any,
+      },
+    });
+    await this.audit(userId, sheet.companyId, 'AUTOFILL', sheet.id, {
+      count: applied.length,
+      addresses: applied.map((u) => u.address).slice(0, 50),
+    });
+
+    return {
+      id: sheet.id,
+      content: evaluated.content,
+      meta: evaluated.meta,
+      filled: applied,
+    };
+  }
+
+  /**
+   * Valida TODAS as entradas de autofill antes de aplicar qualquer
+   * mudança e devolve o novo conteúdo + as entradas aplicadas.
+   */
+  private applyAutofillEntries(
+    template: SheetTemplate,
+    content: SheetContent,
+    entries: AutofillEntry[],
+  ): { content: SheetContent; applied: { address: string; value: unknown }[] } {
     const normalized: { address: string; value: unknown }[] = [];
     for (const entry of entries) {
       const result = validateCellUpdate(template, content, entry.address, entry.value);
@@ -378,28 +424,7 @@ export class SheetsService {
         next.tables[parsed.table].rows[parsed.row][parsed.col] = update.value as any;
       }
     }
-
-    // Avalia com a data de referência (alertas comparam com o período).
-    const evaluated = evaluateSheet(template, next, { referenceDate: sheet.referenceDate });
-
-    await this.prisma.sheet.update({
-      where: { id: sheet.id },
-      data: {
-        content: evaluated.content as any,
-        meta: evaluated.meta as any,
-      },
-    });
-    await this.audit(userId, sheet.companyId, 'AUTOFILL', sheet.id, {
-      count: normalized.length,
-      addresses: normalized.map((u) => u.address).slice(0, 50),
-    });
-
-    return {
-      id: sheet.id,
-      content: evaluated.content,
-      meta: evaluated.meta,
-      filled: normalized,
-    };
+    return { content: next, applied: normalized };
   }
 
   /**
@@ -706,6 +731,30 @@ export class SheetsService {
     });
     await this.audit(userId, sheet.companyId, 'ARCHIVE', sheet.id, {});
     return this.present(updated, this.getTemplateDetail(sheet.templateId), this.toContent(updated.content), (updated.meta ?? {}) as unknown as SheetMeta);
+  }
+
+  /**
+   * Apaga definitivamente uma planilha. Somente ARQUIVADAS (proteção
+   * contra perda acidental de registros em uso). Versões e links
+   * compartilhados caem em cascata; a auditoria permanece no histórico.
+   */
+  async remove(id: string, companyId: string | null, userId: string) {
+    const sheet = await this.loadSheet(id, companyId);
+    if (sheet.status !== 'ARCHIVED') {
+      throw new BadRequestException(
+        'Somente planilhas arquivadas podem ser apagadas. Arquive a planilha antes de excluí-la.',
+      );
+    }
+    const snapshot = {
+      name: sheet.name,
+      templateId: sheet.templateId,
+      referenceDate: sheet.referenceDate,
+      status: sheet.status,
+    };
+    await this.prisma.sheet.delete({ where: { id: sheet.id } });
+    await this.audit(userId, sheet.companyId, 'DELETE', sheet.id, { before: snapshot });
+    this.logger.log(`Planilha ${sheet.id} apagada (empresa ${sheet.companyId})`);
+    return { id: sheet.id, deleted: true };
   }
 
   // ===================================================================

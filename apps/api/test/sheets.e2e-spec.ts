@@ -132,7 +132,7 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
       expect(res.body.templates).toHaveLength(26);
     });
 
-    it('gera planilha SEM dados inventados (campos vazios)', async () => {
+    it('gera planilha SEM dados inventados (medições vazias, deriváveis preenchidos)', async () => {
       const res = await request(server())
         .post('/api/v1/sheets')
         .set('Authorization', `Bearer ${adminA.token}`)
@@ -150,7 +150,13 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
       expect(res.body.content.fields.equipamento ?? null).toBeNull();
       expect(res.body.content.fields.tipo_equipamento ?? null).toBeNull();
       for (const row of res.body.content.tables.leituras_tab.rows) {
-        expect(Object.values(row).every((v) => v === null || v === undefined)).toBe(true);
+        // deriváveis vêm preenchidos na geração (data do período + responsável)
+        expect(row.data).toBe('2026-10-16');
+        expect(row.responsavel).toBe('Maria Nutri');
+        // medições e julgamentos continuam vazios (exigem dado real)
+        expect(row.hora ?? null).toBeNull();
+        expect(row.temperatura ?? null).toBeNull();
+        expect(row.status ?? null).toBeNull();
       }
       (global as any).sheetId = res.body.id;
     });
@@ -461,7 +467,7 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   describe('preenchimento automático', () => {
     let autofillSheetId: string;
 
-    it('preenche data, limite legal e responsável nas células vazias (201, 18 células)', async () => {
+    it('preenche o que falta após a geração: limites legais (201, 6 células)', async () => {
       const gen = await request(server())
         .post('/api/v1/sheets')
         .set('Authorization', `Bearer ${adminA.token}`)
@@ -475,6 +481,10 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
         .expect(201);
       autofillSheetId = gen.body.id;
 
+      // a geração já entrega data (2026-10-17) e responsável preenchidos
+      expect(gen.body.content.tables.leituras_tab.rows[0].data).toBe('2026-10-17');
+      expect(gen.body.content.tables.leituras_tab.rows[0].responsavel).toBe('Maria Nutri');
+
       await request(server())
         .patch(`/api/v1/sheets/${autofillSheetId}/cells`)
         .set('Authorization', `Bearer ${adminA.token}`)
@@ -486,7 +496,7 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
         .set('Authorization', `Bearer ${adminA.token}`)
         .expect(201);
 
-      expect(res.body.filled).toHaveLength(18);
+      expect(res.body.filled).toHaveLength(6);
       for (let i = 0; i < 6; i++) {
         expect(res.body.content.tables.leituras_tab.rows[i].data).toBe('2026-10-17');
         expect(res.body.content.tables.leituras_tab.rows[i].limite).toBe(5);
@@ -564,8 +574,8 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
         where: { resource: 'sheets', resourceId: autofillSheetId, action: 'AUTOFILL' },
       });
       expect(audit).toBeTruthy();
-      expect((audit!.metadata as any).count).toBe(18);
-      expect((audit!.metadata as any).addresses).toHaveLength(18);
+      expect((audit!.metadata as any).count).toBe(6);
+      expect((audit!.metadata as any).addresses).toHaveLength(6);
     });
   });
 
@@ -631,6 +641,85 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
 
       expect(res.body.content.tables.leituras_tab.rows[0].status).toBe('NA');
       expect(res.body.content.tables.leituras_tab.rows[0].hora).toMatch(/^\d{2}:\d{2}$/); // hora foi preenchida antes
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────
+  // Exclusão de planilhas
+  // ─────────────────────────────────────────────────────────────────
+
+  describe('exclusão de planilhas', () => {
+    it('fluxo completo: gerar → bloquear sem arquivar → arquivar → apagar → 404; auditoria DELETE', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-temperatura-equipamentos',
+          referenceDate: '2026-10-20',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+      const id = gen.body.id;
+
+      // aberta não pode ser apagada
+      await request(server())
+        .delete(`/api/v1/sheets/${id}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(400);
+
+      await request(server())
+        .post(`/api/v1/sheets/${id}/archive`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+
+      const del = await request(server())
+        .delete(`/api/v1/sheets/${id}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(200);
+      expect(del.body).toEqual({ id, deleted: true });
+
+      await request(server())
+        .get(`/api/v1/sheets/${id}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(404);
+
+      const audit = await prisma.auditLog.findFirst({
+        where: { resource: 'sheets', resourceId: id, action: 'DELETE' },
+      });
+      expect(audit).toBeTruthy();
+    });
+
+    it('RBAC e isolamento: EMPLOYEE (mesma empresa) → 403; empresa B → 404', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-temperatura-equipamentos',
+          referenceDate: '2026-10-21',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+      const id = gen.body.id;
+
+      const employeeA = await createUser('EMPLOYEE', companyA.id, 'emp-a-del');
+      await request(server())
+        .delete(`/api/v1/sheets/${id}`)
+        .set('Authorization', `Bearer ${employeeA.token}`)
+        .expect(403);
+
+      const supervisorB = await createUser('SUPERVISOR', companyB.id, 'sup-b-del');
+      await request(server())
+        .delete(`/api/v1/sheets/${id}`)
+        .set('Authorization', `Bearer ${supervisorB.token}`)
+        .expect(404);
+
+      // a planilha continua existindo
+      await request(server())
+        .get(`/api/v1/sheets/${id}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(200);
     });
   });
 

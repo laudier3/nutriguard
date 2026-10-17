@@ -13,7 +13,7 @@ import {
 import { CurrentUser, JwtPayload, CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
-import { CanRead, CanCreate, CanUpdate } from '../../common/decorators/permissions.decorator';
+import { CanRead, CanCreate, CanUpdate, CanDelete } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Sheets')
@@ -191,6 +191,17 @@ export class SheetsController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.sheetsService.archive(id, companyId, user.sub);
+  }
+
+  @Delete(':id')
+  @CanDelete('sheets')
+  @ApiOperation({ summary: 'Apagar planilha definitivamente (somente arquivadas)' })
+  async remove(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.sheetsService.remove(id, companyId, user.sub);
   }
 
   @Post(':id/duplicate')

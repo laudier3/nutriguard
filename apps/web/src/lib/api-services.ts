@@ -677,6 +677,8 @@ export const sheetsApi = {
 
   archive: (id: string) => api.post(`/sheets/${id}/archive`),
 
+  remove: (id: string) => api.delete(`/sheets/${id}`),
+
   duplicate: (id: string, data: any) => api.post(`/sheets/${id}/duplicate`, data),
 
   getVersions: (id: string) => api.get(`/sheets/${id}/versions`),
