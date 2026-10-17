@@ -1,8 +1,9 @@
 import {
   toNumber, buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, validateRemoveRow, addRows, removeRow, parseLocalDate,
-  computeAutofill, computeFillDown, formatLocalDateIso, formatLocalTimeIso,
-  hasLimitConfig, deriveConformityStatus,
+  computeAutofill, computeFillDown, computeClassification, computePending,
+  applyAutofillEntries, formatLocalDateIso, formatLocalTimeIso,
+  hasLimitConfig, deriveConformityStatus, DEFAULT_CORRECTIVE_GUIDANCE,
 } from './sheet-engine';
 import { SHEET_TEMPLATES, getTemplate } from './templates';
 import type { SheetContent, SheetTemplate } from './sheets.types';
@@ -975,5 +976,123 @@ describe('sheet-engine: computeFillDown (copiar linha anterior)', () => {
     });
     expect(computeFillDown(template, 'leituras_tab', single)).toEqual([]);
     expect(computeFillDown(template, 'tabela_que_nao_existe', single)).toEqual([]);
+  });
+});
+
+// ===================================================================
+// computeClassification / computePending / applyAutofillEntries
+// ===================================================================
+
+describe('sheet-engine: classificação e pendências no preenchimento automático', () => {
+  it('classifica C somente com medição REAL conforme; sem medição → nada', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Geladeira';
+      c.tables.leituras_tab.rows[0].temperatura = 4;
+    });
+
+    const entries = computeClassification(template, content);
+    expect(entries).toEqual([
+      { address: 'cell:leituras_tab:0:status', value: 'C' },
+    ]);
+  });
+
+  it('NC real → status NC + orientação de ação corretiva (instrução, não registro de correção)', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Geladeira';
+      c.tables.leituras_tab.rows[0].temperatura = 12;
+    });
+
+    const entries = computeClassification(template, content);
+    const byAddress = Object.fromEntries(entries.map((e) => [e.address, e.value]));
+    expect(byAddress['cell:leituras_tab:0:status']).toBe('NC');
+    expect(byAddress['cell:leituras_tab:0:acao_corretiva']).toBe(DEFAULT_CORRECTIVE_GUIDANCE);
+    expect(byAddress['cell:leituras_tab:0:acao_corretiva']).toContain('registrar aqui a ação executada');
+  });
+
+  it('nunca sobrescreve status já preenchido, mesmo com medição violando', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Geladeira';
+      c.tables.leituras_tab.rows[0].temperatura = 12;
+      c.tables.leituras_tab.rows[0].status = 'NA';
+    });
+
+    expect(computeClassification(template, content)).toEqual([]);
+  });
+
+  it('sem medição ou sem limite resolvível → nada é classificado (fica pendente)', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const vazio = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Geladeira';
+    });
+    expect(computeClassification(template, vazio)).toEqual([]);
+
+    // limite indeterminado: tipo 'Outro' não tem regra
+    const indeterminado = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Outro';
+      c.tables.leituras_tab.rows[0].temperatura = 20;
+    });
+    expect(computeClassification(template, indeterminado)).toEqual([]);
+  });
+
+  it('tabela sem coluna C/NC → nenhuma classificação (T17)', () => {
+    const template = tpl('controle-estoque-validade');
+    const content = makeContent(template.id, (c) => {
+      c.tables.estoque_tab.rows[0].quantidade = 3;
+    });
+    expect(computeClassification(template, content)).toEqual([]);
+  });
+
+  it('computePending lista o que falta com motivo honesto', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Geladeira';
+      for (const row of c.tables.leituras_tab.rows) {
+        row.data = '2026-10-16';
+        row.limite = 5;
+        row.responsavel = 'Maria';
+      }
+    });
+
+    const pending = computePending(template, content);
+    // 1 campo obrigatório vazio (equipamento) + 6 linhas × (hora, temperatura, status)
+    expect(pending).toHaveLength(19);
+    const byAddress = Object.fromEntries(pending.map((p) => [p.address, p.reason]));
+    expect(byAddress['field:equipamento']).toBe('A PREENCHER');
+    expect(byAddress['cell:leituras_tab:0:hora']).toBe('PENDENTE DE MEDIÇÃO');
+    expect(byAddress['cell:leituras_tab:5:temperatura']).toBe('PENDENTE DE MEDIÇÃO');
+    expect(byAddress['cell:leituras_tab:5:status']).toBe('PENDENTE DE MEDIÇÃO');
+  });
+
+  it('status com medição mas limite indeterminado → PENDENTE DE VALIDAÇÃO', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Outro'; // sem regra de limite
+      c.tables.leituras_tab.rows[0].temperatura = 20;
+    });
+
+    const pending = computePending(template, content);
+    const status = pending.find((p) => p.address === 'cell:leituras_tab:0:status');
+    expect(status?.reason).toBe('PENDENTE DE VALIDAÇÃO');
+    const temperatura = pending.find((p) => p.address === 'cell:leituras_tab:0:temperatura');
+    expect(temperatura).toBeUndefined(); // já medida
+  });
+
+  it('applyAutofillEntries é tolerante: aplica as válidas e ignora as inválidas', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, () => undefined);
+
+    const result = applyAutofillEntries(template, content, [
+      { address: 'cell:leituras_tab:0:temperatura', value: 'abc' }, // inválida
+      { address: 'cell:inexistente:0:x', value: 1 }, // endereço inexistente
+      { address: 'cell:leituras_tab:0:data', value: '2026-10-16' }, // válida
+    ]);
+
+    expect(result.applied).toHaveLength(1);
+    expect(result.skipped).toHaveLength(2);
+    expect(result.content.tables.leituras_tab.rows[0].data).toBe('2026-10-16');
+    expect(result.content.tables.leituras_tab.rows[0].temperatura ?? null).toBeNull();
   });
 });

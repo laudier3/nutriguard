@@ -865,6 +865,172 @@ export function computeFillDown(
 }
 
 // ---------------------------------------------------------------------------
+// Classificação, pendências e aplicação tolerante
+// ---------------------------------------------------------------------------
+
+/**
+ * Orientação padrão registrada na coluna "ação corretiva" quando uma
+ * medição real viola o limite (NC). É uma INSTRUÇÃO para o responsável —
+ * nunca afirma que a correção foi executada (isso é registrado por quem
+ * executou, com a temperatura após a correção).
+ */
+export const DEFAULT_CORRECTIVE_GUIDANCE =
+  'Segregar o produto, avaliar sua segurança, comunicar o responsável e ' +
+  'registrar aqui a ação executada e a temperatura após a correção.';
+
+function correctiveGuidanceFor(table: SheetTable): { col: SheetColumn; text: string } | null {
+  const col = table.columns.find(
+    (c) => c.key === 'acao_corretiva' && c.type === 'text' && !c.readonly,
+  );
+  return col ? { col, text: DEFAULT_CORRECTIVE_GUIDANCE } : null;
+}
+
+/**
+ * Classificação automática SEM bloquear nada: para linhas com medição
+ * REAL já digitada, preenche o Status vazio com C/NC derivado contra o
+ * limite legal. Quando deriva NC, também preenche a "ação corretiva"
+ * vazia com a orientação padrão (instrução, não registro de correção).
+ * Sem medição real ou sem limite resolvível → nada é preenchido (fica
+ * pendente, relatado por computePending). Nunca sobrescreve.
+ */
+export function computeClassification(
+  template: SheetTemplate,
+  content: SheetContent,
+): AutofillEntry[] {
+  const entries: AutofillEntry[] = [];
+  for (const section of template.sections) {
+    for (const table of section.tables ?? []) {
+      const data = content.tables[table.key];
+      if (!data) continue;
+      const statusCol = table.columns.find(
+        (c) => c.options && isConformityOptions(c.options) && !c.readonly && c.type !== 'calculated',
+      );
+      if (!statusCol) continue;
+      const guidance = correctiveGuidanceFor(table);
+      for (let i = 0; i < data.rows.length; i++) {
+        const row = data.rows[i];
+        if (!isAutofillEmpty(row[statusCol.key])) continue; // nunca sobrescreve
+        const status = deriveConformityStatus(template, table.key, i, content);
+        if (!status) continue; // sem medição real ou limite indeterminado → pendente
+        entries.push({ address: cellAddress(table.key, i, statusCol.key), value: status });
+        if (status === 'NC' && guidance && isAutofillEmpty(row[guidance.col.key])) {
+          entries.push({
+            address: cellAddress(table.key, i, guidance.col.key),
+            value: guidance.text,
+          });
+        }
+      }
+    }
+  }
+  return entries;
+}
+
+/** Célula obrigatória ainda vazia, com o motivo da pendência. */
+export interface PendingEntry {
+  address: string;
+  reason: string;
+}
+
+function isMeasurementType(type: string): boolean {
+  return type === 'number' || type === 'integer' || type === 'time';
+}
+
+/**
+ * Lista as células obrigatórias que continuam vazias após o preenchimento
+ * automático, com o motivo: "PENDENTE DE MEDIÇÃO" (medição real que só o
+ * usuário pode digitar), "PENDENTE DE VALIDAÇÃO" (status sem limite
+ * determinável) ou "A PREENCHER". É o inventário honesto do que falta —
+ * nunca transforma pendência em conformidade fictícia.
+ */
+export function computePending(
+  template: SheetTemplate,
+  content: SheetContent,
+): PendingEntry[] {
+  const pending: PendingEntry[] = [];
+  const isFilled = (v: CellValue | undefined) => !isAutofillEmpty(v);
+
+  for (const section of template.sections) {
+    for (const field of section.fields ?? []) {
+      if (!field.required || field.readonly || field.type === 'calculated') continue;
+      if (isFilled(content.fields[field.key])) continue;
+      const reason = isMeasurementType(field.type)
+        ? 'PENDENTE DE MEDIÇÃO'
+        : 'A PREENCHER';
+      pending.push({ address: fieldAddress(field.key), reason });
+    }
+    for (const table of section.tables ?? []) {
+      const data = content.tables[table.key];
+      if (!data) continue;
+      const statusCol = table.columns.find((c) => c.options && isConformityOptions(c.options));
+      for (let i = 0; i < data.rows.length; i++) {
+        const row = data.rows[i];
+        const hasMeasurement = table.columns.some(
+          (c) =>
+            (c.type === 'number' || c.type === 'integer') &&
+            hasLimitConfig(c) &&
+            isFilled(row[c.key]),
+        );
+        for (const col of table.columns) {
+          if (!col.required || col.readonly || col.type === 'calculated' || col.type === 'signature') continue;
+          if (isFilled(row[col.key])) continue;
+          const reason =
+            statusCol && col.key === statusCol.key
+              ? hasMeasurement
+                ? 'PENDENTE DE VALIDAÇÃO'
+                : 'PENDENTE DE MEDIÇÃO'
+              : isMeasurementType(col.type)
+                ? 'PENDENTE DE MEDIÇÃO'
+                : 'A PREENCHER';
+          pending.push({ address: cellAddress(table.key, i, col.key), reason });
+        }
+      }
+    }
+  }
+  return pending;
+}
+
+/** Entradas de autofill aplicadas com sucesso e as ignoradas (com motivo). */
+export interface AppliedAutofillResult {
+  content: SheetContent;
+  applied: { address: string; value: unknown }[];
+  skipped: { address: string; reason: string }[];
+}
+
+/**
+ * Aplica entradas de autofill de forma TOLERANTE: valida cada entrada
+ * individualmente, aplica as válidas e IGNORA as inválidas (registrando o
+ * motivo). Um erro em uma linha nunca impede o processamento das demais.
+ */
+export function applyAutofillEntries(
+  template: SheetTemplate,
+  content: SheetContent,
+  entries: AutofillEntry[],
+): AppliedAutofillResult {
+  const applied: { address: string; value: unknown }[] = [];
+  const skipped: { address: string; reason: string }[] = [];
+  for (const entry of entries) {
+    const result = validateCellUpdate(template, content, entry.address, entry.value);
+    if (result.error) {
+      skipped.push({ address: entry.address, reason: result.error });
+      continue;
+    }
+    applied.push({ address: entry.address, value: result.value });
+  }
+
+  const next = cloneContent(content);
+  for (const update of applied) {
+    const parsed = parseCellAddress(update.address);
+    if (!parsed) continue; // impossível: validado acima
+    if (parsed.kind === 'field') {
+      next.fields[parsed.key] = update.value as any;
+    } else {
+      next.tables[parsed.table].rows[parsed.row][parsed.col] = update.value as any;
+    }
+  }
+  return { content: next, applied, skipped };
+}
+
+// ---------------------------------------------------------------------------
 // Linhas de tabela
 // ---------------------------------------------------------------------------
 

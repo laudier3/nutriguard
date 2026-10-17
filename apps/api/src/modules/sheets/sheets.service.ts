@@ -11,9 +11,10 @@ import {
   buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, addRows, validateRemoveRow, removeRow,
   cloneContent, parseLocalDate, computeAutofill, computeFillDown,
+  computeClassification, computePending, applyAutofillEntries,
   findTable, hasLimitConfig, deriveConformityStatus, formatLocalTimeIso,
+  DEFAULT_CORRECTIVE_GUIDANCE,
 } from './sheet-engine';
-import type { AutofillEntry } from './sheet-engine';
 import { getTemplate, SHEET_TEMPLATES } from './templates';
 import {
   GenerateSheetDto, UpdateCellsDto, SaveSheetDto, UpdateSheetMetaDto,
@@ -266,7 +267,7 @@ export class SheetsService {
     // deriváveis entram preenchidos; medições continuam vazias (exigem dado
     // real). A planilha nasce OPEN e totalmente editável.
     const baseContent = buildSheetContent(template);
-    const initial = this.applyAutofillEntries(
+    const initial = applyAutofillEntries(
       template,
       baseContent,
       computeAutofill(template, baseContent, {
@@ -351,7 +352,10 @@ export class SheetsService {
 
   /**
    * Preenche células vazias com dados derivados do período (data) e do
-   * responsável, e com limites legais fixos quando o modelo os declara.
+   * responsável, com limites legais fixos quando o modelo os declara, e
+   * classifica (C/NC) linhas que já têm medição real — com orientação de
+   * ação corretiva quando deriva NC. NUNCA aborta: entradas inválidas são
+   * ignoradas e relatadas; o que falta fica listado em `pending`.
    * Nunca sobrescreve células preenchidas nem inventa medições.
    */
   async autofill(id: string, companyId: string | null, userId: string) {
@@ -360,21 +364,32 @@ export class SheetsService {
     const template = this.getTemplateDetail(sheet.templateId);
     const content = this.toContent(sheet.content);
 
-    const entries = computeAutofill(template, content, {
-      referenceDate: sheet.referenceDate,
-      responsibleName: sheet.responsibleName ?? undefined,
-    });
+    const entries = [
+      ...computeAutofill(template, content, {
+        referenceDate: sheet.referenceDate,
+        responsibleName: sheet.responsibleName ?? undefined,
+      }),
+      ...computeClassification(template, content),
+    ];
 
-    // Nada a preencher: não grava nem audita (idempotente).
-    if (entries.length === 0) {
-      const evaluated = evaluateSheet(template, content, { referenceDate: sheet.referenceDate });
-      return { id: sheet.id, content: evaluated.content, meta: evaluated.meta, filled: [] };
-    }
-
-    const { content: next, applied } = this.applyAutofillEntries(template, content, entries);
+    const { content: next, applied, skipped } = applyAutofillEntries(template, content, entries);
 
     // Avalia com a data de referência (alertas comparam com o período).
     const evaluated = evaluateSheet(template, next, { referenceDate: sheet.referenceDate });
+    // Inventário honesto do que ainda falta (nunca vira conformidade fictícia).
+    const pending = computePending(template, evaluated.content);
+
+    // Nada aplicado: não grava nem audita (idempotente).
+    if (applied.length === 0) {
+      return {
+        id: sheet.id,
+        content: evaluated.content,
+        meta: evaluated.meta,
+        filled: [],
+        skipped,
+        pending,
+      };
+    }
 
     await this.prisma.sheet.update({
       where: { id: sheet.id },
@@ -385,6 +400,8 @@ export class SheetsService {
     });
     await this.audit(userId, sheet.companyId, 'AUTOFILL', sheet.id, {
       count: applied.length,
+      skipped: skipped.length,
+      pending: pending.length,
       addresses: applied.map((u) => u.address).slice(0, 50),
     });
 
@@ -393,6 +410,8 @@ export class SheetsService {
       content: evaluated.content,
       meta: evaluated.meta,
       filled: applied,
+      skipped,
+      pending,
     };
   }
 
@@ -416,10 +435,10 @@ export class SheetsService {
     // Nada a copiar: não grava nem audita (idempotente).
     if (entries.length === 0) {
       const evaluated = evaluateSheet(template, content, { referenceDate: sheet.referenceDate });
-      return { id: sheet.id, content: evaluated.content, meta: evaluated.meta, filled: [] };
+      return { id: sheet.id, content: evaluated.content, meta: evaluated.meta, filled: [], skipped: [] };
     }
 
-    const { content: next, applied } = this.applyAutofillEntries(template, content, entries);
+    const { content: next, applied, skipped } = applyAutofillEntries(template, content, entries);
 
     // Avalia com a data de referência (alertas comparam com o período).
     const evaluated = evaluateSheet(template, next, { referenceDate: sheet.referenceDate });
@@ -434,6 +453,7 @@ export class SheetsService {
     await this.audit(userId, sheet.companyId, 'FILL_DOWN', sheet.id, {
       table: dto.table,
       count: applied.length,
+      skipped: skipped.length,
       addresses: applied.map((u) => u.address).slice(0, 50),
     });
 
@@ -442,38 +462,8 @@ export class SheetsService {
       content: evaluated.content,
       meta: evaluated.meta,
       filled: applied,
+      skipped,
     };
-  }
-
-  /**
-   * Valida TODAS as entradas de autofill antes de aplicar qualquer
-   * mudança e devolve o novo conteúdo + as entradas aplicadas.
-   */
-  private applyAutofillEntries(
-    template: SheetTemplate,
-    content: SheetContent,
-    entries: AutofillEntry[],
-  ): { content: SheetContent; applied: { address: string; value: unknown }[] } {
-    const normalized: { address: string; value: unknown }[] = [];
-    for (const entry of entries) {
-      const result = validateCellUpdate(template, content, entry.address, entry.value);
-      if (result.error) {
-        throw new BadRequestException(`Célula "${entry.address}": ${result.error}`);
-      }
-      normalized.push({ address: entry.address, value: result.value });
-    }
-
-    const next = cloneContent(content);
-    for (const update of normalized) {
-      const parsed = parseCellAddress(update.address);
-      if (!parsed) continue; // impossível: gerado pelo engine e validado acima
-      if (parsed.kind === 'field') {
-        next.fields[parsed.key] = update.value as any;
-      } else {
-        next.tables[parsed.table].rows[parsed.row][parsed.col] = update.value as any;
-      }
-    }
-    return { content: next, applied: normalized };
   }
 
   /**
@@ -547,12 +537,30 @@ export class SheetsService {
       const statusColumn = table.columns.find(
         (c) => c.options && c.options.includes('C') && c.options.includes('NC'),
       );
+      let derivedStatus: 'C' | 'NC' | null = null;
       if (
         statusColumn &&
         (row[statusColumn.key] === null || row[statusColumn.key] === undefined || row[statusColumn.key] === '')
       ) {
         const derived = deriveConformityStatus(template, tableKey, rowIndex, next);
-        if (derived) row[statusColumn.key] = derived;
+        if (derived) {
+          row[statusColumn.key] = derived;
+          derivedStatus = derived;
+        }
+      }
+
+      // NC derivada → orientação de ação corretiva (instrução, nunca
+      // registro de correção executada), somente em célula vazia.
+      if (derivedStatus === 'NC') {
+        const guidanceCol = table.columns.find(
+          (c) => c.key === 'acao_corretiva' && c.type === 'text' && !c.readonly,
+        );
+        if (
+          guidanceCol &&
+          (row[guidanceCol.key] === null || row[guidanceCol.key] === undefined || row[guidanceCol.key] === '')
+        ) {
+          row[guidanceCol.key] = DEFAULT_CORRECTIVE_GUIDANCE;
+        }
       }
 
       const timeColumn = table.columns.find((c) => c.key === 'hora' && c.type === 'time');

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SheetsService } from './sheets.service';
-import { buildSheetContent, evaluateSheet, addRows } from './sheet-engine';
+import { buildSheetContent, evaluateSheet, addRows, DEFAULT_CORRECTIVE_GUIDANCE } from './sheet-engine';
 import { getTemplate } from './templates';
 import type { SheetContent } from './sheets.types';
 
@@ -614,6 +614,64 @@ describe('SheetsService: preenchimento automático', () => {
     const auditCall = prisma.auditLog.create.mock.calls[0][0];
     expect(auditCall.data.metadata.count).toBe(result.filled.length);
     expect(auditCall.data.metadata.addresses).toHaveLength(50);
+  });
+
+  it('com medição real conforme, classifica C e relata pendências SEM bloquear', async () => {
+    const prisma = prismaFor();
+    const content = buildSheetContent(TEMPLATE);
+    content.fields.tipo_equipamento = 'Geladeira';
+    for (const row of content.tables.leituras_tab.rows) {
+      row.data = '2026-10-16';
+      row.responsavel = 'Maria';
+    }
+    content.tables.leituras_tab.rows[0].temperatura = 4;
+    const sheet = makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    const result = await service.autofill(sheet.id, 'company-a', 'user-1');
+
+    // 6 limites + 1 status C (derivado da medição real)
+    expect(result.filled).toHaveLength(7);
+    expect((result.content as SheetContent).tables.leituras_tab.rows[0].status).toBe('C');
+    // inventário honesto do que falta: equipamento + 6 horas + 5 temperaturas + 5 status
+    expect(result.pending).toHaveLength(17);
+    expect(result.skipped).toEqual([]);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'AUTOFILL',
+          metadata: expect.objectContaining({ count: 7, pending: 17, skipped: 0 }),
+        }),
+      }),
+    );
+  });
+
+  it('medição real violando o limite: classifica NC e preenche orientação de ação corretiva', async () => {
+    const prisma = prismaFor();
+    const content = buildSheetContent(TEMPLATE);
+    content.fields.tipo_equipamento = 'Geladeira';
+    for (const row of content.tables.leituras_tab.rows) {
+      row.data = '2026-10-16';
+      row.responsavel = 'Maria';
+    }
+    content.tables.leituras_tab.rows[0].temperatura = 12; // > 5 °C
+    const sheet = makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    const result = await service.autofill(sheet.id, 'company-a', 'user-1');
+
+    const row0 = (result.content as SheetContent).tables.leituras_tab.rows[0];
+    expect(row0.status).toBe('NC');
+    // orientação = instrução para o responsável, nunca registro de correção executada
+    expect(row0.acao_corretiva).toBe(DEFAULT_CORRECTIVE_GUIDANCE);
+    // a temperatura fora do limite NÃO abortou a execução
+    expect(result.filled.length).toBeGreaterThan(0);
   });
 });
 

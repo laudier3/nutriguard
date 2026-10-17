@@ -505,6 +505,18 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
         expect(res.body.content.tables.leituras_tab.rows[i].temperatura ?? null).toBeNull();
         expect(res.body.content.tables.leituras_tab.rows[i].status ?? null).toBeNull();
       }
+
+      // inventário honesto das pendências: nada foi abortado
+      expect(res.body.skipped).toEqual([]);
+      const pendingByAddress: Record<string, string> = Object.fromEntries(
+        res.body.pending.map((p: any) => [p.address, p.reason]),
+      );
+      expect(pendingByAddress['field:equipamento']).toBe('A PREENCHER');
+      expect(pendingByAddress['cell:leituras_tab:0:hora']).toBe('PENDENTE DE MEDIÇÃO');
+      expect(pendingByAddress['cell:leituras_tab:0:temperatura']).toBe('PENDENTE DE MEDIÇÃO');
+      expect(pendingByAddress['cell:leituras_tab:0:status']).toBe('PENDENTE DE MEDIÇÃO');
+      // 1 campo + 6 linhas × (hora, temperatura, status)
+      expect(res.body.pending).toHaveLength(19);
     });
 
     it('segunda chamada é idempotente: 201 com filled vazio e conteúdo idêntico', async () => {
@@ -545,6 +557,61 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
         expect(row.validade ?? null).toBeNull();
         expect(row.quantidade ?? null).toBeNull();
       }
+    });
+
+    it('temperatura fora do limite gera NC com orientação de ação corretiva e NÃO impede o preenchimento', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-temperatura-equipamentos',
+          referenceDate: '2026-10-24',
+          period: 'daily',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+      const id = gen.body.id;
+
+      // medição REAL violando o limite (12 °C em geladeira, máx 5 °C)
+      const patch = await request(server())
+        .patch(`/api/v1/sheets/${id}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          updates: [
+            { address: 'field:tipo_equipamento', value: 'Geladeira' },
+            { address: 'cell:leituras_tab:0:temperatura', value: 12 },
+          ],
+        })
+        .expect(200);
+
+      const row0 = patch.body.content.tables.leituras_tab.rows[0];
+      expect(row0.status).toBe('NC');
+      expect(row0.hora).toMatch(/^\d{2}:\d{2}$/);
+      // orientação = instrução para o responsável, nunca registro de correção executada
+      expect(row0.acao_corretiva).toContain('Segregar o produto');
+      expect(row0.acao_corretiva).toContain('registrar aqui a ação executada');
+
+      // o preenchimento automático conclui mesmo com NC presente
+      const res = await request(server())
+        .post(`/api/v1/sheets/${id}/autofill`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+      expect(res.body.filled.length).toBeGreaterThan(0);
+      expect(res.body.content.tables.leituras_tab.rows[1].limite).toBe(5);
+      // NC da linha 0 permanece, linhas sem medição continuam pendentes
+      expect(res.body.content.tables.leituras_tab.rows[0].status).toBe('NC');
+      expect(res.body.content.tables.leituras_tab.rows[1].status ?? null).toBeNull();
+      expect(res.body.pending.some((p: any) => p.address === 'cell:leituras_tab:1:status')).toBe(true);
+
+      // segunda execução não duplica nem altera os dados reais
+      const again = await request(server())
+        .post(`/api/v1/sheets/${id}/autofill`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(201);
+      expect(again.body.filled).toEqual([]);
+      expect(again.body.content.tables.leituras_tab.rows[0].temperatura).toBe(12);
+      expect(again.body.content.tables.leituras_tab.rows[0].acao_corretiva).toBe(row0.acao_corretiva);
     });
 
     it('CLIENT não pode preencher (RBAC) → 403; outra empresa → 404', async () => {

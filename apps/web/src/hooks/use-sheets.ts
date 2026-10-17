@@ -145,6 +145,8 @@ export function useAutofillSheet(id: string) {
         content: SheetContent;
         meta: SheetMeta;
         filled: { address: string; value: unknown }[];
+        skipped: { address: string; reason: string }[];
+        pending: { address: string; reason: string }[];
       };
     },
     onSuccess: () => {

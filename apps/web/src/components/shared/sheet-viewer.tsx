@@ -106,6 +106,11 @@ function FieldCell({
           def={def}
           value={value}
           onChange={(v) => onChange?.(address, v)}
+          pending={
+            def.required && (value === null || value === undefined || value === '')
+              ? 'Pendente — preencher este campo.'
+              : undefined
+          }
         />
       ) : (
         <div className={`${inputBaseClass} bg-muted/30`}>{formatCellValue(value) || '—'}</div>
@@ -194,6 +199,11 @@ function TableBlock({
                           def={col}
                           value={value}
                           onChange={(v) => onChange?.(`cell:${table.key}:${r}:${col.key}`, v)}
+                          pending={
+                            col.required && (value === null || value === undefined || value === '')
+                              ? 'Pendente — preencher esta célula.'
+                              : undefined
+                          }
                         />
                       ) : (
                         <div className="rounded-md bg-muted/30 px-2 py-1.5 text-sm">
@@ -236,21 +246,28 @@ function TableBlock({
 // ─────────────────────────────────────────────────────────────────────
 
 function CellInput({
-  def, value, onChange,
+  def, value, onChange, pending,
 }: {
   def: SheetFieldDef | SheetColumnDef;
   value: CellValue;
   onChange: (value: unknown) => void;
+  /** Motivo da pendência (célula obrigatória vazia) — marcação visual. */
+  pending?: string;
 }) {
   const empty = value === null || value === undefined ? '' : value;
   const type = def.type;
+  const pendingClass = pending
+    ? ' border-dashed border-amber-500/70 bg-amber-500/[0.05] focus:border-amber-500'
+    : '';
+  const pendingProps = pending ? { title: pending } : {};
 
   if (type === 'select') {
     return (
       <select
-        className={inputBaseClass}
+        className={`${inputBaseClass}${pendingClass}`}
         value={String(empty)}
         onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+        {...pendingProps}
       >
         <option value="">—</option>
         {(def.options ?? []).map((opt) => (
@@ -267,6 +284,7 @@ function CellInput({
         className="h-4 w-4 rounded border-border accent-primary"
         checked={value === true}
         onChange={(e) => onChange(e.target.checked)}
+        {...pendingProps}
       />
     );
   }
@@ -275,9 +293,10 @@ function CellInput({
     return (
       <input
         type="date"
-        className={inputBaseClass}
+        className={`${inputBaseClass}${pendingClass}`}
         value={String(empty)}
         onChange={(e) => onChange(e.target.value || null)}
+        {...pendingProps}
       />
     );
   }
@@ -286,9 +305,10 @@ function CellInput({
     return (
       <input
         type="time"
-        className={inputBaseClass}
+        className={`${inputBaseClass}${pendingClass}`}
         value={String(empty)}
         onChange={(e) => onChange(e.target.value || null)}
+        {...pendingProps}
       />
     );
   }
@@ -300,10 +320,11 @@ function CellInput({
         step={type === 'integer' ? 1 : 'any'}
         min={def.min}
         max={def.max}
-        className={inputBaseClass}
+        className={`${inputBaseClass}${pendingClass}`}
         value={empty === '' ? '' : String(empty)}
         placeholder={def.placeholder}
         onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+        {...pendingProps}
       />
     );
   }
@@ -312,11 +333,12 @@ function CellInput({
   return (
     <input
       type="text"
-      className={inputBaseClass}
+      className={`${inputBaseClass}${pendingClass}`}
       value={String(empty)}
       placeholder={def.placeholder}
       maxLength={1000}
       onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+      {...pendingProps}
     />
   );
 }
