@@ -828,6 +828,42 @@ export function computeAutofill(
   return entries;
 }
 
+/**
+ * Preenchimento a partir da linha anterior (fill-down): copia valores
+ * reais já digitados para as células VAZIAS das linhas seguintes da mesma
+ * tabela. Em cascata: a linha anterior é usada como fonte DEPOIS de
+ * receber as cópias, então os valores da linha 0 se propagam até a
+ * última linha. O usuário é o autor de cada valor copiado — o sistema
+ * não inventa nada. Colunas readonly/calculated/signature nunca são copiadas.
+ */
+export function computeFillDown(
+  template: SheetTemplate,
+  tableKey: string,
+  content: SheetContent,
+): AutofillEntry[] {
+  const table = findTable(template, tableKey);
+  const data = table ? content.tables[tableKey] : undefined;
+  if (!table || !data || data.rows.length < 2) return [];
+
+  const entries: AutofillEntry[] = [];
+  // Cópia de trabalho: só a fonte (linha anterior) é mutada localmente;
+  // o conteúdo original nunca é tocado — a aplicação é do chamador.
+  const working = data.rows.map((row) => ({ ...row }));
+  for (let rowIndex = 1; rowIndex < working.length; rowIndex++) {
+    const current = working[rowIndex];
+    const previous = working[rowIndex - 1];
+    for (const column of table.columns) {
+      if (column.readonly || column.type === 'calculated' || column.type === 'signature') continue;
+      if (!isAutofillEmpty(current[column.key])) continue;
+      const value = previous[column.key];
+      if (isAutofillEmpty(value)) continue;
+      entries.push({ address: cellAddress(tableKey, rowIndex, column.key), value });
+      current[column.key] = value;
+    }
+  }
+  return entries;
+}
+
 // ---------------------------------------------------------------------------
 // Linhas de tabela
 // ---------------------------------------------------------------------------

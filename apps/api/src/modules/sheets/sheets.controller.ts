@@ -7,7 +7,7 @@ import type { Response } from 'express';
 import { SheetsService } from './sheets.service';
 import {
   GenerateSheetDto, UpdateCellsDto, SaveSheetDto, UpdateSheetMetaDto,
-  DuplicateSheetDto, AddRowsDto, RemoveRowDto, ShareSheetDto,
+  DuplicateSheetDto, AddRowsDto, RemoveRowDto, FillDownDto, ShareSheetDto,
   SharedUpdateCellsDto, RestoreVersionDto,
 } from './dto/sheet.dto';
 import { CurrentUser, JwtPayload, CurrentCompanyId } from '../../common/decorators/current-user.decorator';
@@ -108,6 +108,18 @@ export class SheetsController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.sheetsService.autofill(id, companyId, user.sub);
+  }
+
+  @Post(':id/fill-down')
+  @CanUpdate('sheets')
+  @ApiOperation({ summary: 'Copiar valores da linha anterior para as células vazias da tabela' })
+  async fillDown(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: FillDownDto,
+  ) {
+    return this.sheetsService.fillDown(id, companyId, user.sub, dto);
   }
 
   @Post(':id/save')

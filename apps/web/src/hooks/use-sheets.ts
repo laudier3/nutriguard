@@ -157,6 +157,28 @@ export function useAutofillSheet(id: string) {
   });
 }
 
+/** Copiar linha anterior: propaga valores reais digitados para linhas vazias. */
+export function useFillDownSheet(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (table: string) => {
+      const { data } = await sheetsApi.fillDown(id, table);
+      return data as {
+        content: SheetContent;
+        meta: SheetMeta;
+        filled: { address: string; value: unknown }[];
+      };
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sheets', id] });
+      qc.invalidateQueries({ queryKey: ['sheets'] });
+    },
+    onError: (e: any) => {
+      toast.error(e?.response?.data?.message || 'Erro ao copiar linha anterior');
+    },
+  });
+}
+
 export function useSaveSheet(id: string) {
   return useSheetMutation(
     (body: { changes?: string } | undefined) => sheetsApi.save(id, body ?? {}),

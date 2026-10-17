@@ -661,6 +661,9 @@ export const sheetsApi = {
 
   autofill: (id: string) => api.post(`/sheets/${id}/autofill`),
 
+  fillDown: (id: string, table: string) =>
+    api.post(`/sheets/${id}/fill-down`, { table }),
+
   save: (id: string, data?: any) => api.post(`/sheets/${id}/save`, data ?? {}),
 
   addRows: (id: string, table: string, count = 1) =>

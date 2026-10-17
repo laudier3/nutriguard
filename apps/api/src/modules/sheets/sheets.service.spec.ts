@@ -616,3 +616,82 @@ describe('SheetsService: preenchimento automático', () => {
     expect(auditCall.data.metadata.addresses).toHaveLength(50);
   });
 });
+
+// ===================================================================
+// Copiar linha anterior (fill-down)
+// ===================================================================
+
+describe('SheetsService: copiar linha anterior (fill-down)', () => {
+  const sheetComLinha0 = () => {
+    const content = buildSheetContent(TEMPLATE);
+    const row0 = content.tables.leituras_tab.rows[0];
+    row0.data = '2026-10-16';
+    row0.hora = '08:00';
+    row0.temperatura = 4;
+    row0.status = 'C';
+    row0.responsavel = 'Maria';
+    return makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+  };
+
+  it('copia os valores reais da linha 0 para as linhas seguintes; grava 1× e audita FILL_DOWN', async () => {
+    const prisma = prismaFor();
+    const sheet = sheetComLinha0();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    prisma.auditLog.create.mockResolvedValue({});
+
+    const service = makeService(prisma);
+    const result = await service.fillDown(sheet.id, 'company-a', 'user-1', { table: 'leituras_tab' });
+
+    // 5 linhas seguintes × 5 colunas preenchidas na linha 0
+    expect(result.filled).toHaveLength(25);
+    expect(prisma.sheet.update).toHaveBeenCalledTimes(1);
+
+    const updateCall = prisma.sheet.update.mock.calls[0][0];
+    const content = updateCall.data.content as SheetContent;
+    expect(content.tables.leituras_tab.rows[1].temperatura).toBe(4);
+    expect(content.tables.leituras_tab.rows[5].temperatura).toBe(4);
+    expect(content.tables.leituras_tab.rows[1].hora).toBe('08:00');
+    expect(content.tables.leituras_tab.rows[1].status).toBe('C');
+    expect(content.tables.leituras_tab.rows[1].responsavel).toBe('Maria');
+    // sem nova versão (contrato do PATCH cells)
+    expect(updateCall.data.version).toBeUndefined();
+
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'FILL_DOWN', resource: 'sheets', resourceId: sheet.id,
+          metadata: expect.objectContaining({ table: 'leituras_tab', count: 25 }),
+        }),
+      }),
+    );
+  });
+
+  it('nada a copiar (menos de 2 linhas): retorna filled vazio SEM gravar nem auditar', async () => {
+    const prisma = prismaFor();
+    const content = buildSheetContent(TEMPLATE);
+    content.tables.leituras_tab.rows = [content.tables.leituras_tab.rows[0]];
+    const sheet = makeSheet({ content: evaluateSheet(TEMPLATE, content, { referenceDate: new Date(2026, 9, 16) }).content });
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+
+    const service = makeService(prisma);
+    const result = await service.fillDown(sheet.id, 'company-a', 'user-1', { table: 'leituras_tab' });
+
+    expect(result.filled).toEqual([]);
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('planilha encerrada → 400; planilha de outra empresa → 404', async () => {
+    const prisma = prismaFor();
+    const closed = sheetComLinha0();
+    prisma.sheet.findFirst.mockResolvedValue({ ...closed, status: 'CLOSED' });
+    const service = makeService(prisma);
+    await expect(service.fillDown(closed.id, 'company-a', 'u', { table: 'leituras_tab' })).rejects.toThrow('encerrada');
+
+    prisma.sheet.findFirst.mockResolvedValue(null);
+    await expect(service.fillDown('sheet-x', 'company-b', 'u', { table: 'leituras_tab' })).rejects.toThrow(NotFoundException);
+    expect(prisma.sheet.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+});

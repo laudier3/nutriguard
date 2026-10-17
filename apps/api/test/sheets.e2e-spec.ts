@@ -645,6 +645,91 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────
+  // Copiar linha anterior (fill-down)
+  // ─────────────────────────────────────────────────────────────────
+
+  describe('copiar linha anterior (fill-down)', () => {
+    let sheetId: string;
+
+    it('uma medição real na linha 0 → um clique copia para as linhas seguintes', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-temperatura-equipamentos',
+          referenceDate: '2026-10-22',
+          period: 'daily',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+      sheetId = gen.body.id;
+
+      await request(server())
+        .patch(`/api/v1/sheets/${sheetId}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          updates: [
+            { address: 'field:tipo_equipamento', value: 'Geladeira' },
+            { address: 'cell:leituras_tab:0:temperatura', value: 4 },
+          ],
+        })
+        .expect(200);
+
+      const res = await request(server())
+        .post(`/api/v1/sheets/${sheetId}/fill-down`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ table: 'leituras_tab' })
+        .expect(201);
+
+      // geração já preencheu data/responsável em todas as linhas;
+      // linha 0 tem temperatura/hora/status → 3 colunas × 5 linhas = 15
+      expect(res.body.filled).toHaveLength(15);
+
+      const row1 = res.body.content.tables.leituras_tab.rows[1];
+      expect(row1.temperatura).toBe(4);
+      expect(row1.hora).toMatch(/^\d{2}:\d{2}$/);
+      expect(row1.status).toBe('C');
+      expect(res.body.content.tables.leituras_tab.rows[5].temperatura).toBe(4);
+
+      const persisted = await request(server())
+        .get(`/api/v1/sheets/${sheetId}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(200);
+      expect(persisted.body.content.tables.leituras_tab.rows[1].temperatura).toBe(4);
+
+      const audit = await prisma.auditLog.findFirst({
+        where: { resource: 'sheets', resourceId: sheetId, action: 'FILL_DOWN' },
+      });
+      expect(audit).toBeTruthy();
+      expect((audit!.metadata as any).count).toBe(15);
+    });
+
+    it('segunda chamada → nada a copiar (idempotente), sem nova gravação', async () => {
+      const res = await request(server())
+        .post(`/api/v1/sheets/${sheetId}/fill-down`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ table: 'leituras_tab' })
+        .expect(201);
+      expect(res.body.filled).toEqual([]);
+    });
+
+    it('RBAC: CLIENT (empresa B) → 403; tabela inexistente → 400', async () => {
+      await request(server())
+        .post(`/api/v1/sheets/${sheetId}/fill-down`)
+        .set('Authorization', `Bearer ${clientB.token}`)
+        .send({ table: 'leituras_tab' })
+        .expect(403);
+
+      await request(server())
+        .post(`/api/v1/sheets/${sheetId}/fill-down`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ table: 'tabela_que_nao_existe' })
+        .expect(400);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────
   // Exclusão de planilhas
   // ─────────────────────────────────────────────────────────────────
 

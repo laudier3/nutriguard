@@ -10,14 +10,14 @@ import {
 import {
   buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, addRows, validateRemoveRow, removeRow,
-  cloneContent, parseLocalDate, computeAutofill,
+  cloneContent, parseLocalDate, computeAutofill, computeFillDown,
   findTable, hasLimitConfig, deriveConformityStatus, formatLocalTimeIso,
 } from './sheet-engine';
 import type { AutofillEntry } from './sheet-engine';
 import { getTemplate, SHEET_TEMPLATES } from './templates';
 import {
   GenerateSheetDto, UpdateCellsDto, SaveSheetDto, UpdateSheetMetaDto,
-  DuplicateSheetDto, AddRowsDto, RemoveRowDto, ShareSheetDto,
+  DuplicateSheetDto, AddRowsDto, RemoveRowDto, FillDownDto, ShareSheetDto,
   SharedUpdateCellsDto, RestoreVersionDto,
 } from './dto/sheet.dto';
 import { SheetExportService, SheetExportContext } from './sheet-export.service';
@@ -384,6 +384,55 @@ export class SheetsService {
       },
     });
     await this.audit(userId, sheet.companyId, 'AUTOFILL', sheet.id, {
+      count: applied.length,
+      addresses: applied.map((u) => u.address).slice(0, 50),
+    });
+
+    return {
+      id: sheet.id,
+      content: evaluated.content,
+      meta: evaluated.meta,
+      filled: applied,
+    };
+  }
+
+  /**
+   * Copia valores da linha anterior (fill-down): o usuário digita uma
+   * medição real na primeira linha e o botão propaga ESSES valores para
+   * as células vazias das linhas seguintes. O usuário é o autor de cada
+   * valor copiado — o sistema nunca inventa medições.
+   */
+  async fillDown(id: string, companyId: string | null, userId: string, dto: FillDownDto) {
+    const sheet = await this.loadSheet(id, companyId);
+    this.ensureOpen(sheet);
+    const template = this.getTemplateDetail(sheet.templateId);
+    if (!findTable(template, dto.table)) {
+      throw new BadRequestException(`Tabela "${dto.table}" não existe neste modelo`);
+    }
+    const content = this.toContent(sheet.content);
+
+    const entries = computeFillDown(template, dto.table, content);
+
+    // Nada a copiar: não grava nem audita (idempotente).
+    if (entries.length === 0) {
+      const evaluated = evaluateSheet(template, content, { referenceDate: sheet.referenceDate });
+      return { id: sheet.id, content: evaluated.content, meta: evaluated.meta, filled: [] };
+    }
+
+    const { content: next, applied } = this.applyAutofillEntries(template, content, entries);
+
+    // Avalia com a data de referência (alertas comparam com o período).
+    const evaluated = evaluateSheet(template, next, { referenceDate: sheet.referenceDate });
+
+    await this.prisma.sheet.update({
+      where: { id: sheet.id },
+      data: {
+        content: evaluated.content as any,
+        meta: evaluated.meta as any,
+      },
+    });
+    await this.audit(userId, sheet.companyId, 'FILL_DOWN', sheet.id, {
+      table: dto.table,
       count: applied.length,
       addresses: applied.map((u) => u.address).slice(0, 50),
     });

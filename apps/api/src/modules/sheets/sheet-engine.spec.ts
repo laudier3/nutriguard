@@ -1,7 +1,7 @@
 import {
   toNumber, buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, validateRemoveRow, addRows, removeRow, parseLocalDate,
-  computeAutofill, formatLocalDateIso, formatLocalTimeIso,
+  computeAutofill, computeFillDown, formatLocalDateIso, formatLocalTimeIso,
   hasLimitConfig, deriveConformityStatus,
 } from './sheet-engine';
 import { SHEET_TEMPLATES, getTemplate } from './templates';
@@ -899,5 +899,81 @@ describe('sheet-engine: derivações de Status/Horário a partir de medição re
       c.tables.medicoes_tab.rows[0].concentracao = 50;
     });
     expect(deriveConformityStatus(template, 'medicoes_tab', 0, content)).toBe('NC');
+  });
+});
+
+// ===================================================================
+// computeFillDown — copiar linha anterior (valores reais do usuário)
+// ===================================================================
+
+describe('sheet-engine: computeFillDown (copiar linha anterior)', () => {
+  it('T1: copia valores reais da linha 0 para as células vazias das linhas seguintes', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      const row0 = c.tables.leituras_tab.rows[0];
+      row0.data = '2026-10-16';
+      row0.hora = '08:00';
+      row0.temperatura = 4;
+      row0.status = 'C';
+      row0.responsavel = 'Maria';
+    });
+
+    const entries = computeFillDown(template, 'leituras_tab', content);
+    // 5 linhas seguintes × 5 colunas preenchidas na linha 0
+    expect(entries).toHaveLength(25);
+
+    const byAddress = Object.fromEntries(entries.map((e) => [e.address, e.value]));
+    expect(byAddress['cell:leituras_tab:1:temperatura']).toBe(4);
+    expect(byAddress['cell:leituras_tab:5:temperatura']).toBe(4);
+    expect(byAddress['cell:leituras_tab:1:hora']).toBe('08:00');
+    expect(byAddress['cell:leituras_tab:1:status']).toBe('C');
+    expect(byAddress['cell:leituras_tab:1:responsavel']).toBe('Maria');
+    expect(byAddress['cell:leituras_tab:1:data']).toBe('2026-10-16');
+  });
+
+  it('não sobrescreve célula já preenchida e não copia vazio', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const content = makeContent(template.id, (c) => {
+      c.tables.leituras_tab.rows[0].temperatura = 4;
+      c.tables.leituras_tab.rows[0].hora = '08:00';
+      c.tables.leituras_tab.rows[1].temperatura = 7; // já medido — permanece
+    });
+
+    const entries = computeFillDown(template, 'leituras_tab', content);
+    expect(entries.some((e) => e.address === 'cell:leituras_tab:1:temperatura')).toBe(false);
+    // linha 2 ainda vazia em temperatura → copia o 4 da linha 1? Não: linha 1 tem 7.
+    expect(entries.find((e) => e.address === 'cell:leituras_tab:2:temperatura')?.value).toBe(7);
+    // hora da linha 1 vazia → copia da linha 0
+    expect(entries.find((e) => e.address === 'cell:leituras_tab:1:hora')?.value).toBe('08:00');
+  });
+
+  it('colunas calculated/readonly nunca são copiadas (T16 ficha técnica)', () => {
+    const template = tpl('ficha-tecnica-preparo');
+    const content = makeContent(template.id, (c) => {
+      const row0 = c.tables.ingredientes_tab.rows[0];
+      row0.ingrediente = 'Arroz';
+      row0.unidade = 'kg';
+      row0.quantidade_bruta = 5;
+      row0.custo_unitario = 4.5;
+    });
+    // avalia para dar valor às calculadas
+    const { content: evaluated } = evaluateSheet(template, content, { referenceDate: new Date(2026, 9, 16) });
+
+    const entries = computeFillDown(template, 'ingredientes_tab', evaluated);
+    const addresses = entries.map((e) => e.address);
+    expect(addresses.some((a) => a.includes(':peso_liquido'))).toBe(false);
+    expect(addresses.some((a) => a.includes(':custo_total'))).toBe(false);
+    expect(entries.find((e) => e.address === 'cell:ingredientes_tab:1:ingrediente')?.value).toBe('Arroz');
+    expect(entries.find((e) => e.address === 'cell:ingredientes_tab:1:quantidade_bruta')?.value).toBe(5);
+  });
+
+  it('menos de 2 linhas ou tabela inexistente → []', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const single = makeContent(template.id, (c) => {
+      c.tables.leituras_tab.rows = [c.tables.leituras_tab.rows[0]];
+      c.tables.leituras_tab.rows[0].temperatura = 4;
+    });
+    expect(computeFillDown(template, 'leituras_tab', single)).toEqual([]);
+    expect(computeFillDown(template, 'tabela_que_nao_existe', single)).toEqual([]);
   });
 });

@@ -22,7 +22,7 @@ import {
   useSheet, useUpdateSheetCells, useSaveSheet, useAddRows, useRemoveRow,
   useCloseSheet, useReopenSheet, useArchiveSheet, useDuplicateSheet, useDeleteSheet,
   useSheetVersions, useRestoreVersion, useSheetShares, useCreateShare, useRevokeShare,
-  useAutofillSheet, downloadSheetExport,
+  useAutofillSheet, useFillDownSheet, downloadSheetExport,
 } from '@/hooks/use-sheets';
 import {
   SHEET_STATUS_LABELS, categoryLabel, type SheetContent,
@@ -48,6 +48,7 @@ export default function SheetEditorPage() {
   const updateCells = useUpdateSheetCells(id);
   const save = useSaveSheet(id);
   const autofill = useAutofillSheet(id);
+  const fillDown = useFillDownSheet(id);
   const addRows = useAddRows(id);
   const removeRow = useRemoveRow(id);
   const closeSheet = useCloseSheet(id);
@@ -115,6 +116,25 @@ export default function SheetEditorPage() {
     removeRow.mutateAsync({ table: tableKey, rowIndex })
       .then((res) => setContent(mergeEvaluated(content, res.content)))
       .catch(() => undefined);
+  };
+
+  const handleFillDown = async (tableKey: string) => {
+    if (fillDown.isPending) return;
+    // pendências primeiro: o fill-down copia SÓ para células vazias no servidor
+    if (!(await flushPending())) return;
+    try {
+      const result = await fillDown.mutateAsync(tableKey);
+      setContent((prev) => mergeEvaluated(prev, result.content));
+      if (result.filled.length > 0) {
+        toast.success(
+          `${result.filled.length} célula(s) copiada(s) da linha anterior — confira os valores.`,
+        );
+      } else {
+        toast.info('Nada a copiar: as linhas seguintes já estão preenchidas.');
+      }
+    } catch {
+      // erro já exibido pelo hook
+    }
   };
 
   /** Envia as alterações pendentes imediatamente. Retorna false se falhar. */
@@ -372,6 +392,7 @@ export default function SheetEditorPage() {
             onChange={handleCellChange}
             onAddRow={handleAddRow}
             onRemoveRow={handleRemoveRow}
+            onFillDown={handleFillDown}
           />
         </CardContent>
       </Card>

@@ -157,6 +157,12 @@ export class RemoveRowDto {
   rowIndex: number;
 }
 
+export class FillDownDto {
+  @ApiProperty({ description: 'Chave da tabela' })
+  @IsString()
+  table: string;
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // Compartilhamento
 // ─────────────────────────────────────────────────────────────────────

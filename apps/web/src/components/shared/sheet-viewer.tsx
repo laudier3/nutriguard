@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Trash2, Lock } from 'lucide-react';
+import { Plus, Trash2, Lock, Copy } from 'lucide-react';
 import type {
   SheetTemplate, SheetContent, SheetFieldDef, SheetColumnDef, CellValue, SheetTableDef,
 } from '@/lib/sheet-types';
@@ -27,10 +27,11 @@ interface SheetViewerProps {
   onChange?: (address: string, value: unknown) => void;
   onAddRow?: (tableKey: string) => void;
   onRemoveRow?: (tableKey: string, rowIndex: number) => void;
+  onFillDown?: (tableKey: string) => void;
 }
 
 export function SheetViewer({
-  template, content, editable, onChange, onAddRow, onRemoveRow,
+  template, content, editable, onChange, onAddRow, onRemoveRow, onFillDown,
 }: SheetViewerProps) {
   return (
     <div className="space-y-8">
@@ -64,6 +65,7 @@ export function SheetViewer({
               onChange={onChange}
               onAddRow={onAddRow}
               onRemoveRow={onRemoveRow}
+              onFillDown={onFillDown}
             />
           ))}
         </section>
@@ -117,7 +119,7 @@ function FieldCell({
 // ─────────────────────────────────────────────────────────────────────
 
 function TableBlock({
-  table, rows, editable, onChange, onAddRow, onRemoveRow,
+  table, rows, editable, onChange, onAddRow, onRemoveRow, onFillDown,
 }: {
   table: SheetTableDef;
   rows: Record<string, CellValue>[];
@@ -125,19 +127,34 @@ function TableBlock({
   onChange?: (address: string, value: unknown) => void;
   onAddRow?: (tableKey: string) => void;
   onRemoveRow?: (tableKey: string, rowIndex: number) => void;
+  onFillDown?: (tableKey: string) => void;
 }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <h4 className="text-sm font-semibold text-foreground/90">{table.title}</h4>
-        {editable && table.addRows && onAddRow && (
-          <button
-            type="button"
-            onClick={() => onAddRow(table.key)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-          >
-            <Plus className="h-3.5 w-3.5" /> Adicionar linha
-          </button>
+        {editable && table.addRows && (
+          <div className="flex items-center gap-2">
+            {onFillDown && rows.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => onFillDown(table.key)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                title="Copia os valores da linha anterior para as células vazias das linhas seguintes"
+              >
+                <Copy className="h-3.5 w-3.5" /> Copiar linha anterior
+              </button>
+            )}
+            {onAddRow && (
+              <button
+                type="button"
+                onClick={() => onAddRow(table.key)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" /> Adicionar linha
+              </button>
+            )}
+          </div>
         )}
       </div>
       <div className="overflow-x-auto rounded-lg border border-border">
