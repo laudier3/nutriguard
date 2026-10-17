@@ -11,6 +11,7 @@ import {
   buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, addRows, validateRemoveRow, removeRow,
   cloneContent, parseLocalDate, computeAutofill,
+  findTable, hasLimitConfig, deriveConformityStatus, formatLocalTimeIso,
 } from './sheet-engine';
 import { getTemplate, SHEET_TEMPLATES } from './templates';
 import {
@@ -438,6 +439,55 @@ export class SheetsService {
         next.fields[addr.parsed.key] = update.value as any;
       } else {
         next.tables[addr.parsed.table].rows[addr.parsed.row][addr.parsed.col] = update.value as any;
+      }
+    }
+
+    // 2.1) Derivações honestas: ao digitar uma medição real, preenche
+    //      Status (C/NC contra o limite legal) e Horário (hora atual) nas
+    //      linhas tocadas — somente em células vazias, nunca sobrescreve.
+    const stampTime = formatLocalTimeIso(new Date());
+    const touched = new Set<string>();
+    for (const update of normalized) {
+      const addr = parsedAddresses.find((p) => p.address === update.address)!;
+      const parsed = addr.parsed;
+      if (parsed.kind !== 'cell') continue;
+      const table = findTable(template, parsed.table);
+      const column = table?.columns.find((c) => c.key === parsed.col);
+      if (
+        !column ||
+        (column.type !== 'number' && column.type !== 'integer') ||
+        !hasLimitConfig(column)
+      ) {
+        continue;
+      }
+      touched.add(`${parsed.table}:${parsed.row}`);
+    }
+    for (const key of touched) {
+      const [tableKey, rowStr] = key.split(':');
+      const rowIndex = Number(rowStr);
+      const table = findTable(template, tableKey);
+      const data = table ? next.tables[tableKey] : undefined;
+      if (!table || !data || rowIndex < 0 || rowIndex >= data.rows.length) continue;
+      const row = data.rows[rowIndex];
+
+      const statusColumn = table.columns.find(
+        (c) => c.options && c.options.includes('C') && c.options.includes('NC'),
+      );
+      if (
+        statusColumn &&
+        (row[statusColumn.key] === null || row[statusColumn.key] === undefined || row[statusColumn.key] === '')
+      ) {
+        const derived = deriveConformityStatus(template, tableKey, rowIndex, next);
+        if (derived) row[statusColumn.key] = derived;
+      }
+
+      const timeColumn = table.columns.find((c) => c.key === 'hora' && c.type === 'time');
+      if (
+        timeColumn &&
+        stampTime &&
+        (row[timeColumn.key] === null || row[timeColumn.key] === undefined || row[timeColumn.key] === '')
+      ) {
+        row[timeColumn.key] = stampTime;
       }
     }
 

@@ -341,8 +341,7 @@ function collectAlerts(
   content: SheetContent,
   alerts: SheetAlert[],
   referenceDate: Date,
-): void {
-  const today = new Date(referenceDate);
+): void {  const today = new Date(referenceDate);
   today.setHours(0, 0, 0, 0);
 
   for (const section of template.sections) {
@@ -472,6 +471,62 @@ export function formatLocalDateIso(date: Date): string | null {
   if (!date || Number.isNaN(date.getTime())) return null;
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/**
+ * Formata a hora LOCAL como 'HH:mm' (nunca toISOString — fuso).
+ * Retorna null para datas inválidas.
+ */
+export function formatLocalTimeIso(date: Date): string | null {
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** A coluna é uma medição com limite legal configurável (fixo, parâmetro, referência ou condição)? */
+export function hasLimitConfig(column: SheetColumn): boolean {
+  return (
+    column.min !== undefined ||
+    column.max !== undefined ||
+    !!column.minParam ||
+    !!column.maxParam ||
+    !!column.minRef ||
+    !!column.maxRef ||
+    !!column.limitBy
+  );
+}
+
+/**
+ * Conformidade derivada de medições REAIS: compara os valores digitados
+ * nas colunas numéricas com limite configurado contra a regra legal e
+ * devolve 'C'/'NC'. Sem medição digitada (ou sem limite resolvível)
+ * retorna null — nunca inventa julgamento.
+ */
+export function deriveConformityStatus(
+  template: SheetTemplate,
+  tableKey: string,
+  rowIndex: number,
+  content: SheetContent,
+): 'C' | 'NC' | null {
+  const table = findTable(template, tableKey);
+  const data = table ? content.tables[tableKey] : undefined;
+  if (!table || !data || rowIndex < 0 || rowIndex >= data.rows.length) return null;
+  if (!table.columns.some((c) => c.options && isConformityOptions(c.options))) return null;
+
+  const row = data.rows[rowIndex];
+  let anyFilled = false;
+  for (const col of table.columns) {
+    if (col.type !== 'number' && col.type !== 'integer') continue;
+    const value = toNumber(row[col.key]);
+    if (value === null) continue;
+    const limit = resolveLimit(template, col, row, content.fields);
+    if (!limit) continue;
+    anyFilled = true;
+    const belowMin = limit.min !== null && limit.min !== undefined && value < limit.min;
+    const aboveMax = limit.max !== null && limit.max !== undefined && value > limit.max;
+    if (belowMin || aboveMax) return 'NC';
+  }
+  return anyFilled ? 'C' : null;
 }
 
 function parseDate(value: string): Date | null {

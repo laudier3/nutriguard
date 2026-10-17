@@ -231,6 +231,71 @@ describe('SheetsService: edição de células', () => {
     expect(result.meta.alerts.length).toBeGreaterThan(0);
   });
 
+  it('deriva Status e Horário ao digitar medição real (nunca inventa sozinho)', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    const service = makeService(prisma);
+
+    const result = await service.updateCells(sheet.id, 'company-a', 'u', {
+      updates: [
+        { address: 'field:tipo_equipamento', value: 'Geladeira' },
+        { address: 'cell:leituras_tab:0:temperatura', value: 4 },
+      ],
+    } as any);
+
+    const row = (result.content as SheetContent).tables.leituras_tab.rows[0];
+    expect(row.status).toBe('C');
+    expect(row.hora).toMatch(/^\d{2}:\d{2}$/);
+    // as demais linhas (sem medição) continuam sem hora/status
+    const row1 = (result.content as SheetContent).tables.leituras_tab.rows[1];
+    expect(row1.status).toBeNull();
+    expect(row1.hora).toBeNull();
+  });
+
+  it('deriva NC quando a medição viola o limite e nunca sobrescreve valores existentes', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    const service = makeService(prisma);
+
+    // linha 0 já tem status manual 'NA' e hora preenchida → intocadas
+    (sheet.content as SheetContent).tables.leituras_tab.rows[0].status = 'NA';
+    (sheet.content as SheetContent).tables.leituras_tab.rows[0].hora = '08:00';
+
+    const result = await service.updateCells(sheet.id, 'company-a', 'u', {
+      updates: [
+        { address: 'field:tipo_equipamento', value: 'Geladeira' },
+        { address: 'cell:leituras_tab:0:temperatura', value: 12 },
+        { address: 'cell:leituras_tab:1:temperatura', value: 3 },
+      ],
+    } as any);
+
+    const rows = (result.content as SheetContent).tables.leituras_tab.rows;
+    expect(rows[0].status).toBe('NA');
+    expect(rows[0].hora).toBe('08:00');
+    expect(rows[1].status).toBe('C');
+    expect(rows[1].hora).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it('não deriva nada quando a célula editada não é uma medição com limite', async () => {
+    const prisma = prismaFor();
+    const sheet = makeSheet();
+    prisma.sheet.findFirst.mockResolvedValue(sheet);
+    prisma.sheet.update.mockImplementation(({ data }: any) => Promise.resolve({ ...sheet, ...data }));
+    const service = makeService(prisma);
+
+    const result = await service.updateCells(sheet.id, 'company-a', 'u', {
+      updates: [{ address: 'cell:leituras_tab:0:limite', value: 5 }],
+    } as any);
+
+    const row = (result.content as SheetContent).tables.leituras_tab.rows[0];
+    expect(row.status).toBeNull();
+    expect(row.hora).toBeNull();
+  });
+
   it('rejeita edição em planilha encerrada ou arquivada', async () => {
     const prisma = prismaFor();
     const closed = makeSheet({ status: 'CLOSED' });

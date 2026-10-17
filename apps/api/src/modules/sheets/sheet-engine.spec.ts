@@ -1,7 +1,8 @@
 import {
   toNumber, buildSheetContent, evaluateSheet, validateCellUpdate,
   validateAddRows, validateRemoveRow, addRows, removeRow, parseLocalDate,
-  computeAutofill, formatLocalDateIso,
+  computeAutofill, formatLocalDateIso, formatLocalTimeIso,
+  hasLimitConfig, deriveConformityStatus,
 } from './sheet-engine';
 import { SHEET_TEMPLATES, getTemplate } from './templates';
 import type { SheetContent, SheetTemplate } from './sheets.types';
@@ -823,5 +824,80 @@ describe('sheet-engine: computeAutofill (preenchimento automático)', () => {
       referenceDate: REF_DATE, responsibleName: 'Ana',
     });
     expect(entries.map((e) => e.address)).toEqual(['cell:tab:0:data']);
+  });
+});
+
+describe('sheet-engine: derivações de Status/Horário a partir de medição real', () => {
+  const REF_DATE = new Date(2026, 9, 16, 10, 30); // 16/10/2026 10:30 local
+
+  it('formatLocalTimeIso usa componentes locais e devolve HH:mm', () => {
+    expect(formatLocalTimeIso(REF_DATE)).toBe('10:30');
+    expect(formatLocalTimeIso(new Date(2026, 9, 16, 9, 5))).toBe('09:05');
+    expect(formatLocalTimeIso(new Date('inválido'))).toBeNull();
+  });
+
+  it('hasLimitConfig identifica medições com limite (fixo, parâmetro, ref ou limitBy)', () => {
+    const t1 = tpl('controle-temperatura-equipamentos');
+    const table = t1.sections.flatMap((s) => s.tables ?? []).find((t) => t.key === 'leituras_tab')!;
+    const byKey = Object.fromEntries(table.columns.map((c) => [c.key, c]));
+    expect(hasLimitConfig(byKey.temperatura)).toBe(true); // limitBy
+    expect(hasLimitConfig(byKey.limite)).toBe(false); // coluna de referência, não medição
+    expect(hasLimitConfig(byKey.data)).toBe(false);
+  });
+
+  it('T1: temperatura 4°C em geladeira (máx 5) → C; 12°C → NC', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const make = (temp: number) =>
+      makeContent(template.id, (c) => {
+        c.fields.tipo_equipamento = 'Geladeira';
+        c.tables.leituras_tab.rows[0].temperatura = temp;
+      });
+
+    expect(deriveConformityStatus(template, 'leituras_tab', 0, make(4))).toBe('C');
+    expect(deriveConformityStatus(template, 'leituras_tab', 0, make(12))).toBe('NC');
+  });
+
+  it('T1: freezer -20°C conforme; -10°C → NC (limite -18 por tipo)', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const make = (temp: number) =>
+      makeContent(template.id, (c) => {
+        c.fields.tipo_equipamento = 'Freezer';
+        c.tables.leituras_tab.rows[0].temperatura = temp;
+      });
+
+    expect(deriveConformityStatus(template, 'leituras_tab', 0, make(-20))).toBe('C');
+    expect(deriveConformityStatus(template, 'leituras_tab', 0, make(-10))).toBe('NC');
+  });
+
+  it('sem medição digitada (ou sem limite resolvível) → null, nunca inventa julgamento', () => {
+    const template = tpl('controle-temperatura-equipamentos');
+    const empty = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Geladeira';
+    });
+    expect(deriveConformityStatus(template, 'leituras_tab', 0, empty)).toBeNull();
+
+    const withoutRule = makeContent(template.id, (c) => {
+      c.fields.tipo_equipamento = 'Outro';
+      c.tables.leituras_tab.rows[0].temperatura = 20;
+    });
+    expect(deriveConformityStatus(template, 'leituras_tab', 0, withoutRule)).toBeNull();
+  });
+
+  it('tabela sem coluna C/NC → null; linha fora do intervalo → null', () => {
+    const template = tpl('controle-estoque-validade'); // T17: números sem coluna C/NC
+    const content = makeContent(template.id, (c) => {
+      c.tables.estoque_tab.rows[0].quantidade = 3;
+    });
+    expect(deriveConformityStatus(template, 'estoque_tab', 0, content)).toBeNull();
+    expect(deriveConformityStatus(template, 'estoque_tab', 99, content)).toBeNull();
+  });
+
+  it('T13: concentração abaixo do mínimo por aplicação → NC', () => {
+    const template = tpl('controle-sanitizantes-cloro');
+    const content = makeContent(template.id, (c) => {
+      c.tables.medicoes_tab.rows[0].aplicacao = 'Superfícies';
+      c.tables.medicoes_tab.rows[0].concentracao = 50;
+    });
+    expect(deriveConformityStatus(template, 'medicoes_tab', 0, content)).toBe('NC');
   });
 });

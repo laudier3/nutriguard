@@ -570,6 +570,71 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────
+  // Status e horário derivados ao digitar medição real
+  // ─────────────────────────────────────────────────────────────────
+
+  describe('derivações de status/horário (nunca inventa medição)', () => {
+    let sheetId: string;
+
+    it('digitar temperatura real preenche Status (C) e Horário naquela linha', async () => {
+      const gen = await request(server())
+        .post('/api/v1/sheets')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({
+          templateId: 'controle-temperatura-equipamentos',
+          referenceDate: '2026-10-19',
+          period: 'daily',
+          unitName: 'Cozinha Central',
+          responsibleName: 'Maria Nutri',
+        })
+        .expect(201);
+      sheetId = gen.body.id;
+
+      await request(server())
+        .patch(`/api/v1/sheets/${sheetId}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ updates: [{ address: 'field:tipo_equipamento', value: 'Geladeira' }] })
+        .expect(200);
+
+      const res = await request(server())
+        .patch(`/api/v1/sheets/${sheetId}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ updates: [{ address: 'cell:leituras_tab:0:temperatura', value: 4 }] })
+        .expect(200);
+
+      const row0 = res.body.content.tables.leituras_tab.rows[0];
+      expect(row0.status).toBe('C');
+      expect(row0.hora).toMatch(/^\d{2}:\d{2}$/);
+      // sem medição nas outras linhas → nada de status/hora
+      expect(res.body.content.tables.leituras_tab.rows[1].status ?? null).toBeNull();
+      expect(res.body.content.tables.leituras_tab.rows[1].hora ?? null).toBeNull();
+
+      const persisted = await request(server())
+        .get(`/api/v1/sheets/${sheetId}`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(200);
+      expect(persisted.body.content.tables.leituras_tab.rows[0].status).toBe('C');
+    });
+
+    it('violação → NC; valores manuais (NA/hora) nunca são sobrescritos', async () => {
+      await request(server())
+        .patch(`/api/v1/sheets/${sheetId}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ updates: [{ address: 'cell:leituras_tab:0:status', value: 'NA' }] })
+        .expect(200);
+
+      const res = await request(server())
+        .patch(`/api/v1/sheets/${sheetId}/cells`)
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ updates: [{ address: 'cell:leituras_tab:0:temperatura', value: 12 }] })
+        .expect(200);
+
+      expect(res.body.content.tables.leituras_tab.rows[0].status).toBe('NA');
+      expect(res.body.content.tables.leituras_tab.rows[0].hora).toMatch(/^\d{2}:\d{2}$/); // hora foi preenchida antes
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────
   // Encerramento
   // ─────────────────────────────────────────────────────────────────
 
