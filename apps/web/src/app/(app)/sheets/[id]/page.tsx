@@ -142,10 +142,23 @@ export default function SheetEditorPage() {
     try {
       const result = await autofill.mutateAsync();
       setContent((prev) => mergeEvaluated(prev, result.content));
+      const remaining = result.meta.totalRequired - result.meta.filledRequired;
       if (result.filled.length > 0) {
-        toast.success(`${result.filled.length} célula(s) preenchida(s) automaticamente.`);
+        // Resumo da execução: células preenchidas + progresso + pendências
+        toast.success(
+          `${result.filled.length} célula(s) preenchida(s) automaticamente. ` +
+          `Progresso: ${result.meta.progressPercent}%. ` +
+          (remaining > 0
+            ? `${remaining} campo(s) obrigatório(s) ainda pendente(s) — digite as medições reais (temperatura, ppm etc.).`
+            : 'Planilha completa.'),
+        );
       } else {
-        toast.info('Nada a preencher automaticamente — células já preenchidas ou modelo sem limites determináveis.');
+        toast.info(
+          `Nada a preencher automaticamente. ` +
+          (remaining > 0
+            ? `${remaining} campo(s) obrigatório(s) pendente(s): medições e julgamentos devem ser digitados a partir de dados reais.`
+            : 'Células já preenchidas ou modelo sem limites determináveis.'),
+        );
       }
     } catch {
       // erro já exibido pelo hook
