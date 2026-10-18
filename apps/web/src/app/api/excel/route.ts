@@ -37,11 +37,22 @@ export async function POST(request: NextRequest) {
 
   const payload = (body ?? {}) as Record<string, unknown>;
 
-  const modeloEscolhedo =
-    payload.modeloEscolhedo === undefined ? 'controle_diario' : payload.modeloEscolhedo;
-  if (modeloEscolhedo !== 'controle_diario' && modeloEscolhedo !== 'buffet_frio') {
+  const MODELOS = [
+    'controle_diario',
+    'buffet_frio',
+    'controle_temperaturas_fratelli',
+    'buffet_frio_preenchido',
+  ] as const;
+
+  const modeloEscolhedo = (
+    payload.modeloEscolhedo === undefined ? 'controle_diario' : payload.modeloEscolhedo
+  ) as (typeof MODELOS)[number];
+  if (!MODELOS.includes(modeloEscolhedo)) {
     return json(
-      { error: "modeloEscolhedo deve ser 'controle_diario' ou 'buffet_frio'." },
+      {
+        error:
+          "modeloEscolhedo deve ser 'controle_diario', 'buffet_frio', 'controle_temperaturas_fratelli' ou 'buffet_frio_preenchido'.",
+      },
       400
     );
   }
@@ -68,9 +79,13 @@ export async function POST(request: NextRequest) {
   });
 
   const filename =
-    modeloEscolhedo === 'controle_diario'
-      ? 'controle-diario-temperaturas.xlsx'
-      : 'controle-buffet-frio.xlsx';
+    modeloEscolhedo === 'controle_temperaturas_fratelli'
+      ? 'controle-de-temperaturas-fratelli-preenchida.xlsx'
+      : modeloEscolhedo === 'buffet_frio_preenchido'
+        ? 'buffet-frio-preenchido.xlsx'
+        : modeloEscolhedo === 'controle_diario'
+          ? 'controle-diario-temperaturas.xlsx'
+          : 'controle-buffet-frio.xlsx';
 
   return new Response(new Uint8Array(buffer), {
     status: 200,

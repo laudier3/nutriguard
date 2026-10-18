@@ -20,7 +20,9 @@ export default function GeradorPlanilhas() {
   };
 
   // Função para baixar a planilha escolhida
-  const baixarPlanilha = async (modelo: 'controle_diario' | 'buffet_frio') => {
+  const baixarPlanilha = async (
+    modelo: 'controle_diario' | 'buffet_frio' | 'controle_temperaturas_fratelli' | 'buffet_frio_preenchido'
+  ) => {
     setLoading(true);
     try {
       const response = await fetch('/api/excel', {
@@ -105,6 +107,29 @@ export default function GeradorPlanilhas() {
             className="flex-1 bg-teal-800 text-white py-3 px-4 rounded-lg font-medium hover:bg-teal-700 transition shadow disabled:opacity-50"
           >
             {loading ? 'A Gerar...' : '🥗 Gerar Modelo: Buffet Frio'}
+          </button>
+        </div>
+      </div>
+
+      {/* Planilhas Preenchidas (Fratelli) — arquivos de referência exatos */}
+      <div className="space-y-3">
+        <h2 className="text-lg font-semibold text-gray-700">Planilhas Preenchidas (Fratelli):</h2>
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <button
+            onClick={() => baixarPlanilha('controle_temperaturas_fratelli')}
+            disabled={loading}
+            className="flex-1 bg-emerald-900 text-white py-3 px-4 rounded-lg font-medium hover:bg-emerald-800 transition shadow disabled:opacity-50"
+          >
+            {loading ? 'A Gerar...' : '📊 Controle de Temperaturas - Fratelli (Preenchida)'}
+          </button>
+
+          <button
+            onClick={() => baixarPlanilha('buffet_frio_preenchido')}
+            disabled={loading}
+            className="flex-1 bg-rose-900 text-white py-3 px-4 rounded-lg font-medium hover:bg-rose-800 transition shadow disabled:opacity-50"
+          >
+            {loading ? 'A Gerar...' : '🥗 Buffet Frio - Fratelli (Preenchido)'}
           </button>
         </div>
       </div>
