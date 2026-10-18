@@ -23,6 +23,13 @@ interface ModeloInfo {
   nome: string;
 }
 
+interface ArquivoGerado {
+  formato: Formato;
+  nome: string;
+  blob: Blob;
+  mime: string;
+}
+
 const MODELOS_BASE: ModeloInfo[] = [
   { id: 'controle_diario', nome: 'Controle Diário de Equipamentos' },
   { id: 'buffet_frio', nome: 'Buffet Frio' },
@@ -37,6 +44,7 @@ export default function GeradorPlanilhas() {
   const [nomeEmpresa, setNomeEmpresa] = useState('');
   const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
   const [gerando, setGerando] = useState<string | null>(null);
+  const [gerados, setGerados] = useState<Record<string, ArquivoGerado>>({});
 
   // Converte imagem do logo em Base64
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -50,27 +58,76 @@ export default function GeradorPlanilhas() {
     }
   };
 
-  // Gera a planilha no formato pedido e devolve o blob
-  const gerarArquivo = async (modelo: Modelo, formato: Formato): Promise<Blob | null> => {
+  // Renova o token de acesso com o refresh_token (mesmo fluxo do interceptor da API)
+  const renovarToken = async (): Promise<string | null> => {
+    const refreshToken = localStorage.getItem('refresh_token');
+    if (!refreshToken) return null;
+    const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+    try {
+      const res = await fetch(`${base}/api/v1/auth/refresh-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (typeof data?.accessToken === 'string') {
+        localStorage.setItem('access_token', data.accessToken);
+        if (typeof data?.refreshToken === 'string') {
+          localStorage.setItem('refresh_token', data.refreshToken);
+        }
+        if (data?.user) {
+          localStorage.setItem('user_data', JSON.stringify(data.user));
+          window.dispatchEvent(new CustomEvent('auth:user-refreshed', { detail: data.user }));
+        }
+        return data.accessToken;
+      }
+    } catch {
+      // segue sem renovar
+    }
+    return null;
+  };
+
+  // Gera a planilha no formato pedido e devolve o arquivo pronto
+  const gerarArquivo = async (modelo: Modelo, formato: Formato): Promise<ArquivoGerado | null> => {
     setGerando(`${modelo}-${formato}`);
     try {
-      const response = await fetch('/api/excel', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('access_token') || ''}`,
-        },
-        body: JSON.stringify({
-          modeloEscolhedo: modelo,
-          formato,
-          nomeEmpresa,
-          logoBase64,
-        }),
-      });
+      const postar = (token: string) =>
+        fetch('/api/excel', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            modeloEscolhedo: modelo,
+            formato,
+            nomeEmpresa,
+            logoBase64,
+          }),
+        });
 
-      if (!response.ok) throw new Error(`Falha ao gerar planilha (${response.status})`);
+      let response = await postar(localStorage.getItem('access_token') || '');
 
-      return await response.blob();
+      // Sessão expirada: renova o token e tenta mais uma vez
+      if (response.status === 401) {
+        const novoToken = await renovarToken();
+        if (novoToken) response = await postar(novoToken);
+      }
+
+      if (!response.ok) {
+        const dica =
+          response.status === 401
+            ? 'Sessão expirada — entre novamente na sua conta.'
+            : response.status === 413
+              ? 'O logótipo enviado é grande demais — use uma imagem menor.'
+              : `Falha na geração (HTTP ${response.status}).`;
+        alert(`Erro ao gerar a planilha. ${dica}`);
+        return null;
+      }
+
+      const blob = await response.blob();
+      return { formato, nome: nomeArquivo(modelo, formato), blob, mime: CONTENT_TYPES[formato] };
     } catch (err) {
       console.error(err);
       alert('Erro ao gerar a planilha.');
@@ -83,34 +140,37 @@ export default function GeradorPlanilhas() {
   const nomeArquivo = (modelo: Modelo, formato: Formato) =>
     `${NOMES_ARQUIVO[modelo]}.${formato}`;
 
-  // Baixa a planilha no formato escolhido
-  const baixar = async (modelo: Modelo, formato: Formato) => {
-    const blob = await gerarArquivo(modelo, formato);
-    if (!blob) return;
-
+  const baixarBlob = (blob: Blob, nome: string) => {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = nomeArquivo(modelo, formato);
+    a.download = nome;
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
   };
 
-  // Compartilha o arquivo (WhatsApp/e-mail/etc.) via Web Share API;
+  // Baixa a planilha no formato escolhido (e guarda para permitir compartilhar)
+  const baixar = async (modelo: Modelo, formato: Formato) => {
+    const arquivo = await gerarArquivo(modelo, formato);
+    if (!arquivo) return;
+
+    baixarBlob(arquivo.blob, arquivo.nome);
+    setGerados((prev) => ({ ...prev, [modelo]: arquivo }));
+  };
+
+  // Compartilha a planilha JÁ GERADA (WhatsApp/e-mail/etc.) via Web Share API;
   // onde o navegador não suporta, baixa o arquivo para envio manual.
   const compartilhar = async (modelo: Modelo) => {
-    const blob = await gerarArquivo(modelo, 'xlsx');
-    if (!blob) return;
+    const arquivo = gerados[modelo];
+    if (!arquivo) return;
 
-    const arquivo = new File([blob], nomeArquivo(modelo, 'xlsx'), {
-      type: CONTENT_TYPES.xlsx,
-    });
+    const file = new File([arquivo.blob], arquivo.nome, { type: arquivo.mime });
 
-    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [arquivo] })) {
+    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
       try {
-        await navigator.share({ files: [arquivo], title: NOMES_ARQUIVO[modelo] });
+        await navigator.share({ files: [file], title: arquivo.nome });
         return;
       } catch (err) {
         if ((err as DOMException)?.name === 'AbortError') return; // usuário cancelou
@@ -119,19 +179,13 @@ export default function GeradorPlanilhas() {
     }
 
     // Fallback: baixa o arquivo para o usuário compartilhar manualmente
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = nomeArquivo(modelo, 'xlsx');
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
+    baixarBlob(arquivo.blob, arquivo.nome);
     alert('Este navegador não suporta compartilhamento direto — o arquivo foi baixado. Envie-o manualmente.');
   };
 
   const renderModelo = (modelo: ModeloInfo) => {
     const ocupado = gerando !== null;
+    const arquivo = gerados[modelo.id];
     return (
       <div
         key={modelo.id}
@@ -160,20 +214,29 @@ export default function GeradorPlanilhas() {
           >
             {gerando === `${modelo.id}-csv` ? 'A Gerar...' : '📋 CSV'}
           </button>
-          <button
-            onClick={() => compartilhar(modelo.id)}
-            disabled={ocupado}
-            className="flex-1 min-w-[90px] bg-blue-900 text-white py-2 px-3 rounded-md text-sm font-medium hover:bg-blue-800 transition disabled:opacity-50"
-          >
-            {gerando === `${modelo.id}-xlsx` ? 'A Gerar...' : '🔗 Compartilhar'}
-          </button>
         </div>
+
+        {/* Compartilhar — só aparece depois que a planilha foi gerada */}
+        {arquivo && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-xs text-gray-600 break-all">
+              ✔ Gerada: <span className="font-medium">{arquivo.nome}</span>
+            </span>
+            <button
+              onClick={() => compartilhar(modelo.id)}
+              disabled={ocupado}
+              className="ml-auto bg-blue-900 text-white py-1.5 px-3 rounded-md text-sm font-medium hover:bg-blue-800 transition disabled:opacity-50"
+            >
+              🔗 Compartilhar
+            </button>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
-    <div className="p-6 max-w-2xl mx-auto bg-white shadow-md rounded-xl space-y-6">
+    <div className="p-6 max-w-2xl mx-auto bg-white text-gray-900 shadow-md rounded-xl space-y-6">
       <h1 className="text-2xl font-bold text-gray-800">Gerar Planilha Pronta</h1>
 
       {/* Opções de Personalização (modelos em branco) */}
@@ -191,7 +254,7 @@ export default function GeradorPlanilhas() {
             placeholder="Nome da sua empresa"
             value={nomeEmpresa}
             onChange={(e) => setNomeEmpresa(e.target.value)}
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
+            className="mt-1 block w-full rounded-md border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 shadow-sm p-2 focus:outline-none focus:ring-2 focus:ring-emerald-700"
           />
         </div>
 
@@ -203,7 +266,7 @@ export default function GeradorPlanilhas() {
             type="file"
             accept="image/*"
             onChange={handleLogoUpload}
-            className="mt-1 block w-full text-sm text-gray-500"
+            className="mt-1 block w-full text-sm text-gray-600"
           />
         </div>
       </div>
