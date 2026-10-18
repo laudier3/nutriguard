@@ -6,18 +6,55 @@ interface GerarPlanilhaParams {
   logoBase64?: string; // Imagem em base64 (opcional)
 }
 
+const EXTENSOES_LOGO: Record<string, 'png' | 'jpeg' | 'gif'> = {
+  png: 'png',
+  jpg: 'jpeg',
+  jpeg: 'jpeg',
+  gif: 'gif',
+};
+
+/** Extrai o base64 e a extensão real do data URL da logo.
+ *  JPEG tratado como 'png' gerava imagem quebrada (o Excel não exibia). */
+function parseLogo(
+  logoBase64: string,
+): { base64: string; extension: 'png' | 'jpeg' | 'gif' } {
+  const m = logoBase64.match(/^data:image\/([\w.+-]+);base64,(.*)$/i);
+  if (m) {
+    return { base64: m[2], extension: EXTENSOES_LOGO[m[1].toLowerCase()] ?? 'png' };
+  }
+  return { base64: logoBase64, extension: 'png' };
+}
+
+/** Insere a logo no canto superior direito da planilha, fora da área de dados. */
+function inserirLogo(
+  workbook: ExcelJS.Workbook,
+  worksheet: ExcelJS.Worksheet,
+  logoBase64: string,
+): void {
+  try {
+    const { base64, extension } = parseLogo(logoBase64);
+    const imageId = workbook.addImage({ base64, extension });
+    worksheet.addImage(imageId, {
+      tl: { col: worksheet.columnCount + 0.4, row: 0 },
+      ext: { width: 110, height: 40 },
+    });
+  } catch (e) {
+    console.warn('Erro ao inserir logo na planilha:', e);
+  }
+}
+
 async function montarWorkbook({
   modeloEscolhedo = 'controle_diario',
   nomeEmpresa = '',
   logoBase64,
 }: GerarPlanilhaParams): Promise<ExcelJS.Workbook> {
   // ── Modelos preenchidos (reprodução dos arquivos de referência do cliente) ──
-  // Conteúdo fixo, sem nomeEmpresa/logo.
+  // Conteúdo fixo, sem nomeEmpresa; a logo é aplicada no canto superior direito.
   if (modeloEscolhedo === 'controle_temperaturas_preenchida') {
-    return gerarControlePreenchida();
+    return gerarControlePreenchida(logoBase64);
   }
   if (modeloEscolhedo === 'buffet_frio_preenchido') {
-    return gerarBuffetFrioPreenchido();
+    return gerarBuffetFrioPreenchido(logoBase64);
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -40,22 +77,6 @@ async function montarWorkbook({
   };
 
   const empresaStr = nomeEmpresa.trim() ? ` - ${nomeEmpresa.trim().toUpperCase()}` : '';
-
-  // Inserção do Logo (se fornecido)
-  if (logoBase64) {
-    try {
-      const imageId = workbook.addImage({
-        base64: logoBase64,
-        extension: 'png',
-      });
-      worksheet.addImage(imageId, {
-        tl: { col: 0, row: 0 },
-        ext: { width: 120, height: 45 },
-      });
-    } catch (e) {
-      console.warn('Erro ao inserir logo na planilha:', e);
-    }
-  }
 
   // =========================================================================
   // MODELO 1: CONTROLE DIÁRIO DE TEMPERATURAS
@@ -377,6 +398,9 @@ async function montarWorkbook({
     });
   }
 
+  // Logo no canto superior direito (todos os modelos em branco)
+  if (logoBase64) inserirLogo(workbook, worksheet, logoBase64);
+
   return workbook;
 }
 
@@ -464,7 +488,7 @@ const dataT2Preenchida: [string, string[]][] = [
   ["Torta Holandesa", ["—", "—", "—", "—"]]
 ];
 
-function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook): void {
+function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook, logoBase64?: string): void {
   const worksheet = workbook.addWorksheet('Buffet Frio');
 
   worksheet.views = [{ state: 'frozen', ySplit: 4 }];
@@ -595,9 +619,11 @@ function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook): void {
   ['B', 'C', 'D', 'E'].forEach((col) => {
     worksheet.getColumn(col).width = 14;
   });
+
+  if (logoBase64) inserirLogo(workbook, worksheet, logoBase64);
 }
 
-async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
+async function gerarControlePreenchida(logoBase64?: string): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Controle Diário');
 
@@ -623,7 +649,7 @@ async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
     right: { style: 'thin', color: { argb: 'FF000000' } },
   };
 
-  // Título Principal (sem sufixo de empresa — FRATELLI já fixo no conteúdo)
+  // Título Principal (sem sufixo de empresa — conteúdo fixo da referência)
   worksheet.mergeCells('A1:N1');
   const row1 = worksheet.getRow(1);
   row1.height = 28;
@@ -769,15 +795,17 @@ async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
     worksheet.getColumn(c).style = { numFmt: 'General' };
   }
 
+  if (logoBase64) inserirLogo(workbook, worksheet, logoBase64);
+
   // Segunda aba: Buffet Frio preenchido
-  montarBuffetFrioPreenchido(workbook);
+  montarBuffetFrioPreenchido(workbook, logoBase64);
 
   return workbook;
 }
 
-async function gerarBuffetFrioPreenchido(): Promise<ExcelJS.Workbook> {
+async function gerarBuffetFrioPreenchido(logoBase64?: string): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
-  montarBuffetFrioPreenchido(workbook);
+  montarBuffetFrioPreenchido(workbook, logoBase64);
 
   return workbook;
 }

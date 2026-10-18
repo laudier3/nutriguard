@@ -17,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useSheets, useSheetTemplates, useGenerateSheet } from '@/hooks/use-sheets';
+import { MinhasPlanilhas } from '@/components/planilhas/minhas-planilhas';
 import { useQuery } from '@tanstack/react-query';
 import { clientsApi } from '@/lib/api-services';
 import {
@@ -244,6 +245,9 @@ export default function SheetsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* ── Planilhas geradas e salvas (Gerar Planilha Pronta) ─────── */}
+      <MinhasPlanilhas />
 
       <GenerateSheetModal open={generateOpen} onOpenChange={setGenerateOpen} />
     </motion.div>

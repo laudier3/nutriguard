@@ -7,6 +7,10 @@ import { gerarPlanilhaBuffer, gerarPlanilhaCsv, gerarPlanilhaPdf } from '@/lib/e
 const LOGO_1PX_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
+// JPEG 1x1 (válida) para o teste de extensão da logo
+const LOGO_JPEG_1PX_BASE64 =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
+
 async function abrir(buffer: Buffer): Promise<ExcelJS.Worksheet> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
@@ -141,6 +145,19 @@ describe('gerarPlanilhaBuffer — logotipo', () => {
 
     expect(ws.getImages().length).toBe(1);
   });
+
+  it('aceita JPEG e grava a imagem com a extensão correta (não força png)', async () => {
+    const buffer = await gerarPlanilhaBuffer({
+      modeloEscolhedo: 'buffet_frio_preenchido',
+      logoBase64: LOGO_JPEG_1PX_BASE64,
+    });
+    const wb = await abrirWorkbook(buffer);
+
+    expect(wb.worksheets[0].getImages().length).toBe(1);
+    const media = (wb.model as { media?: { extension?: string }[] }).media ?? [];
+    expect(media.length).toBe(1);
+    expect(media[0].extension).toBe('jpeg');
+  });
 });
 
 describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
@@ -209,7 +226,7 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     expect(bf.views[0]?.state).toBe('frozen');
   });
 
-  it('ignora nomeEmpresa e logo (reprodução exata do arquivo de referência)', async () => {
+  it('ignora nomeEmpresa (títulos fixos da referência) e aplica a logo nas duas abas', async () => {
     const buffer = await gerarPlanilhaBuffer({
       modeloEscolhedo: 'controle_temperaturas_preenchida',
       nomeEmpresa: 'Outra Empresa',
@@ -220,7 +237,8 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     expect(wb.worksheets[0].getCell('A1').value).toBe('CONTROLE DIÁRIO DE TEMPERATURAS');
     expect(wb.worksheets[0].getCell('A2').value).toBe('SEMANAL: ___________________');
     expect(wb.worksheets[1].getCell('A1').value).toBe('BUFFET FRIO');
-    expect(wb.worksheets[0].getImages().length).toBe(0);
+    expect(wb.worksheets[0].getImages().length).toBe(1);
+    expect(wb.worksheets[1].getImages().length).toBe(1);
   });
 });
 
