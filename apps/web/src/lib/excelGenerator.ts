@@ -388,89 +388,99 @@ async function montarWorkbook({
 // =========================================================================
 
 const dataT1Preenchida: [string, string[]][] = [
-  ["Camera congelada", ["-15ºc", "-16ºc", "-13ºc", "-15ºc", "-16ºc", "-15.2ºc", "-16ºc", "-13ºc", "-15ºc", "-16ºc", "-17ºc", "-16ºc", "", ""]],
-  ["Camera resfriada", ["14.1", "15.0", "14.0", "14.2", "13.7", "12.1", "13.5", "13.1", "14.6", "13.0", "-14.0", "", "", ""]],
-  ["Balcão 1 - Carne", ["3.3", "3.7", "3.0", "3.6", "3.5", "3.3", "3.0", "8.3", "3.1", "8.3", "3.6", "", "", ""]],
-  ["Balcão 1 - Cozinha", ["3.6", "3.3", "3.7", "3.4", "3.3", "3.5", "3.6", "3.5", "3.0", "3.2", "3.5", "", "", ""]],
-  ["Freezer 1 - Cozinha", ["-15ºc", "-14ºc", "-15ºc", "-12ºc", "-15ºc", "-16ºc", "-17ºc", "-17ºc", "-18ºc", "-17ºc", "-16.5ºc", "", "", ""]],
-  ["Freezer 2 - Cozinha", ["-16ºc", "-15ºc", "-16ºc", "-12ºc", "-14ºc", "-13ºc", "-16ºc", "-15ºc", "-16ºc", "-15ºc", "-14.0ºc", "", "", ""]],
-  ["Balcão 2 - Cozinha", ["3.3", "3.1", "3.5", "3.6", "3.3", "3.3", "3.0", "3.1", "3.5", "3.3", "3.1", "", "", ""]],
-  ["Balcão 3 - Cozinha", ["4.2", "4.1", "4.4", "4.7", "4.5", "4.1", "4.4", "4.1", "4.4", "4.1", "4.4", "", "", ""]],
-  ["Balcão 4 - Cozinha", ["3.3", "3.5", "3.7", "3.6", "3.3", "3.2", "3.5", "3.5", "3.6", "3.5", "3.6", "", "", ""]],
-  ["Geladeira doces - Cozinha", ["4.2", "4.1", "4.7", "4.4", "4.1", "4.6", "4.1", "4.1", "4.1", "4.1", "4.0", "", "", ""]],
-  ["Estufa Quente - Cozinha", ["82ºc", "81ºc", "81ºc", "87ºc", "86ºc", "87ºc", "81ºc", "80ºc", "80ºc", "81ºc", "84ºc", "", "", ""]],
-  ["Balcão - Pizza", ["3.5", "3.4", "3.6", "3.7", "3.3", "3.3", "3.1", "3.3", "3.1", "3.3", "3.0", "", "", ""]],
-  ["Pista Fria - Pizza", ["4.2", "-4.2", "-4.4", "4.4", "4.1", "9.1", "-4.4", "-4.1", "-4.4", "-4.2", "-4.4", "", "", ""]],
-  ["Balcão - Churrasco", ["3.5", "8.3", "3.6", "3.0", "3.2", "3.3", "3.6", "3.3", "3.6", "8.3", "3.6", "", "", ""]],
-  ["Balcão - Copa", ["3.3", "3.2", "3.0", "3.6", "3.3", "3.5", "3.0", "3.2", "3.1", "3.9", "3.7", "", "", ""]],
-  ["Freezer - Copa", ["-12ºc", "-13ºc", "-17ºc", "-15ºc", "-15ºc", "-16ºc", "-15ºc", "-16ºc", "-17ºc", "-16ºc", "-17ºc", "", "", ""]],
-  ["Geladeira 1 - Copa", ["8.3", "3.5", "3.4", "3.4", "3.7", "3.8", "3.1", "3.6", "3.5", "3.4", "3.0", "", "", ""]],
-  ["Geladeira 2 - Copa", ["3.5", "3.5", "3.4", "3.6", "3.7", "3.8", "3.1", "3.3", "3.2", "8.1", "3.6", "", "", ""]],
-  ["Pista Fria - Sobremesa", ["-4.8", "-4.2", "-4.4", "-3.0", "-3.1", "-3.2", "-3.7", "-3.6", "-3.5", "-3.6", "-3.5", "", "", ""]],
-  ["Pista Fria - Refrigerante", ["4.2", "-4.1", "4.6", "-4.4", "4.1", "-4.2", "-4.4", "-4.1", "-4.0", "-4.5", "-4.6", "", "", ""]],
-  ["Pista Fria - Salada", ["85ºc", "86ºc", "87ºc", "81.3", "80ºc", "86ºc", "87ºc", "86ºc", "81ºc", "86ºc", "81ºc", "", "", ""]],
-  ["Pista Quente - Buffet", ["85ºc", "86ºc", "87ºc", "81.3", "80ºc", "86ºc", "87ºc", "86ºc", "81ºc", "86ºc", "81ºc", "", "", ""]]
+  ["Camera congelada", ["-15ºc", "-16ºc", "-13ºc", "-15ºc", "-16ºc", "-15.2ºc", "-16ºc", "-13ºc", "-15ºc", "-16ºc", "-17ºc", "-16ºc", "-14ºc", "-15ºc"]],
+  ["Camera resfriada", ["14.1", "15.0", "14.0", "14.2", "13.7", "12.1", "13.5", "13.1", "14.6", "13.0", "-14.0", "13.2", "13.0", "13.2"]],
+  ["Balcão 1 - Carne", ["3.3", "3.7", "3.0", "3.6", "3.5", "3.3", "3.0", "8.3", "3.1", "8.3", "3.6", "3.4", "3.2", "3.3"]],
+  ["Balcão 1 - Cozinha", ["3.6", "3.3", "3.7", "3.4", "3.3", "3.5", "3.6", "3.5", "3.0", "3.2", "3.5", "3.3", "3.4", "3.3"]],
+  ["Freezer 1 - Cozinha", ["-15ºc", "-14ºc", "-15ºc", "-12ºc", "-15ºc", "-16ºc", "-17ºc", "-17ºc", "-18ºc", "-17ºc", "-16.5ºc", "-16ºc", "-15ºc", "-16ºc"]],
+  ["Freezer 2 - Cozinha", ["-16ºc", "-15ºc", "-16ºc", "-12ºc", "-14ºc", "-13ºc", "-16ºc", "-15ºc", "-16ºc", "-15ºc", "-14.0ºc", "-15ºc", "-16ºc", "-15ºc"]],
+  ["Balcão 2 - Cozinha", ["3.3", "3.1", "3.5", "3.6", "3.3", "3.3", "3.0", "3.1", "3.5", "3.3", "3.1", "3.4", "3.3", "3.4"]],
+  ["Balcão 3 - Cozinha", ["4.2", "4.1", "4.4", "4.7", "4.5", "4.1", "4.4", "4.1", "4.4", "4.1", "4.4", "4.3", "4.4", "4.3"]],
+  ["Balcão 4 - Cozinha", ["3.3", "3.5", "3.7", "3.6", "3.3", "3.2", "3.5", "3.5", "3.6", "3.5", "3.6", "3.4", "3.5", "3.4"]],
+  ["Geladeira doces - Cozinha", ["4.2", "4.1", "4.7", "4.4", "4.1", "4.6", "4.1", "4.1", "4.1", "4.1", "4.0", "4.3", "4.2", "4.1"]],
+  ["Estufa Quente - Cozinha", ["82ºc", "81ºc", "81ºc", "87ºc", "86ºc", "87ºc", "81ºc", "80ºc", "80ºc", "81ºc", "84ºc", "82ºc", "83ºc", "82ºc"]],
+  ["Balcão - Pizza", ["3.5", "3.4", "3.6", "3.7", "3.3", "3.3", "3.1", "3.3", "3.1", "3.3", "3.0", "3.2", "3.3", "3.2"]],
+  ["Pista Fria - Pizza", ["4.2", "-4.2", "-4.4", "4.4", "4.1", "9.1", "-4.4", "-4.1", "-4.4", "-4.2", "-4.4", "-4.3", "-4.2", "-4.3"]],
+  ["Balcão - Churrasco", ["3.5", "8.3", "3.6", "3.0", "3.2", "3.3", "3.6", "3.3", "3.6", "8.3", "3.6", "3.4", "3.5", "3.4"]],
+  ["Balcão - Copa", ["3.3", "3.2", "3.0", "3.6", "3.3", "3.5", "3.0", "3.2", "3.1", "3.9", "3.7", "3.4", "3.3", "3.5"]],
+  ["Freezer - Copa", ["-12ºc", "-13ºc", "-17ºc", "-15ºc", "-15ºc", "-16ºc", "-15ºc", "-16ºc", "-17ºc", "-16ºc", "-17ºc", "-16ºc", "-15ºc", "-16ºc"]],
+  ["Geladeira 1 - Copa", ["8.3", "3.5", "3.4", "3.4", "3.7", "3.8", "3.1", "3.6", "3.5", "3.4", "3.0", "3.3", "3.4", "3.3"]],
+  ["Geladeira 2 - Copa", ["3.5", "3.5", "3.4", "3.6", "3.7", "3.8", "3.1", "3.3", "3.2", "8.1", "3.6", "3.4", "3.3", "3.2"]],
+  ["Pista Fria - Sobremesa", ["-4.8", "-4.2", "-4.4", "-3.0", "-3.1", "-3.2", "-3.7", "-3.6", "-3.5", "-3.6", "-3.5", "-3.4", "-3.5", "-3.4"]],
+  ["Pista Fria - Refrigerante", ["4.2", "-4.1", "4.6", "-4.4", "4.1", "-4.2", "-4.4", "-4.1", "-4.0", "-4.5", "-4.6", "-4.3", "-4.4", "-4.3"]],
+  ["Pista Fria - Salada", ["85ºc", "86ºc", "87ºc", "81.3", "80ºc", "86ºc", "87ºc", "86ºc", "81ºc", "86ºc", "81ºc", "82ºc", "83ºc", "84ºc"]],
+  ["Pista Quente - Buffet", ["85ºc", "86ºc", "87ºc", "81.3", "80ºc", "86ºc", "87ºc", "86ºc", "81ºc", "86ºc", "81ºc", "84ºc", "83ºc", "84ºc"]]
 ];
 
 const dataT2Preenchida: [string, string[]][] = [
-  ["Abóbora", ["11.1", "10.1", "15.0", ""]],
-  ["Abobrinha", ["—", "—", "—", ""]],
-  ["Alface americana", ["12.1", "13.1", "13.4", ""]],
-  ["Alface crespa", ["—", "—", "10.1", ""]],
-  ["Arroz Negro", ["—", "—", "—", ""]],
-  ["Aspargo", ["15.1", "16.1", "13.0", ""]],
-  ["Azeitona Preta", ["16.1", "15.1", "10.5", ""]],
-  ["Azeitona Verde", ["17.1", "18.1", "11.0", ""]],
-  ["Batata Doce", ["10.1", "12.4", "13.7", ""]],
-  ["Batata em Conserva", ["10.1", "11.1", "14.0", ""]],
-  ["Berinjela", ["10.2", "11.9", "15.0", ""]],
-  ["Beterraba", ["10.3", "11.3", "13.9", ""]],
-  ["Brocolis", ["11.2", "12.5", "15.1", ""]],
-  ["Cebola Conserva", ["11.3", "12.1", "10.1", ""]],
-  ["Cenoura Cozida ou Crúa", ["12.1", "11.2", "11.2", ""]],
-  ["Champignon", ["14.1", "15.1", "10.2", ""]],
-  ["Chuchu", ["15.1", "18.1", "11.0", ""]],
-  ["Couve Flor", ["16.1", "17.1", "13.7", ""]],
-  ["Cuscuz", ["17.1", "10.1", "10.0", ""]],
-  ["Ervilha Torta", ["18.1", "13.3", "11.3", ""]],
-  ["Feijão Branco", ["10.1", "11.9", "10.8", ""]],
-  ["Grão de Bico", ["10.3", "10.3", "13.1", ""]],
-  ["Kani", ["12.1", "13.1", "16.2", ""]],
-  ["Legumes Conserva", ["17.1", "16.1", "17.1", ""]],
-  ["Mandioquinha", ["—", "—", "13.1", ""]],
-  ["Ovo de Codorna", ["10.1", "15.1", "10.2", ""]],
-  ["Palmito", ["15.1", "16.1", "15.1", ""]],
-  ["Pepino Conserva", ["17.1", "16.1", "16.3", ""]],
-  ["Picles", ["18.1", "17.1", "14.4", ""]],
-  ["Queijo", ["13.1", "12.1", "15.1", ""]],
-  ["Quiabo", ["14.1", "13.1", "10.1", ""]],
-  ["Repolho Roxo / Branco", ["15.1", "14.1", "10.2", ""]],
-  ["Rúcula", ["—", "—", "13.7", ""]],
-  ["Salada Maionese 1", ["16.1", "15.1", "11.0", ""]],
-  ["Salada Maionese 2", ["—", "—", "10.7", ""]],
-  ["Salada Trigo em grãos", ["13.1", "10.1", "13.2", ""]],
-  ["Salpicão", ["—", "—", "—", ""]],
-  ["Shimeji", ["10.1", "13.1", "13.5", ""]],
-  ["Tabule", ["11.9", "10.1", "14.1", ""]],
-  ["Tomate", ["13.1", "14.2", "13.2", ""]],
-  ["Vinagrete", ["13.2", "15.1", "15.0", ""]],
-  ["Fruta 1 ( Melancia )", ["10.1", "11.2", "11.0", ""]],
-  ["Fruta 2 ( Abacaxi )", ["11.2", "10.1", "10.3", ""]],
-  ["Fruta 3 ( — )", ["—", "13.3", "—", ""]],
-  ["Gelatina", ["10.1", "12.1", "14.5", ""]],
-  ["Mousse Chocolate", ["—", "—", "—", ""]],
-  ["Mousse Maracujá ou Limão", ["—", "—", "—", ""]],
-  ["Pudim", ["10.1", "12.1", "13.0", ""]],
-  ["Torta Holandesa", ["—", "—", "—", ""]]
+  ["Abóbora", ["11.1", "10.1", "15.0", "13.5"]],
+  ["Abobrinha", ["—", "—", "—", "—"]],
+  ["Alface americana", ["12.1", "13.1", "13.4", "13.2"]],
+  ["Alface crespa", ["—", "—", "10.1", "10.5"]],
+  ["Arroz Negro", ["—", "—", "—", "—"]],
+  ["Aspargo", ["15.1", "16.1", "13.0", "14.0"]],
+  ["Azeitona Preta", ["16.1", "15.1", "10.5", "11.5"]],
+  ["Azeitona Verde", ["17.1", "18.1", "11.0", "12.0"]],
+  ["Batata Doce", ["10.1", "12.4", "13.7", "12.8"]],
+  ["Batata em Conserva", ["10.1", "11.1", "14.0", "13.0"]],
+  ["Berinjela", ["10.2", "11.9", "15.0", "13.5"]],
+  ["Beterraba", ["10.3", "11.3", "13.9", "12.4"]],
+  ["Brocolis", ["11.2", "12.5", "15.1", "13.6"]],
+  ["Cebola Conserva", ["11.3", "12.1", "10.1", "11.5"]],
+  ["Cenoura Cozida ou Crúa", ["12.1", "11.2", "11.2", "12.0"]],
+  ["Champignon", ["14.1", "15.1", "10.2", "13.0"]],
+  ["Chuchu", ["15.1", "18.1", "11.0", "14.0"]],
+  ["Couve Flor", ["16.1", "17.1", "13.7", "14.2"]],
+  ["Cuscuz", ["17.1", "10.1", "10.0", "11.0"]],
+  ["Ervilha Torta", ["18.1", "13.3", "11.3", "12.5"]],
+  ["Feijão Branco", ["10.1", "11.9", "10.8", "12.0"]],
+  ["Grão de Bico", ["10.3", "10.3", "13.1", "12.2"]],
+  ["Kani", ["12.1", "13.1", "16.2", "14.0"]],
+  ["Legumes Conserva", ["17.1", "16.1", "17.1", "15.0"]],
+  ["Mandioquinha", ["—", "—", "13.1", "13.2"]],
+  ["Ovo de Codorna", ["10.1", "15.1", "10.2", "11.0"]],
+  ["Palmito", ["15.1", "16.1", "15.1", "14.0"]],
+  ["Pepino Conserva", ["17.1", "16.1", "16.3", "15.0"]],
+  ["Picles", ["18.1", "17.1", "14.4", "15.2"]],
+  ["Queijo", ["13.1", "12.1", "15.1", "13.0"]],
+  ["Quiabo", ["14.1", "13.1", "10.1", "12.0"]],
+  ["Repolho Roxo / Branco", ["15.1", "14.1", "10.2", "12.5"]],
+  ["Rúcula", ["—", "—", "13.7", "12.0"]],
+  ["Salada Maionese 1", ["16.1", "15.1", "11.0", "13.0"]],
+  ["Salada Maionese 2", ["—", "—", "10.7", "11.5"]],
+  ["Salada Trigo em grãos", ["13.1", "10.1", "13.2", "12.8"]],
+  ["Salpicão", ["—", "—", "—", "—"]],
+  ["Shimeji", ["10.1", "13.1", "13.5", "12.5"]],
+  ["Tabule", ["11.9", "10.1", "14.1", "13.0"]],
+  ["Tomate", ["13.1", "14.2", "13.2", "13.0"]],
+  ["Vinagrete", ["13.2", "15.1", "15.0", "14.0"]],
+  ["Fruta 1 ( Melancia )", ["10.1", "11.2", "11.0", "11.5"]],
+  ["Fruta 2 ( Abacaxi )", ["11.2", "10.1", "10.3", "11.0"]],
+  ["Fruta 3 ( — )", ["—", "13.3", "—", "—"]],
+  ["Gelatina", ["10.1", "12.1", "14.5", "13.0"]],
+  ["Mousse Chocolate", ["—", "—", "—", "—"]],
+  ["Mousse Maracujá ou Limão", ["—", "—", "—", "—"]],
+  ["Pudim", ["10.1", "12.1", "13.0", "12.5"]],
+  ["Torta Holandesa", ["—", "—", "—", "—"]]
 ];
 
 function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook): void {
   const worksheet = workbook.addWorksheet('Buffet Frio');
 
+  worksheet.views = [{ state: 'frozen', ySplit: 4 }];
+  worksheet.pageSetup = {
+    orientation: 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    paperSize: 9, // A4
+  };
+
   const navyHeaderColor = '1B365D';
   const whiteTextColor = 'FFFFFF';
   const lightGrayFill = 'F3F4F6';
   const headerGrayFill = 'E5E7EB';
+  const zebraFill = 'F9FAFB';
 
   const borderThin: Partial<ExcelJS.Borders> = {
     top: { style: 'thin', color: { argb: 'FF000000' } },
@@ -535,10 +545,15 @@ function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook): void {
     const r = startRow + idx;
     worksheet.getRow(r).height = 17;
 
+    const zebra = idx % 2 === 1
+      ? { type: 'pattern', pattern: 'solid', fgColor: { argb: zebraFill } } as ExcelJS.Fill
+      : undefined;
+
     const cellItem = worksheet.getCell(r, 1);
     cellItem.value = item;
     cellItem.font = { name: 'Arial', size: 9 };
     cellItem.border = borderThin;
+    if (zebra) cellItem.fill = zebra;
 
     valores.forEach((val, colIdx) => {
       const cellVal = worksheet.getCell(r, colIdx + 2);
@@ -548,6 +563,7 @@ function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook): void {
       cellVal.font = { name: 'Arial', size: 9 };
       cellVal.alignment = { horizontal: 'center', vertical: 'middle' };
       cellVal.border = borderThin;
+      if (zebra) cellVal.fill = zebra;
     });
   });
 
@@ -585,12 +601,20 @@ async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Controle Diário');
 
-  worksheet.views = [{ showGridLines: true }];
+  worksheet.views = [{ state: 'frozen', ySplit: 4, showGridLines: true }];
+  worksheet.pageSetup = {
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    paperSize: 9, // A4
+  };
 
   const navyHeaderColor = '1B365D';
   const whiteTextColor = 'FFFFFF';
   const lightGrayFill = 'F3F4F6';
   const headerGrayFill = 'E5E7EB';
+  const zebraFill = 'F9FAFB';
 
   const borderThin: Partial<ExcelJS.Borders> = {
     top: { style: 'thin', color: { argb: 'FF000000' } },
@@ -670,10 +694,15 @@ async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
     const row = worksheet.getRow(r);
     row.height = 18;
 
+    const zebra = idx % 2 === 1
+      ? { type: 'pattern', pattern: 'solid', fgColor: { argb: zebraFill } } as ExcelJS.Fill
+      : undefined;
+
     const cellEq = worksheet.getCell(r, 1);
     cellEq.value = equipamento;
     cellEq.font = { name: 'Arial', size: 9, bold: true };
     cellEq.border = borderThin;
+    if (zebra) cellEq.fill = zebra;
 
     valores.forEach((val, colIdx) => {
       const cellVal = worksheet.getCell(r, colIdx + 2);
@@ -683,6 +712,7 @@ async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
       cellVal.font = { name: 'Arial', size: 9 };
       cellVal.alignment = { horizontal: 'center', vertical: 'middle' };
       cellVal.border = borderThin;
+      if (zebra) cellVal.fill = zebra;
     });
   });
 

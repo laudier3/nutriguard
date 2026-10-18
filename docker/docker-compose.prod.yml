@@ -121,8 +121,14 @@ services:
       NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
-      # Server-side: a rota /api/generate-excel verifica o JWT de acesso da API
+      # Server-side: a rota /api/excel verifica o JWT de acesso da API
       JWT_SECRET: ${JWT_SECRET}
+      # MinIO interno (rede do compose) — planilhas salvas do /api/excel
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION:-us-east-1}
     depends_on:
       - api
     ports:

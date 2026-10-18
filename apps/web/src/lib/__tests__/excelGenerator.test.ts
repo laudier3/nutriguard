@@ -163,13 +163,14 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     expect(cd.getCell('B4').value).toBe('Manhã');
     expect(cd.getCell('O4').value).toBe('Noite');
 
-    // 22 equipamentos com as medições da referência
+    // 22 equipamentos com as medições da referência — TODAS as colunas preenchidas
     expect(cd.getCell('A5').value).toBe('Camera congelada');
     expect(cd.getCell('B5').value).toBe('-15ºc');
     expect(cd.getCell('M5').value).toBe('-16ºc'); // 12ª medição (sábado/noite)
-    expect(cd.getCell('N5').value).toBeNull();
-    expect(cd.getCell('O5').value).toBeNull();
+    expect(cd.getCell('N5').value).toBe('-14ºc'); // domingo/manhã
+    expect(cd.getCell('O5').value).toBe('-15ºc'); // domingo/noite
     expect(cd.getCell('A26').value).toBe('Pista Quente - Buffet');
+    expect(cd.getCell('O26').value).toBe('84ºc');
     expect(cd.getCell('A27').value).toBeNull();
 
     // Rodapé e assinaturas
@@ -182,6 +183,17 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     expect(cd.getCell('E33').value).toBe('Funcionário Resp. Noite: Gerson');
     expect(cd.getCell('J33').value).toBe('Visto Do Gerente: OK');
 
+    // Matriz totalmente preenchida (nenhuma célula vazia) + cabeçalho congelado + zebra
+    for (let r = 5; r <= 26; r++) {
+      for (let c = 2; c <= 15; c++) {
+        expect(String(cd.getCell(r, c).value ?? '')).not.toBe('');
+      }
+    }
+    expect(cd.views[0]?.state).toBe('frozen');
+    expect(
+      String((cd.getCell(6, 1).fill as { fgColor?: { argb?: string } })?.fgColor?.argb ?? '').toUpperCase(),
+    ).toContain('F9FAFB');
+
     // Segunda aba: Buffet Frio FRATELLI
     const bf = wb.worksheets[1];
     expect(bf.getCell('A1').value).toBe('BUFFET FRIO');
@@ -189,6 +201,12 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     expect(bf.getCell('A53').value).toBe('Torta Holandesa');
     expect(bf.getCell('A55').value).toBe('Temperatura Ideal: 10ºC');
     expect(bf.getCell('D57').value).toBe('Responsável Manhã/Noite: Marcia / Gerson');
+
+    // 4ª coluna preenchida em todas as linhas + cabeçalho congelado
+    for (let r = 5; r <= 53; r++) {
+      expect(String(bf.getCell(r, 4).value ?? '')).not.toBe('');
+    }
+    expect(bf.views[0]?.state).toBe('frozen');
   });
 
   it('ignora nomeEmpresa e logo (reprodução exata do arquivo de referência)', async () => {
@@ -225,7 +243,7 @@ describe('gerarPlanilhaBuffer — buffet_frio_preenchido', () => {
 
     expect(ws.getCell('A5').value).toBe('Abóbora');
     expect(ws.getCell('B5').value).toBe('11.1');
-    expect(ws.getCell('E5').value).toBeNull();
+    expect(ws.getCell('E5').value).toBe('13.5'); // 4ª medição (18:00 do 2º dia)
     expect(ws.getCell('A53').value).toBe('Torta Holandesa');
     expect(ws.getCell('A54').value).toBeNull();
 
