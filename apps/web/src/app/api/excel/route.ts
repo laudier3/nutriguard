@@ -1,7 +1,12 @@
 import { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 
-import { gerarPlanilhaBuffer } from '@/lib/excelGenerator';
+import {
+  gerarPlanilhaBuffer,
+  gerarPlanilhaCsv,
+  gerarPlanilhaPdf,
+  type FormatoPlanilha,
+} from '@/lib/excelGenerator';
 
 export const runtime = 'nodejs';
 
@@ -40,9 +45,11 @@ export async function POST(request: NextRequest) {
   const MODELOS = [
     'controle_diario',
     'buffet_frio',
-    'controle_temperaturas_fratelli',
+    'controle_temperaturas_preenchida',
     'buffet_frio_preenchido',
   ] as const;
+
+  const FORMATOS: FormatoPlanilha[] = ['xlsx', 'csv', 'pdf'];
 
   const modeloEscolhedo = (
     payload.modeloEscolhedo === undefined ? 'controle_diario' : payload.modeloEscolhedo
@@ -51,10 +58,15 @@ export async function POST(request: NextRequest) {
     return json(
       {
         error:
-          "modeloEscolhedo deve ser 'controle_diario', 'buffet_frio', 'controle_temperaturas_fratelli' ou 'buffet_frio_preenchido'.",
+          "modeloEscolhedo deve ser 'controle_diario', 'buffet_frio', 'controle_temperaturas_preenchida' ou 'buffet_frio_preenchido'.",
       },
       400
     );
+  }
+
+  const formato = (payload.formato === undefined ? 'xlsx' : payload.formato) as FormatoPlanilha;
+  if (!FORMATOS.includes(formato)) {
+    return json({ error: "formato deve ser 'xlsx', 'csv' ou 'pdf'." }, 400);
   }
 
   const nomeEmpresa =
@@ -72,26 +84,33 @@ export async function POST(request: NextRequest) {
     return json({ error: 'logoBase64 excede o tamanho máximo permitido.' }, 413);
   }
 
-  const buffer = await gerarPlanilhaBuffer({
-    modeloEscolhedo,
-    nomeEmpresa,
-    logoBase64,
-  });
+  const params = { modeloEscolhedo, nomeEmpresa, logoBase64 };
+  const buffer =
+    formato === 'xlsx'
+      ? await gerarPlanilhaBuffer(params)
+      : formato === 'csv'
+        ? await gerarPlanilhaCsv(params)
+        : await gerarPlanilhaPdf(params);
 
-  const filename =
-    modeloEscolhedo === 'controle_temperaturas_fratelli'
-      ? 'controle-de-temperaturas-fratelli-preenchida.xlsx'
-      : modeloEscolhedo === 'buffet_frio_preenchido'
-        ? 'buffet-frio-preenchido.xlsx'
-        : modeloEscolhedo === 'controle_diario'
-          ? 'controle-diario-temperaturas.xlsx'
-          : 'controle-buffet-frio.xlsx';
+  const NOMES: Record<(typeof MODELOS)[number], string> = {
+    controle_diario: 'controle-diario-temperaturas',
+    buffet_frio: 'controle-buffet-frio',
+    controle_temperaturas_preenchida: 'controle-de-temperaturas-preenchida',
+    buffet_frio_preenchido: 'buffet-frio-preenchido',
+  };
+
+  const CONTENT_TYPES: Record<FormatoPlanilha, string> = {
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    csv: 'text/csv; charset=utf-8',
+    pdf: 'application/pdf',
+  };
+
+  const filename = `${NOMES[modeloEscolhedo]}.${formato}`;
 
   return new Response(new Uint8Array(buffer), {
     status: 200,
     headers: {
-      'Content-Type':
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Type': CONTENT_TYPES[formato],
       'Content-Disposition': `attachment; filename="${filename}"`,
       'Cache-Control': 'no-store',
     },

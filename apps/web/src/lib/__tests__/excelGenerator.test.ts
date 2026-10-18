@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 
-import { gerarPlanilhaBuffer } from '@/lib/excelGenerator';
+import { gerarPlanilhaBuffer, gerarPlanilhaCsv, gerarPlanilhaPdf } from '@/lib/excelGenerator';
 
 // PNG 1x1 transparente (válida) para o teste de logotipo
 const LOGO_1PX_BASE64 =
@@ -143,10 +143,10 @@ describe('gerarPlanilhaBuffer — logotipo', () => {
   });
 });
 
-describe('gerarPlanilhaBuffer — controle_temperaturas_fratelli', () => {
+describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
   it('gera o workbook com 2 abas (Controle Diário + Buffet Frio) como o arquivo de referência', async () => {
     const buffer = await gerarPlanilhaBuffer({
-      modeloEscolhedo: 'controle_temperaturas_fratelli',
+      modeloEscolhedo: 'controle_temperaturas_preenchida',
     });
     const wb = await abrirWorkbook(buffer);
 
@@ -154,10 +154,10 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_fratelli', () => {
 
     const cd = wb.worksheets[0];
     expect(cd.getCell('A1').value).toBe('CONTROLE DIÁRIO DE TEMPERATURAS'); // sem sufixo
-    expect(cd.getCell('A2').value).toBe('SEMANAL: FRATELLI');
+    expect(cd.getCell('A2').value).toBe('SEMANAL: ___________________');
     expect(cd.getCell('D2').value).toBe('DATA DE INÍCIO DE SEMANA: 12 / 10 / 2026');
     expect(cd.getCell('J2').value).toBe('DATA DE FIM DE SEMANA: 18 / 10 / 2026');
-    expect(cd.getCell('A3').value).toBe('FRATELLI\nEQUIPAMENTOS');
+    expect(cd.getCell('A3').value).toBe('EQUIPAMENTOS');
     expect(cd.getCell('A3').alignment?.wrapText).toBe(true);
     expect(cd.getCell('B3').value).toBe('SEGUNDA');
     expect(cd.getCell('B4').value).toBe('Manhã');
@@ -184,7 +184,7 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_fratelli', () => {
 
     // Segunda aba: Buffet Frio FRATELLI
     const bf = wb.worksheets[1];
-    expect(bf.getCell('A1').value).toBe('BUFFET FRIO - FRATELLI');
+    expect(bf.getCell('A1').value).toBe('BUFFET FRIO');
     expect(bf.getCell('C2').value).toBe('Nutri In Ação');
     expect(bf.getCell('A53').value).toBe('Torta Holandesa');
     expect(bf.getCell('A55').value).toBe('Temperatura Ideal: 10ºC');
@@ -193,28 +193,28 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_fratelli', () => {
 
   it('ignora nomeEmpresa e logo (reprodução exata do arquivo de referência)', async () => {
     const buffer = await gerarPlanilhaBuffer({
-      modeloEscolhedo: 'controle_temperaturas_fratelli',
+      modeloEscolhedo: 'controle_temperaturas_preenchida',
       nomeEmpresa: 'Outra Empresa',
       logoBase64: LOGO_1PX_BASE64,
     });
     const wb = await abrirWorkbook(buffer);
 
     expect(wb.worksheets[0].getCell('A1').value).toBe('CONTROLE DIÁRIO DE TEMPERATURAS');
-    expect(wb.worksheets[0].getCell('A2').value).toBe('SEMANAL: FRATELLI');
-    expect(wb.worksheets[1].getCell('A1').value).toBe('BUFFET FRIO - FRATELLI');
+    expect(wb.worksheets[0].getCell('A2').value).toBe('SEMANAL: ___________________');
+    expect(wb.worksheets[1].getCell('A1').value).toBe('BUFFET FRIO');
     expect(wb.worksheets[0].getImages().length).toBe(0);
   });
 });
 
 describe('gerarPlanilhaBuffer — buffet_frio_preenchido', () => {
-  it('gera a aba única Buffet Frio FRATELLI como o arquivo de referência', async () => {
+  it('gera a aba única Buffet Frio como o arquivo de referência', async () => {
     const buffer = await gerarPlanilhaBuffer({
       modeloEscolhedo: 'buffet_frio_preenchido',
     });
     const ws = await abrir(buffer);
 
     expect(ws.name).toBe('Buffet Frio');
-    expect(ws.getCell('A1').value).toBe('BUFFET FRIO - FRATELLI');
+    expect(ws.getCell('A1').value).toBe('BUFFET FRIO');
     expect(ws.getCell('A2').value).toBe('CONTROLE TEMPERATURA');
     expect(ws.getCell('C2').value).toBe('Nutri In Ação');
     expect(ws.getCell('D2').value).toBe('ANO: 2026');
@@ -235,5 +235,55 @@ describe('gerarPlanilhaBuffer — buffet_frio_preenchido', () => {
     expect(ws.getCell('D56').value).toBe('Máximo Exposição: 04 Horas');
     expect(ws.getCell('A57').value).toBe('Validade Abaixo: 10ºC');
     expect(ws.getCell('D57').value).toBe('Responsável Manhã/Noite: Marcia / Gerson');
+  });
+});
+
+
+describe('gerarPlanilhaCsv', () => {
+  it('gera CSV da aba única com separador ; , BOM UTF-8 e sem FRATELLI', async () => {
+    const buf = await gerarPlanilhaCsv({ modeloEscolhedo: 'buffet_frio_preenchido' });
+    const texto = buf.toString('utf8');
+
+    expect(texto.startsWith('\ufeff')).toBe(true);
+    expect(texto).toContain('BUFFET FRIO');
+    expect(texto).toContain('Abóbora');
+    expect(texto).toContain('Torta Holandesa');
+    expect(texto).toContain(';');
+    expect(texto).not.toContain('FRATELLI');
+  });
+
+  it('gera CSV com as duas abas em seções para o controle preenchido', async () => {
+    const buf = await gerarPlanilhaCsv({ modeloEscolhedo: 'controle_temperaturas_preenchida' });
+    const texto = buf.toString('utf8');
+
+    expect(texto).toContain('=== Controle Diário ===');
+    expect(texto).toContain('=== Buffet Frio ===');
+    expect(texto).toContain('SEMANAL: ___________________');
+    expect(texto).not.toContain('FRATELLI');
+  });
+
+  it('aplica o nome da empresa nos modelos base', async () => {
+    const buf = await gerarPlanilhaCsv({
+      modeloEscolhedo: 'controle_diario',
+      nomeEmpresa: 'Minha Empresa',
+    });
+    expect(buf.toString('utf8')).toContain('CONTROLE DIÁRIO DE TEMPERATURAS - MINHA EMPRESA');
+  });
+});
+
+describe('gerarPlanilhaPdf', () => {
+  it('gera PDF válido para os quatro modelos', async () => {
+    const modelos = [
+      'controle_diario',
+      'buffet_frio',
+      'controle_temperaturas_preenchida',
+      'buffet_frio_preenchido',
+    ] as const;
+
+    for (const modelo of modelos) {
+      const buf = await gerarPlanilhaPdf({ modeloEscolhedo: modelo });
+      expect(buf.subarray(0, 5).toString('ascii'), modelo).toBe('%PDF-');
+      expect(buf.length, modelo).toBeGreaterThan(2000);
+    }
   });
 });

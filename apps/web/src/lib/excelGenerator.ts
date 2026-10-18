@@ -1,22 +1,20 @@
 import ExcelJS from 'exceljs';
 
 interface GerarPlanilhaParams {
-  modeloEscolhedo?: 'controle_diario' | 'buffet_frio' | 'controle_temperaturas_fratelli' | 'buffet_frio_preenchido';
+  modeloEscolhedo?: 'controle_diario' | 'buffet_frio' | 'controle_temperaturas_preenchida' | 'buffet_frio_preenchido';
   nomeEmpresa?: string;
   logoBase64?: string; // Imagem em base64 (opcional)
 }
 
-export async function gerarPlanilhaBuffer({
+async function montarWorkbook({
   modeloEscolhedo = 'controle_diario',
   nomeEmpresa = '',
   logoBase64,
-}: GerarPlanilhaParams): Promise<Buffer> {
-  // ── Modelos preenchidos FRATELLI (arquivos de referência do cliente) ──
-  // Reproduzem exatamente Controle_de_Temperaturas_Fratelli_Preenchida.xlsx
-  // (2 abas) e Buffet_Frio_Preenchido.xlsx (1 aba): conteúdo fixo FRATELLI,
-  // sem nomeEmpresa/logo.
-  if (modeloEscolhedo === 'controle_temperaturas_fratelli') {
-    return gerarControleFratelli();
+}: GerarPlanilhaParams): Promise<ExcelJS.Workbook> {
+  // ── Modelos preenchidos (reprodução dos arquivos de referência do cliente) ──
+  // Conteúdo fixo, sem nomeEmpresa/logo.
+  if (modeloEscolhedo === 'controle_temperaturas_preenchida') {
+    return gerarControlePreenchida();
   }
   if (modeloEscolhedo === 'buffet_frio_preenchido') {
     return gerarBuffetFrioPreenchido();
@@ -379,19 +377,17 @@ export async function gerarPlanilhaBuffer({
     });
   }
 
-  const arrayBuffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(arrayBuffer);
+  return workbook;
 }
 
 // =========================================================================
-// MODELOS PREENCHIDOS FRATELLI — reprodução exata dos arquivos de referência
-// do cliente: Controle_de_Temperaturas_Fratelli_Preenchida.xlsx (workbook
-// com 2 abas: "Controle Diário" + "Buffet Frio") e Buffet_Frio_Preenchido.xlsx
-// (apenas a aba "Buffet Frio"). Conteúdo fixo "FRATELLI" — não recebem
-// nomeEmpresa nem logo.
+// MODELOS PREENCHIDOS — reprodução dos arquivos de referência do cliente:
+// Controle_de_Temperaturas_Preenchida (workbook com 2 abas: "Controle
+// Diário" + "Buffet Frio") e Buffet_Frio_Preenchido (apenas a aba "Buffet
+// Frio"). Conteúdo fixo — não recebem nomeEmpresa nem logo.
 // =========================================================================
 
-const dataT1Fratelli: [string, string[]][] = [
+const dataT1Preenchida: [string, string[]][] = [
   ["Camera congelada", ["-15ºc", "-16ºc", "-13ºc", "-15ºc", "-16ºc", "-15.2ºc", "-16ºc", "-13ºc", "-15ºc", "-16ºc", "-17ºc", "-16ºc", "", ""]],
   ["Camera resfriada", ["14.1", "15.0", "14.0", "14.2", "13.7", "12.1", "13.5", "13.1", "14.6", "13.0", "-14.0", "", "", ""]],
   ["Balcão 1 - Carne", ["3.3", "3.7", "3.0", "3.6", "3.5", "3.3", "3.0", "8.3", "3.1", "8.3", "3.6", "", "", ""]],
@@ -416,7 +412,7 @@ const dataT1Fratelli: [string, string[]][] = [
   ["Pista Quente - Buffet", ["85ºc", "86ºc", "87ºc", "81.3", "80ºc", "86ºc", "87ºc", "86ºc", "81ºc", "86ºc", "81ºc", "", "", ""]]
 ];
 
-const dataT2Fratelli: [string, string[]][] = [
+const dataT2Preenchida: [string, string[]][] = [
   ["Abóbora", ["11.1", "10.1", "15.0", ""]],
   ["Abobrinha", ["—", "—", "—", ""]],
   ["Alface americana", ["12.1", "13.1", "13.4", ""]],
@@ -468,7 +464,7 @@ const dataT2Fratelli: [string, string[]][] = [
   ["Torta Holandesa", ["—", "—", "—", ""]]
 ];
 
-function montarBuffetFrioFratelli(workbook: ExcelJS.Workbook): void {
+function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook): void {
   const worksheet = workbook.addWorksheet('Buffet Frio');
 
   const navyHeaderColor = '1B365D';
@@ -485,7 +481,7 @@ function montarBuffetFrioFratelli(workbook: ExcelJS.Workbook): void {
 
   worksheet.mergeCells('A1:E1');
   const cellA1 = worksheet.getCell('A1');
-  cellA1.value = 'BUFFET FRIO - FRATELLI';
+  cellA1.value = 'BUFFET FRIO';
   cellA1.font = { name: 'Arial', size: 14, bold: true, color: { argb: whiteTextColor } };
   cellA1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navyHeaderColor } };
   cellA1.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -535,7 +531,7 @@ function montarBuffetFrioFratelli(workbook: ExcelJS.Workbook): void {
   });
 
   let startRow = 5;
-  dataT2Fratelli.forEach(([item, valores], idx) => {
+  dataT2Preenchida.forEach(([item, valores], idx) => {
     const r = startRow + idx;
     worksheet.getRow(r).height = 17;
 
@@ -561,7 +557,7 @@ function montarBuffetFrioFratelli(workbook: ExcelJS.Workbook): void {
     }
   }
 
-  const fRow = startRow + dataT2Fratelli.length + 1;
+  const fRow = startRow + dataT2Preenchida.length + 1;
   worksheet.mergeCells(`A${fRow}:C${fRow}`); worksheet.getCell(`A${fRow}`).value = 'Temperatura Ideal: 10ºC';
   worksheet.mergeCells(`D${fRow}:E${fRow}`); worksheet.getCell(`D${fRow}`).value = 'Máximo Exposição: 02 Horas';
 
@@ -585,7 +581,7 @@ function montarBuffetFrioFratelli(workbook: ExcelJS.Workbook): void {
   });
 }
 
-async function gerarControleFratelli(): Promise<Buffer> {
+async function gerarControlePreenchida(): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Controle Diário');
 
@@ -615,7 +611,7 @@ async function gerarControleFratelli(): Promise<Buffer> {
 
   // Linha de identificação da semana
   worksheet.mergeCells('A2:C2');
-  worksheet.getCell('A2').value = 'SEMANAL: FRATELLI';
+  worksheet.getCell('A2').value = 'SEMANAL: ___________________';
   worksheet.getCell('A2').font = { name: 'Arial', size: 10, bold: true };
 
   worksheet.mergeCells('D2:I2');
@@ -630,7 +626,7 @@ async function gerarControleFratelli(): Promise<Buffer> {
   // Cabeçalho dos Dias (coluna A com FRATELLI + EQUIPAMENTOS em duas linhas)
   worksheet.mergeCells('A3:A4');
   const cellEq = worksheet.getCell('A3');
-  cellEq.value = 'FRATELLI\nEQUIPAMENTOS';
+  cellEq.value = 'EQUIPAMENTOS';
   cellEq.font = { name: 'Arial', size: 10, bold: true };
   cellEq.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerGrayFill } };
   cellEq.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
@@ -669,7 +665,7 @@ async function gerarControleFratelli(): Promise<Buffer> {
 
   // Matriz de Equipamentos Totalmente Preenchida
   let startRow = 5;
-  dataT1Fratelli.forEach(([equipamento, valores], idx) => {
+  dataT1Preenchida.forEach(([equipamento, valores], idx) => {
     const r = startRow + idx;
     const row = worksheet.getRow(r);
     row.height = 18;
@@ -698,7 +694,7 @@ async function gerarControleFratelli(): Promise<Buffer> {
   }
 
   // Rodapé de Temperaturas Ideais
-  const footerRow1 = startRow + dataT1Fratelli.length + 1;
+  const footerRow1 = startRow + dataT1Preenchida.length + 1;
   worksheet.mergeCells(`A${footerRow1}:N${footerRow1}`);
   const cFooter1 = worksheet.getCell(`A${footerRow1}`);
   cFooter1.value = 'TEMPERATURA IDEAL DOS EQUIPAMENTOS';
@@ -743,17 +739,122 @@ async function gerarControleFratelli(): Promise<Buffer> {
     worksheet.getColumn(c).style = { numFmt: 'General' };
   }
 
-  // Segunda aba: Buffet Frio preenchido (FRATELLI)
-  montarBuffetFrioFratelli(workbook);
+  // Segunda aba: Buffet Frio preenchido
+  montarBuffetFrioPreenchido(workbook);
 
+  return workbook;
+}
+
+async function gerarBuffetFrioPreenchido(): Promise<ExcelJS.Workbook> {
+  const workbook = new ExcelJS.Workbook();
+  montarBuffetFrioPreenchido(workbook);
+
+  return workbook;
+}
+
+// =========================================================================
+// EXPORTADORES: XLSX, CSV e PDF
+// =========================================================================
+
+export type FormatoPlanilha = 'xlsx' | 'csv' | 'pdf';
+
+export async function gerarPlanilhaBuffer(params: GerarPlanilhaParams): Promise<Buffer> {
+  const workbook = await montarWorkbook(params);
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);
 }
 
-async function gerarBuffetFrioPreenchido(): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
-  montarBuffetFrioFratelli(workbook);
+const FORMULA_INJECTION = /^[=+\-@\t\r]/;
 
-  const arrayBuffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(arrayBuffer);
+/** Protege valores contra injeção de fórmula em CSV. */
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  const escaped = FORMULA_INJECTION.test(str) ? `'${str}` : str;
+  return /[;"\n\r]/.test(escaped) ? `"${escaped.replace(/"/g, '""')}"` : escaped;
+}
+
+export async function gerarPlanilhaCsv(params: GerarPlanilhaParams): Promise<Buffer> {
+  const workbook = await montarWorkbook(params);
+  const multiSheet = workbook.worksheets.length > 1;
+  const sections: string[] = [];
+
+  workbook.eachSheet((ws) => {
+    const lines: string[] = [];
+    if (multiSheet) {
+      lines.push(`=== ${ws.name} ===`);
+    }
+    for (let r = 1; r <= ws.rowCount; r++) {
+      const values: string[] = [];
+      for (let c = 1; c <= ws.columnCount; c++) {
+        values.push(csvCell(ws.getCell(r, c).value));
+      }
+      lines.push(values.join(';'));
+    }
+    sections.push(lines.join('\n'));
+  });
+
+  // BOM UTF-8 para o Excel abrir acentos corretamente
+  return Buffer.concat([Buffer.from('﻿', 'utf8'), Buffer.from(sections.join('\n\n'), 'utf8')]);
+}
+
+export async function gerarPlanilhaPdf(params: GerarPlanilhaParams): Promise<Buffer> {
+  const workbook = await montarWorkbook(params);
+  const { jsPDF } = await import('jspdf');
+  const autoTableMod = await import('jspdf-autotable');
+  const autoTable = (
+    (autoTableMod as { default?: unknown }).default ??
+    (autoTableMod as { autoTable?: unknown }).autoTable
+  ) as (doc: unknown, options: Record<string, unknown>) => void;
+
+  const widest = Math.max(...workbook.worksheets.map((ws) => ws.columnCount));
+  const doc = new jsPDF({ orientation: widest > 8 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 10;
+  const fontSize = widest > 8 ? 6.5 : 8;
+
+  workbook.eachSheet((ws, idx) => {
+    if (idx > 0) doc.addPage();
+
+    // Título (A1) acima da tabela
+    const title = String(ws.getCell('A1').text ?? '').trim();
+    let startY = margin;
+    if (title) {
+      doc.setFontSize(13);
+      doc.setFont('helvetica', 'bold');
+      doc.text(title, pageWidth / 2, startY, { align: 'center' });
+      startY = margin + 8;
+    }
+
+    // Grade completa (linhas 2+ — a linha 1 já aparece como título)
+    const cols = ws.columnCount;
+    const head: string[] = Array(cols).fill('');
+    const body: string[][] = [];
+    for (let r = 2; r <= ws.rowCount; r++) {
+      const line: string[] = [];
+      for (let c = 1; c <= cols; c++) {
+        line.push(String(ws.getCell(r, c).text ?? '').replace(/\n/g, ' '));
+      }
+      body.push(line);
+    }
+
+    // Remove linhas e colunas totalmente vazias do fim
+    while (body.length && body[body.length - 1].every((v) => v === '')) body.pop();
+    while (cols > 1 && head.every(() => true) && body.every((row) => row[cols - 1] === '') && head[cols - 1] === '') {
+      head.pop();
+      body.forEach((row) => row.pop());
+    }
+
+    autoTable(doc, {
+      startY,
+      head,
+      body,
+      theme: 'grid',
+      styles: { fontSize, cellPadding: 1.2, overflow: 'linebreak' },
+      headStyles: { fillColor: [27, 54, 93] },
+    });
+  });
+
+  const out = doc.output('arraybuffer');
+  return Buffer.from(out);
 }

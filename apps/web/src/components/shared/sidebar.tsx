@@ -37,7 +37,7 @@ const mainNavItems: NavItem[] = [
   { label: 'Relatórios', href: '/reports', icon: FileText, feature: 'reports' },
   { label: 'Documentos', href: '/documents', icon: FileCheck, feature: 'signature' },
   { label: 'Planilhas', href: '/sheets', icon: Table2 },
-  { label: 'Gerador Excel', href: '/planilhas', icon: FileSpreadsheet },
+  { label: 'Gerar planilha Pronta', href: '/planilhas', icon: FileSpreadsheet },
 ];
 
 const toolsNavItems: NavItem[] = [
