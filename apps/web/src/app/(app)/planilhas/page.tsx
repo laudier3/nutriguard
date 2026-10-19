@@ -151,8 +151,14 @@ export default function GeradorPlanilhas() {
     }
   };
 
-  const nomeArquivo = (modelo: Modelo, formato: Formato) =>
-    `${NOMES_ARQUIVO[modelo]}.${formato}`;
+  // Nome do download com data e hora — cada geração baixa um arquivo
+  // diferente, sem risco de confundir com um PDF antigo de mesmo nome.
+  const nomeArquivo = (modelo: Modelo, formato: Formato) => {
+    const agora = new Date();
+    const dois = (n: number) => String(n).padStart(2, '0');
+    const carimbo = `${agora.getFullYear()}${dois(agora.getMonth() + 1)}${dois(agora.getDate())}-${dois(agora.getHours())}${dois(agora.getMinutes())}`;
+    return `${NOMES_ARQUIVO[modelo]}-${carimbo}.${formato}`;
+  };
 
   const baixarBlob = (blob: Blob, nome: string) => {
     const url = window.URL.createObjectURL(blob);

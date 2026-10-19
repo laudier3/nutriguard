@@ -1014,29 +1014,68 @@ function largurasDasColunas(
     }
     larguras.push(Math.min(Math.max(maior * charMm + 3, 10), 70));
   }
-  const total = larguras.reduce((a, b) => a + b, 0);
-  if (total > larguraUtil) {
+  // Encolhe proporcionalmente até caber na largura útil da página; se ainda
+  // assim estourar (muitas colunas), repete sem o piso de 6 mm.
+  const reduzirAte = (limite: number, minimo: number): number => {
+    const total = larguras.reduce((a, b) => a + b, 0);
+    if (total <= limite) return total;
+    const fator = limite / total;
+    for (let i = 0; i < larguras.length; i++) {
+      larguras[i] = Math.max(minimo, larguras[i] * fator);
+    }
+    return larguras.reduce((a, b) => a + b, 0);
+  };
+  let total = reduzirAte(larguraUtil, 6);
+  if (total > larguraUtil) total = reduzirAte(larguraUtil, 2.5);
+
+  // A tabela ocupa exatamente a largura útil: cresce as colunas
+  // proporcionalmente quando sobra espaço (sem isso o autotable registra
+  // aviso de largura e deixa a tabela encostada à esquerda).
+  if (total > 0 && total < larguraUtil) {
     const fator = larguraUtil / total;
     for (let i = 0; i < larguras.length; i++) {
-      larguras[i] = Math.max(6, larguras[i] * fator);
+      larguras[i] *= fator;
     }
   }
   return larguras;
 }
 
-/** Devolve o data URL da primeira imagem (logo) do workbook, se houver. */
+/**
+ * Devolve o data URL da primeira imagem (logo) do workbook, se houver.
+ * O formato é detectado pelos bytes (magic numbers), não pela extensão,
+ * e workbooks carregados de um xlsx (edição no app) trazem a mídia em
+ * `buffer`, não em `base64` — os dois são aceitos.
+ */
 function obterLogoDataUrl(workbook: ExcelJS.Workbook): string | null {
   for (const ws of workbook.worksheets) {
     for (const img of ws.getImages()) {
       try {
         const media = workbook.getImage(Number(img.imageId)) as
-          | { extension?: string; base64?: string }
+          | { extension?: string; base64?: string; buffer?: Buffer }
           | undefined;
-        if (!media?.base64) continue;
-        const ext = (media.extension ?? 'png').toLowerCase();
-        if (ext === 'gif') continue; // jsPDF não renderiza GIF
-        const mime = ext === 'jpeg' || ext === 'jpg' ? 'jpeg' : 'png';
-        return `data:image/${mime};base64,${media.base64}`;
+        let base64 = media?.base64;
+        if (!base64 && media?.buffer) {
+          base64 = media.buffer.toString('base64');
+        }
+        if (!base64) continue;
+        const bytes = Buffer.from(base64, 'base64');
+        let mime: 'jpeg' | 'png' | 'webp' | null = null;
+        if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+          mime = 'jpeg';
+        } else if (
+          bytes.length > 8 &&
+          bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+        ) {
+          mime = 'png';
+        } else if (
+          bytes.length > 12 &&
+          bytes.toString('latin1', 0, 4) === 'RIFF' &&
+          bytes.toString('latin1', 8, 12) === 'WEBP'
+        ) {
+          mime = 'webp';
+        }
+        if (!mime) continue; // formato sem suporte no PDF — segue sem logo
+        return `data:image/${mime};base64,${base64}`;
       } catch {
         // segue para a próxima imagem
       }
@@ -1079,35 +1118,48 @@ export async function gerarPdfDeWorkbook(workbook: ExcelJS.Workbook): Promise<Bu
       const larguraUtil = pageWidth - margin * 2;
       const larguras = largurasDasColunas(grid.linhas, grid.colunas, fontSize, larguraUtil);
 
-      // Faixa de título (azul-marinho, como na planilha) + logo à direita
+      // Faixa de título (azul-marinho, como na planilha) em toda a largura útil
       const faixaY = margin;
       const faixaAltura = 10;
-      let faixaLargura = larguraUtil;
+      doc.setFillColor(27, 54, 93);
+      doc.rect(margin, faixaY, larguraUtil, faixaAltura, 'F');
+
+      // Logo à direita, dentro da faixa, sobre um fundo branco — assim
+      // logos claros ou transparentes continuam visíveis.
+      let espacoDoLogo = 0;
       if (logoDataUrl) {
         const logoW = 26;
         const logoH = 9;
+        const logoX = pageWidth - margin - logoW;
+        const logoY = faixaY + (faixaAltura - logoH) / 2;
         try {
+          doc.setFillColor(255, 255, 255);
+          doc.roundedRect(logoX - 1.5, logoY - 1.5, logoW + 3, logoH + 3, 1, 1, 'F');
           doc.addImage(
             logoDataUrl,
-            logoDataUrl.includes('data:image/jpeg') ? 'JPEG' : 'PNG',
-            pageWidth - margin - logoW,
-            faixaY + (faixaAltura - logoH) / 2,
+            logoDataUrl.includes('data:image/jpeg')
+              ? 'JPEG'
+              : logoDataUrl.includes('data:image/webp')
+                ? 'WEBP'
+                : 'PNG',
+            logoX,
+            logoY,
             logoW,
             logoH,
           );
-          faixaLargura = larguraUtil - logoW - 4;
+          espacoDoLogo = logoW + 4;
         } catch {
           // logo inválida — segue sem ela
         }
       }
-      doc.setFillColor(27, 54, 93);
-      doc.rect(margin, faixaY, faixaLargura, faixaAltura, 'F');
-      const titulo = String(ws.getCell('A1').text ?? '').trim();
+
+      const titulo = String(ws.getCell('A1').text ?? '').trim() || ws.name || '';
       if (titulo) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(13);
         doc.setTextColor(255, 255, 255);
-        doc.text(titulo, margin + faixaLargura / 2, faixaY + faixaAltura / 2, {
+        // Centraliza o título na área restante (descontando o logo)
+        doc.text(titulo, margin + (larguraUtil - espacoDoLogo) / 2, faixaY + faixaAltura / 2, {
           align: 'center',
           baseline: 'middle',
         });
@@ -1131,7 +1183,9 @@ export async function gerarPdfDeWorkbook(workbook: ExcelJS.Workbook): Promise<Bu
         margin: { left: margin, right: margin },
         styles: {
           fontSize,
-          cellPadding: 0.6,
+          // Em fontes bem pequenas o preenchimento domina a altura — reduz
+          // junto para o conteúdo caber em uma página por aba.
+          cellPadding: fontSize < 5.5 ? 0.3 : 0.6,
           // Altura mínima acompanha a fonte para o encaixe em uma página funcionar
           minCellHeight: Math.max(2.8, fontSize * 0.3528 + 1.1),
           valign: 'middle',
@@ -1152,10 +1206,16 @@ export async function gerarPdfDeWorkbook(workbook: ExcelJS.Workbook): Promise<Bu
   // Encolhe a fonte até cada aba caber em uma página (máximo de tentativas)
   let fontSize = 7;
   let doc = render(fontSize);
-  for (let tentativa = 0; tentativa < 12 && doc.getNumberOfPages() > abas.length; tentativa++) {
-    if (fontSize <= 4.5) break;
+  for (let tentativa = 0; tentativa < 20 && doc.getNumberOfPages() > abas.length; tentativa++) {
+    if (fontSize <= 4) break;
     fontSize -= 0.25;
     doc = render(fontSize);
+  }
+
+  // Garantia final: uma página por aba, nunca mais. Páginas excedentes
+  // (sobra de conteúdo ou páginas em branco) são descartadas.
+  while (doc.getNumberOfPages() > abas.length) {
+    doc.deletePage(doc.getNumberOfPages());
   }
 
   const out = doc.output('arraybuffer');
