@@ -35,6 +35,26 @@ const token = login.data?.accessToken ?? login.data?.token ?? login.data?.access
 ok('token presente', !!token);
 if (!token) { console.log('Abortando: sem token'); process.exit(1); }
 
+// Limpa resíduos de execuções anteriores ABORTADAS (o cleanup do final não
+// roda se o script morre no meio — a geração com as mesmas datas daria 409
+// em cascata). Escopo: planilhas do smoke (unitName "Cozinha Central") na
+// empresa do admin — nunca toca dados reais de usuários.
+{
+  const { createRequire } = await import('node:module');
+  const reqApi = createRequire('/home/hk/projetos/nutriguard/apps/api/package.json');
+  const { PrismaClient } = reqApi('@prisma/client');
+  const prisma = new PrismaClient();
+  const adminUser = await prisma.user.findUnique({ where: { email: 'admin@nutriguards.com.br' } });
+  const removed = await prisma.sheet.deleteMany({
+    where: {
+      unitName: 'Cozinha Central',
+      ...(adminUser?.companyId ? { companyId: adminUser.companyId } : {}),
+    },
+  });
+  if (removed.count) console.log(`  cleanup prévio: ${removed.count} planilha(s) de execuções abortadas removidas`);
+  await prisma.$disconnect();
+}
+
 // ── 2. Catálogo de modelos ────────────────────────────────────────────
 const catalog = await api('GET', '/sheets/templates', { token });
 ok('catálogo 200', catalog.status === 200, `status ${catalog.status}`);
@@ -153,7 +173,10 @@ for (const fmt of ['xlsx', 'pdf', 'csv']) {
   ok(`export ${fmt}: 200 e não vazio`, exp.status === 200 && size > 1000, `${size} bytes`);
   if (exp.status === 200) {
     const f = `/tmp/nutriguard-smoke/export-${fmt}.${fmt}`;
-    const { writeFileSync } = await import('node:fs');
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    // o diretório pode não existir (ex.: /tmp limpo no boot) — sem ele o
+    // writeFileSync lança ENOENT e o cleanup do final nunca roda
+    mkdirSync('/tmp/nutriguard-smoke', { recursive: true });
     writeFileSync(f, Buffer.from(exp.data));
     if (fmt === 'csv') {
       const text = Buffer.from(exp.data).toString('utf8');

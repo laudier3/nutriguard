@@ -145,7 +145,7 @@ export async function POST(request: NextRequest) {
   // Monta o workbook uma única vez e exporta no formato pedido — o mesmo
   // conteúdo em todos os formatos (xlsx, csv e pdf).
   let salvo = false;
-  let filename = `${NOMES[modeloEscolhedo]}.${formato}`;
+  const filename = `${NOMES[modeloEscolhedo]}.${formato}`;
   let buffer: Buffer;
   try {
     const workbook = await montarWorkbook(params);

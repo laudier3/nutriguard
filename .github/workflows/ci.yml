@@ -7,6 +7,26 @@ on:
     branches: [main, master]
 
 jobs:
+  # ===================================================================
+  # Varredura de segredos no código — nenhuma chave pode ENTRAR no repo.
+  # O --log-opts limita a varredura aos últimos 200 commits: o histórico
+  # antigo ainda contém uma chave Stripe vazada (auditoria C1), pendente
+  # de rotação + purga. Após o `git filter-repo`, remova o --log-opts
+  # para varrer o histórico inteiro.
+  # ===================================================================
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks (últimos 200 commits)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --log-opts="-n 200" --no-banner --exit-code 1
+
   lint-and-test:
     runs-on: ubuntu-latest
 
@@ -35,6 +55,14 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+    env:
+      DATABASE_URL: postgresql://nutriguard:nutriguard_test@localhost:5432/nutriguard_test
+      DATABASE_URL_TEST: postgresql://nutriguard:nutriguard_test@localhost:5432/nutriguard_test
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: test-secret
+      JWT_REFRESH_SECRET: test-refresh-secret
+      NODE_ENV: test
+
     steps:
       - uses: actions/checkout@v4
 
@@ -48,27 +76,30 @@ jobs:
 
       - name: Generate Prisma client
         run: cd apps/api && npx prisma generate
-        env:
-          DATABASE_URL: postgresql://nutriguard:nutriguard_test@localhost:5432/nutriguard_test
 
-      - name: Run database migrations
-        run: cd apps/api && npx prisma db push --skip-generate
-        env:
-          DATABASE_URL: postgresql://nutriguard:nutriguard_test@localhost:5432/nutriguard_test
+      - name: Apply database migrations
+        run: cd apps/api && npx prisma migrate deploy
 
-      - name: Lint
-        run: npm run lint || true
+      - name: Lint API
+        run: cd apps/api && npx eslint "{src,test}/**/*.ts"
+
+      - name: Lint Web
+        run: cd apps/web && npx next lint
 
       - name: Type check API
-        run: cd apps/api && npx tsc --noEmit || true
+        run: cd apps/api && npx tsc --noEmit
 
-      - name: Run tests
-        run: cd apps/api && npm test || true
-        env:
-          DATABASE_URL: postgresql://nutriguard:nutriguard_test@localhost:5432/nutriguard_test
-          REDIS_URL: redis://localhost:6379
-          JWT_SECRET: test-secret
-          JWT_REFRESH_SECRET: test-refresh-secret
+      - name: Type check Web
+        run: cd apps/web && npx tsc --noEmit
+
+      - name: Unit tests API
+        run: cd apps/api && npm test
+
+      - name: Unit tests Web (vitest)
+        run: cd apps/web && npm test
+
+      - name: E2E tests API
+        run: cd apps/api && npm run test:e2e
 
   build:
     needs: lint-and-test

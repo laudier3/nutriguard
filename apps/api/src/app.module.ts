@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
+import { THROTTLERS } from './config/throttler.config';
 import { ConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { CommonModule } from './common/common.module';
@@ -38,16 +39,9 @@ import { PatientsModule } from './modules/patients/patients.module';
 @Module({
   imports: [
     ConfigModule,
-    // Rate limiting global (por IP): 'default' é o teto geral aplicado a toda
-    // rota pelo APP_GUARD; 'auth' é o limitador estrito de rotas de autenticação
-    // (login/registro/2FA/senha). Rotas específicas podem apertar via @Throttle.
-    // Em testes (NODE_ENV=test) o limitador é desligado — as suítes e2e fazem
-    // centenas de requisições do mesmo IP e o comportamento de limite é coberto
-    // pelos testes unitários do Throttler.
-    ThrottlerModule.forRoot([
-      { name: 'default', ttl: 60_000, limit: 300, skipIf: () => process.env.NODE_ENV === 'test' },
-      { name: 'auth', ttl: 60_000, limit: 10, skipIf: () => process.env.NODE_ENV === 'test' },
-    ]),
+    // Rate limiting global (por IP) — contrato em config/throttler.config.ts:
+    // UM único limitador; rotas sensíveis apertam via @Throttle({ default }).
+    ThrottlerModule.forRoot(THROTTLERS),
     DatabaseModule,
     CommonModule,
     // Agendadores: lembretes de água (push), expiração de assinaturas PAST_DUE

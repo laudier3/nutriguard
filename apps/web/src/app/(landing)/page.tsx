@@ -18,7 +18,8 @@ import {
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import Footer from '@/components/features/footer';
-import { cn, getInitials, getFileViewUrl } from '@/lib/utils';
+import { cn, getInitials } from '@/lib/utils';
+import { useFileViewUrl } from '@/hooks/use-file-view-url';
 import { useAuth } from '@/stores/auth-store';
 
 // ── Data ────────────────────────────────────────────────────────────────────
@@ -314,6 +315,7 @@ export default function LandingPage() {
   const heroOpacity = useTransform(scrollY, [0, 300], [1, 0]);
   const heroScale = useTransform(scrollY, [0, 300], [1, 0.95]);
   const { user, isAuthenticated } = useAuth();
+  const avatarUrl = useFileViewUrl(user?.avatar);
   const router = useRouter();
 
   return (
@@ -344,8 +346,8 @@ export default function LandingPage() {
                   className="flex items-center justify-center w-9 h-9 rounded-lg gradient-brand text-white text-xs font-bold shadow-md hover:shadow-lg transition-all duration-200 overflow-hidden"
                   title="Ir para Dashboard"
                 >
-                  {user.avatar ? (
-                    <img src={getFileViewUrl(user.avatar)!} alt={user.name} className="w-full h-full object-cover" />
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt={user.name} className="w-full h-full object-cover" />
                   ) : (
                     getInitials(user.name)
                   )}

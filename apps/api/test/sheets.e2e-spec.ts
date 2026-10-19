@@ -17,7 +17,12 @@ import { AppModule } from '../src/app.module';
 import { hashToken } from '../src/common/utils/token-hash.util';
 
 const prisma = new PrismaClient();
-const RUN = `e2e-${Date.now()}`;
+// Marcador próprio da suíte. NUNCA use filtros amplos (ex.: contains 'e2e-')
+// para limpar resíduos: as suítes rodam em PARALELO no mesmo banco de teste
+// e uma limpeza ampla apaga usuários/sessões das outras suítes no meio da
+// execução (regressão real: patients recebia 401 "sessão encerrada").
+const MARK = 'e2e-sheets-';
+const RUN = `${MARK}${Date.now()}`;
 
 interface TestUser {
   token: string;
@@ -67,14 +72,14 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   let clientB: TestUser;
 
   beforeAll(async () => {
-    // limpa resíduos de execuções anteriores do mesmo padrão
+    // limpa resíduos de execuções anteriores DESTA suíte (marcador MARK)
     await prisma.auditLog.deleteMany({ where: { resource: 'sheets' } });
-    await prisma.session.deleteMany({ where: { user: { email: { contains: 'e2e-' } } } });
+    await prisma.session.deleteMany({ where: { user: { email: { contains: MARK } } } });
     await prisma.sheetShare.deleteMany({});
     await prisma.sheetVersion.deleteMany({});
     await prisma.sheet.deleteMany({});
-    await prisma.user.deleteMany({ where: { email: { contains: 'e2e-' } } });
-    await prisma.company.deleteMany({ where: { slug: { startsWith: 'e2e-' } } });
+    await prisma.user.deleteMany({ where: { email: { contains: MARK } } });
+    await prisma.company.deleteMany({ where: { slug: { startsWith: MARK } } });
 
     companyA = await createCompany('a');
     companyB = await createCompany('b');

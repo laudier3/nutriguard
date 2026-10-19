@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { getInitials, getFileViewUrl } from '@/lib/utils';
+import { getInitials } from '@/lib/utils';
+import { useFileViewUrl } from '@/hooks/use-file-view-url';
 import { uploadApi, usersApi } from '@/lib/api-services';
 
 const profileSchema = z.object({
@@ -88,7 +89,7 @@ export default function ProfileSettingsPage() {
     }
   };
 
-  const avatarUrl = getFileViewUrl(user?.avatar);
+  const avatarUrl = useFileViewUrl(user?.avatar);
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto space-y-6">

@@ -34,11 +34,12 @@ import {
   useRemoveChecklist,
 } from '@/hooks/use-clients';
 import { useChecklists } from '@/hooks/use-checklists';
-import { cn, getInitials, formatCnpj, formatCpf, formatPhone, formatCurrency, getFileViewUrl } from '@/lib/utils';
+import { cn, getInitials, formatCnpj, formatCpf, formatPhone, formatCurrency } from '@/lib/utils';
 import { useAuth } from '@/stores/auth-store';
 import { hasFeature } from '@/lib/access-control';
 import { Input } from '@/components/ui/input';
 import { uploadApi } from '@/lib/api-services';
+import { api } from '@/lib/api';
 import { toast } from 'sonner';
 import { useDeleteInspection, useStartInspection } from '@/hooks/use-inspections';
 
@@ -97,6 +98,38 @@ export default function ClientDetailPage() {
   const [uploadPreview, setUploadPreview] = useState<{ file: File; preview: string } | null>(null);
   const [inspectionToDelete, setInspectionToDelete] = useState<string | null>(null);
 
+  const inspections = history?.inspections || client?.inspections || [];
+  const contracts = client?.contracts || [];
+  const clientFiles = files || client?.files || [];
+  const contacts = client?.contacts || [];
+
+  // ── URLs de visualização dos arquivos (bucket privado) ──────────────
+  // A API autenticada emite URLs assinadas por chave; pré-buscamos todas
+  // de uma vez para os thumbnails e links. Declarado ANTES do early return
+  // de erro (hooks incondicionais — react-hooks/rules-of-hooks).
+  const [fileViewUrls, setFileViewUrls] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    if (!clientFiles.length) return;
+    let cancelled = false;
+    Promise.all(
+      clientFiles.map(async (f: any) => {
+        const raw = f.url;
+        if (!raw || raw.startsWith('http://') || raw.startsWith('https://')) return [raw, raw] as const;
+        try {
+          const { data } = await api.get('/upload/view-url', { params: { key: raw } });
+          return [raw, (data?.url ?? null) as string | null] as const;
+        } catch {
+          return [raw, null] as const;
+        }
+      }),
+    ).then((pairs) => {
+      if (!cancelled) setFileViewUrls(Object.fromEntries(pairs));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientFiles]);
+
   if (error && !isLoading) {
     return (
       <ErrorState
@@ -107,10 +140,6 @@ export default function ClientDetailPage() {
     );
   }
 
-  const inspections = history?.inspections || client?.inspections || [];
-  const contracts = client?.contracts || [];
-  const clientFiles = files || client?.files || [];
-  const contacts = client?.contacts || [];
   const addressParts = [client?.street, client?.number, client?.complement, client?.neighborhood, client?.city && client?.state ? `${client.city} - ${client.state}` : '', client?.zipCode].filter(Boolean);
 
   // ── Gerar Relatório com validação de plano ──────────────────────────
@@ -586,7 +615,9 @@ export default function ClientDetailPage() {
                       {clientFiles.map((file: any) => {
                         const isImage = file.mimeType?.startsWith('image/') || file.type === 'image';
                         const isVideo = file.mimeType?.startsWith('video/') || file.type === 'video';
-                        const fileUrl = file.url?.startsWith('http') ? file.url : getFileViewUrl(file.url);
+                        const fileUrl =
+                          fileViewUrls[file.url] ??
+                          (file.url?.startsWith('http') ? file.url : undefined);
                         return (
                         <div
                           key={file.id}

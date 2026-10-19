@@ -13,6 +13,7 @@ import {
   Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse, type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFileViewUrl } from '@/hooks/use-file-view-url';
 import { useAuth } from '@/stores/auth-store';
 import { useMobileSidebar } from '@/stores/mobile-sidebar-store';
 import { hasFeature, hasPaidPlan } from '@/lib/access-control';
@@ -64,12 +65,25 @@ const bottomNavItems: NavItem[] = [
 export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+  const logoUrl = useFileViewUrl(companyLogo);
   const [helpOpen, setHelpOpen] = useState(false);
   const pathname = usePathname();
   const { user } = useAuth();
   const { setOpen: setMobileOpen } = useMobileSidebar();
 
   const isAdmin = user?.role === 'SUPER_ADMIN';
+
+  // Fetch company logo — declarado ANTES do early return do CLIENT:
+  // hooks devem rodar incondicionalmente (regra react-hooks/rules-of-hooks).
+  // O guard de role preserva o comportamento: CLIENT não busca logo.
+  useEffect(() => {
+    if (!user?.companyId || user?.role === 'CLIENT') return;
+    import('@/lib/api-services').then(({ companiesApi }) => {
+      companiesApi.getProfile().then(({ data }: any) => {
+        if (data?.logo) setCompanyLogo(data.logo);
+      }).catch(() => {});
+    });
+  }, [user?.companyId, user?.role]);
 
   // Paciente (role CLIENT): sidebar mínima — somente o portal dele
   if (user?.role === 'CLIENT') {
@@ -132,16 +146,6 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       </motion.aside>
     );
   }
-
-  // Fetch company logo
-  useEffect(() => {
-    if (!user?.companyId) return;
-    import('@/lib/api-services').then(({ companiesApi }) => {
-      companiesApi.getProfile().then(({ data }: any) => {
-        if (data?.logo) setCompanyLogo(data.logo);
-      }).catch(() => {});
-    });
-  }, [user?.companyId]);
 
   const renderNavSection = (title: string, items: NavItem[]) => {
     const features = user?.plan?.features;
@@ -230,9 +234,9 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         'flex items-center h-16 border-b border-border px-4',
         collapsed && !mobile ? 'justify-center' : 'gap-3',
       )}>
-        {companyLogo ? (
+        {logoUrl ? (
           <img
-            src={`/api/v1/upload/view?key=${encodeURIComponent(companyLogo)}`}
+            src={logoUrl}
             alt="Logo"
             className="w-9 h-9 rounded-lg object-cover flex-shrink-0"
           />

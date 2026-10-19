@@ -44,8 +44,8 @@ function usePlanGate() {
     // SUPER_ADMIN has access to everything — skip plan gate
     if (user.role === 'SUPER_ADMIN') return;
 
-    const module = pathname.replace(/^\//, '').split('/')[0];
-    const access = MODULE_ACCESS[module];
+    const moduleName = pathname.replace(/^\//, '').split('/')[0];
+    const access = MODULE_ACCESS[moduleName];
     if (!access || access.always) return;
 
     // Módulo exclusivo de plano pago (ex.: Gerar Planilha Pronta)
@@ -59,8 +59,8 @@ function usePlanGate() {
 
     const features = user.plan?.features;
     const planSlug = user.plan?.slug;
-    if (!hasFeature(features, module, undefined, planSlug)) {
-      const featureName = access.feature ? getFeatureLabel(access.feature) : module;
+    if (!hasFeature(features, moduleName, undefined, planSlug)) {
+      const featureName = access.feature ? getFeatureLabel(access.feature) : moduleName;
       toast.error(`O módulo "${featureName}" requer um plano superior.`, { id: 'plan-gate' });
       router.replace('/subscriptions/plans');
     }

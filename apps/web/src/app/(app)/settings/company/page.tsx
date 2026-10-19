@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { validateCnpj, formatCnpjInput, getFileViewUrl } from '@/lib/utils';
+import { validateCnpj, formatCnpjInput } from '@/lib/utils';
+import { useFileViewUrl } from '@/hooks/use-file-view-url';
 import { companiesApi, uploadApi } from '@/lib/api-services';
 import { useAuth } from '@/stores/auth-store';
 import { useQueryClient } from '@tanstack/react-query';
@@ -35,6 +36,7 @@ export default function CompanySettingsPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [generatingLogo, setGeneratingLogo] = useState(false);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+  const logoUrl = useFileViewUrl(companyLogo);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const lastFetchedCnpj = useRef('');
   const lastFetchedCep = useRef('');
@@ -331,9 +333,9 @@ export default function CompanySettingsPage() {
       <Card>
         <CardContent className="p-4 md:p-6 flex items-center gap-4 md:gap-6">
           <div className="relative flex-shrink-0">
-            {companyLogo ? (
+            {logoUrl ? (
               <img
-                src={getFileViewUrl(companyLogo)!}
+                src={logoUrl}
                 alt="Logo da empresa"
                 className="w-20 h-20 rounded-2xl object-cover"
               />

@@ -18,7 +18,8 @@ import {
 import { useAuth } from "@/stores/auth-store";
 import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
 import { GlobalSearch } from "@/components/shared/global-search";
-import { cn, getInitials, getFileViewUrl } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
+import { useFileViewUrl } from "@/hooks/use-file-view-url";
 
 const ROLE_LABELS: Record<string, string> = {
   OWNER: "Proprietário",
@@ -34,6 +35,7 @@ export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { user, logout } = useAuth();
+  const avatarUrl = useFileViewUrl(user?.avatar);
   const { theme, setTheme } = useTheme();
   const router = useRouter();
 
@@ -117,9 +119,9 @@ export function Header() {
             data-no-loading
           >
             <div className="flex items-center justify-center w-8 h-8 rounded-lg gradient-brand text-white text-xs font-bold overflow-hidden">
-              {user?.avatar ? (
+              {avatarUrl && user ? (
                 <img
-                  src={getFileViewUrl(user.avatar)!}
+                  src={avatarUrl}
                   alt={user.name}
                   className="w-full h-full object-cover"
                 />

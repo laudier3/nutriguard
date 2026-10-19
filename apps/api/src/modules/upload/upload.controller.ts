@@ -1,16 +1,16 @@
 import {
-  Controller, Post, Get, Delete, Param, Body, Query, Res,
+  Controller, Post, Get, Delete, Param, Body, Query,
   UseGuards, UseInterceptors, UploadedFile, UploadedFiles,
 } from '@nestjs/common';
-import { Response } from 'express';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { UploadService } from './upload.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { Public } from '../../common/decorators/public.decorator';
 import { FREE_PLAN_FEATURES } from '../../common/constants/free-plan';
+import { assertSafeObjectKey } from './upload-allowlist';
+import { SignedUrlDto, UploadUrlDto } from './dto/upload-url.dto';
 
 @ApiTags('Upload')
 @ApiBearerAuth()
@@ -22,12 +22,21 @@ export class UploadController {
     private readonly limits: PlanLimitsService,
   ) {}
 
-  @Public()
-  @Get('view')
-  @ApiOperation({ summary: 'Obter URL de visualização assinada para um arquivo (público)' })
-  async viewFile(@Query('key') key: string, @Res() res: Response) {
-    const url = await this.uploadService.getSignedUrl(key, 3600);
-    return res.redirect(url);
+  // =================================================================
+  // VISUALIZAÇÃO (autenticada — auditoria A3)
+  //
+  // O antigo `GET /upload/view?key=` era público e assinava URL de
+  // leitura para QUALQUER chave. Agora a URL assinada só é emitida para
+  // o dono da chave (prefixo `{companyId}/`), com validade limitada.
+  // `<img>` não envia header de auth, então o web busca a URL assinada
+  // por aqui (hook useFileViewUrl) antes de renderizar.
+  // =================================================================
+
+  @Get('view-url')
+  @ApiOperation({ summary: 'URL assinada de visualização de um arquivo da própria empresa' })
+  async viewUrl(@Query('key') key: string, @CurrentUser() user: JwtPayload) {
+    this.uploadService.assertKeyOwnedByCompany(key, user?.companyId);
+    return { url: await this.uploadService.getSignedUrl(key, 3600) };
   }
 
   @Post('file')
@@ -40,7 +49,7 @@ export class UploadController {
     @CurrentUser() user?: JwtPayload,
   ) {
     await this.checkStorageLimit(user, file?.size || 0);
-    return this.uploadService.uploadFile(file, folder);
+    return this.uploadService.uploadFile(file, folder, user?.companyId ?? undefined);
   }
 
   @Post('files')
@@ -53,7 +62,7 @@ export class UploadController {
   ) {
     const totalSize = files?.reduce((sum, f) => sum + f.size, 0) || 0;
     await this.checkStorageLimit(user, totalSize);
-    return this.uploadService.uploadMultiple(files, folder);
+    return this.uploadService.uploadMultiple(files, folder, user?.companyId ?? undefined);
   }
 
   private async checkStorageLimit(user: JwtPayload | undefined, incomingSize: number) {
@@ -78,14 +87,16 @@ export class UploadController {
   }
 
   @Delete('file/:key')
-  @ApiOperation({ summary: 'Remover arquivo' })
-  async deleteFile(@Param('key') key: string) {
+  @ApiOperation({ summary: 'Remover arquivo da própria empresa' })
+  async deleteFile(@Param('key') key: string, @CurrentUser() user: JwtPayload) {
+    this.uploadService.assertKeyOwnedByCompany(key, user?.companyId);
     return this.uploadService.deleteFile(key);
   }
 
   @Post('signed-url')
-  @ApiOperation({ summary: 'Gerar URL assinada para download' })
-  async getSignedUrl(@Body() body: { key: string; expiresIn?: number }) {
+  @ApiOperation({ summary: 'Gerar URL assinada para download (própria empresa, máx. 1h)' })
+  async getSignedUrl(@Body() body: SignedUrlDto, @CurrentUser() user: JwtPayload) {
+    this.uploadService.assertKeyOwnedByCompany(body.key, user?.companyId);
     return {
       url: await this.uploadService.getSignedUrl(body.key, body.expiresIn),
     };
@@ -94,13 +105,23 @@ export class UploadController {
   @Post('upload-url')
   @ApiOperation({ summary: 'Gerar URL assinada para upload direto (envie `size` em bytes para validar o limite de storage)' })
   async getUploadUrl(
-    @Body() body: { key: string; contentType: string; size?: number },
+    @Body() body: UploadUrlDto,
     @CurrentUser() user?: JwtPayload,
   ) {
     await this.checkStorageLimit(user, body.size || 0);
+
+    // Prefixo `{companyId}/` aplicado NO SERVIDOR (auditoria A4): o
+    // cliente nunca escolhe a chave final — o objeto gravado nasce
+    // dentro do namespace da empresa do usuário.
+    let key = body.key;
+    assertSafeObjectKey(key);
+    if (user?.companyId && !key.startsWith(`${user.companyId}/`)) {
+      key = `${user.companyId}/${key}`;
+    }
+
     return {
-      url: await this.uploadService.getUploadSignedUrl(body.key, body.contentType),
-      key: body.key,
+      url: await this.uploadService.getUploadSignedUrl(key, body.contentType),
+      key,
     };
   }
 }

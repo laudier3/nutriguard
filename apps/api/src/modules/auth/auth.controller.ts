@@ -38,7 +38,7 @@ import {
 @UseGuards(JwtAuthGuard)
 // Rate limit estrito em todas as rotas de auth (por IP; atrás do nginx o IP real
 // chega via trust proxy). Rotas de alta sensibilidade apertam ainda mais abaixo.
-@Throttle({ auth: { limit: 10, ttl: 60_000 } })
+@Throttle({ default: { limit: 10, ttl: 60_000 } })
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
@@ -220,7 +220,7 @@ export class AuthController {
   @Post('2fa/verify-login')
   @Public()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ auth: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Completar login com 2FA' })
   async completeTwoFactorLogin(
     @Body() dto: TwoFactorLoginDto,

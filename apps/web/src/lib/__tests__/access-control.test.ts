@@ -89,8 +89,8 @@ describe('hasFeature — matriz por plano', () => {
   it('todos os módulos do MODULE_ACCESS respondem sem erro em qualquer plano', () => {
     const plans = [FREE, START, PRO, BUSINESS, ENTERPRISE, undefined];
     for (const plan of plans) {
-      for (const module of Object.keys(MODULE_ACCESS)) {
-        expect(typeof hasFeature(plan as any, module, 'ADMIN', 'start')).toBe('boolean');
+      for (const moduleName of Object.keys(MODULE_ACCESS)) {
+        expect(typeof hasFeature(plan as any, moduleName, 'ADMIN', 'start')).toBe('boolean');
       }
     }
   });

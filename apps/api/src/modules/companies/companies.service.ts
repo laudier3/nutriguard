@@ -184,6 +184,7 @@ export class CompaniesService {
       'logo-gerado.png',
       'logos',
       'image/png',
+      companyId, // prefixo {companyId}/ no namespace do bucket (auditoria A4)
     );
 
     await this.prisma.company.update({

@@ -1,4 +1,5 @@
 import { PrismaClient, UserRole, SubscriptionPlan, BillingCycle } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -250,9 +251,15 @@ async function main() {
 
   // ===================================================================
   // SUPER ADMIN USER
+  //
+  // Senha via ADMIN_SEED_PASSWORD (use em dev/testes). Sem a variável,
+  // uma senha aleatória é gerada e exibida UMA vez — o re-seed a rotaciona
+  // (auditoria: nunca mais senha fixa em produção).
   // ===================================================================
 
-  const adminPassword = await bcrypt.hash('Admin@123', 12);
+  const fromEnv = process.env.ADMIN_SEED_PASSWORD;
+  const adminPasswordPlain = fromEnv || randomBytes(16).toString('base64url');
+  const adminPassword = await bcrypt.hash(adminPasswordPlain, 12);
   const admin = await prisma.user.upsert({
     where: { email: 'admin@nutriguards.com.br' },
     create: {
@@ -263,9 +270,14 @@ async function main() {
       status: 'ACTIVE',
       emailVerified: true,
     },
-    update: {},
+    // rotação forçada a cada seed — a senha ativa é sempre a do ambiente
+    update: { passwordHash: adminPassword },
   });
-  console.log(`✅ Admin user: ${admin.email} (password: Admin@123)`);
+  console.log(
+    fromEnv
+      ? `✅ Admin user: ${admin.email} (senha definida por ADMIN_SEED_PASSWORD)`
+      : `✅ Admin user: ${admin.email} (senha gerada: ${adminPasswordPlain} — guarde, será rotacionada no próximo seed)`,
+  );
 
   // ===================================================================
   // ADMIN COMPANY (SUPER_ADMIN precisa de empresa para usar os módulos)
@@ -370,7 +382,8 @@ async function main() {
 
   console.log('\n🎉 Seed complete!');
   console.log('─────────────────────────────────');
-  console.log('Admin:  admin@nutriguards.com.br / Admin@123');
+  console.log('Admin:  admin@nutriguards.com.br');
+  console.log(fromEnv ? 'Senha:  definida por ADMIN_SEED_PASSWORD' : `Senha:  ${adminPasswordPlain} (rotacionada no próximo seed)`);
   console.log('─────────────────────────────────');
 }
 

@@ -172,7 +172,7 @@ export async function montarWorkbook({
       ["Pista Quente - Buffet", ["85ºc", "86ºc", "87ºc", "81.3", "80ºc", "86ºc", "87ºc", "86ºc", "81ºc", "86ºc", "81ºc", "", "", ""]]
     ];
 
-    let startRow = 5;
+    const startRow = 5;
     dataT1.forEach(([equipamento, valores], idx) => {
       const r = startRow + idx;
       const row = worksheet.getRow(r);
@@ -349,7 +349,7 @@ export async function montarWorkbook({
       ["Torta Holandesa", ["—", "—", "—", ""]]
     ];
 
-    let startRow = 5;
+    const startRow = 5;
     dataT2.forEach(([item, valores], idx) => {
       const r = startRow + idx;
       worksheet.getRow(r).height = 17;
@@ -569,7 +569,7 @@ function montarBuffetFrioPreenchido(
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
   });
 
-  let startRow = 5;
+  const startRow = 5;
   dataT2Preenchida.forEach(([item, valores], idx) => {
     const r = startRow + idx;
     worksheet.getRow(r).height = 17;
@@ -723,7 +723,7 @@ async function gerarControlePreenchida(
   worksheet.getRow(4).height = 18;
 
   // Matriz de Equipamentos Totalmente Preenchida
-  let startRow = 5;
+  const startRow = 5;
   dataT1Preenchida.forEach(([equipamento, valores], idx) => {
     const r = startRow + idx;
     const row = worksheet.getRow(r);

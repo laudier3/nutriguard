@@ -130,39 +130,3 @@ export function slugify(text: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
 }
-
-/**
- * Converte uma chave de arquivo (ex: "avatars/uuid.jpg") em uma URL de
- * visualização através do proxy da API, que gera uma URL assinada do S3.
- *
- * Se o valor já for uma URL completa (legado), tenta extrair a chave dela.
- * Retorna null se a chave for vazia/inválida.
- */
-export function getFileViewUrl(keyOrUrl: string | null | undefined): string | null {
-  if (!keyOrUrl) return null;
-
-  // Se for uma chave simples (não é URL completa), monta a URL de view
-  if (!keyOrUrl.startsWith('http://') && !keyOrUrl.startsWith('https://')) {
-    return `/api/v1/upload/view?key=${encodeURIComponent(keyOrUrl)}`;
-  }
-
-  // Caso legado: avatar salvo como URL completa do S3/MinIO
-  // Formato: http://host:port/bucket/key
-  try {
-    const parsed = new URL(keyOrUrl);
-    // O pathname tem formato /bucket/key — remove o primeiro segmento (bucket)
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    if (segments.length >= 2) {
-      // Remove o nome do bucket e junta o resto como key
-      const key = segments.slice(1).join('/');
-      if (key) {
-        return `/api/v1/upload/view?key=${encodeURIComponent(key)}`;
-      }
-    }
-  } catch {
-    // Se não conseguir parsear, ignora
-  }
-
-  // Fallback: retorna o valor original (provavelmente não vai funcionar)
-  return keyOrUrl;
-}
