@@ -10,7 +10,7 @@ import { UpgradePlanModal } from '@/components/shared/upgrade-plan-modal';
 import { NavigationProvider } from '@/stores/navigation-store';
 import { MobileSidebarContext } from '@/stores/mobile-sidebar-store';
 import { useAuth } from '@/stores/auth-store';
-import { hasFeature, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
+import { hasFeature, hasPaidPlan, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
 import { shouldRequireCompany } from '@/lib/company-gate';
 import { toast } from 'sonner';
 
@@ -47,6 +47,16 @@ function usePlanGate() {
     const module = pathname.replace(/^\//, '').split('/')[0];
     const access = MODULE_ACCESS[module];
     if (!access || access.always) return;
+
+    // Módulo exclusivo de plano pago (ex.: Gerar Planilha Pronta)
+    if (access.paidOnly) {
+      if (!hasPaidPlan(user.plan, user.role)) {
+        toast.error('Este módulo requer um plano pago.', { id: 'plan-gate' });
+        router.replace('/subscriptions/plans');
+      }
+      return;
+    }
+
     const features = user.plan?.features;
     const planSlug = user.plan?.slug;
     if (!hasFeature(features, module, undefined, planSlug)) {

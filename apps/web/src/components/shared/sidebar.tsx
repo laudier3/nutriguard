@@ -15,7 +15,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/stores/auth-store';
 import { useMobileSidebar } from '@/stores/mobile-sidebar-store';
-import { hasFeature, getFeatureLabel, MODULE_ACCESS } from '@/lib/access-control';
+import { hasFeature, hasPaidPlan } from '@/lib/access-control';
 import { CompanySwitcher } from '@/components/shared/company-switcher';
 import { HelpModal } from '@/components/shared/help-modal';
 
@@ -26,6 +26,8 @@ interface NavItem {
   roles?: string[];
   /** Feature de plano necessária (null = sempre visível) */
   feature?: string | null;
+  /** Exclusivo de planos pagos */
+  paidOnly?: boolean;
 }
 
 const mainNavItems: NavItem[] = [
@@ -37,7 +39,7 @@ const mainNavItems: NavItem[] = [
   { label: 'Relatórios', href: '/reports', icon: FileText, feature: 'reports' },
   { label: 'Documentos', href: '/documents', icon: FileCheck, feature: 'signature' },
   { label: 'Planilhas', href: '/sheets', icon: Table2 },
-  { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet },
+  { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet, paidOnly: true },
 ];
 
 const toolsNavItems: NavItem[] = [
@@ -99,9 +101,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         )}
         <nav className="space-y-0.5">
           {filteredItems.map((item) => {
-            // Verifica acesso pelo plano
+            // Verifica acesso pelo plano (feature flag ou exclusivo de pago)
             const moduleId = item.href.replace(/^\//, '').split('/')[0];
-            const canAccess = !item.feature || hasFeature(features, moduleId, user?.role, planSlug);
+            const canAccess = item.paidOnly
+              ? hasPaidPlan(user?.plan, user?.role)
+              : !item.feature || hasFeature(features, moduleId, user?.role, planSlug);
             const isLocked = !canAccess && user?.role !== 'SUPER_ADMIN';
             const isActive = pathname === item.href || pathname?.startsWith(item.href + '/');
 

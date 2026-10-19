@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasFeature, formatPlanFeature, MODULE_ACCESS } from '../access-control';
+import { hasFeature, hasPaidPlan, formatPlanFeature, MODULE_ACCESS } from '../access-control';
 
 // Features fiéis ao seed (prisma/seed.ts) — matriz por plano
 const FREE = {
@@ -136,5 +136,26 @@ describe('formatPlanFeature — labels PT-BR', () => {
   it('recipes: false (Free) é omitido; número mostra a quantidade', () => {
     expect(formatPlanFeature('recipes', false)).toBeNull();
     expect(formatPlanFeature('recipes', 10)).toBe('10 receitas');
+  });
+});
+
+describe('hasPaidPlan — módulos exclusivos de planos pagos', () => {
+  it('planilhas (Gerar Planilha Pronta) é paidOnly', () => {
+    expect(MODULE_ACCESS.planilhas).toEqual({ feature: null, always: false, paidOnly: true });
+  });
+
+  it('planos pagos têm acesso; Free e sem plano não', () => {
+    expect(hasPaidPlan({ plan: 'START' }, 'CLIENT')).toBe(true);
+    expect(hasPaidPlan({ plan: 'PRO' }, 'ADMIN')).toBe(true);
+    expect(hasPaidPlan({ plan: 'BUSINESS' }, 'CLIENT')).toBe(true);
+    expect(hasPaidPlan({ plan: 'ENTERPRISE' }, 'CLIENT')).toBe(true);
+    expect(hasPaidPlan({ plan: 'FREE' }, 'CLIENT')).toBe(false);
+    expect(hasPaidPlan(null, 'CLIENT')).toBe(false);
+    expect(hasPaidPlan(undefined, 'CLIENT')).toBe(false);
+  });
+
+  it('SUPER_ADMIN contorna o gate de plano pago', () => {
+    expect(hasPaidPlan({ plan: 'FREE' }, 'SUPER_ADMIN')).toBe(true);
+    expect(hasPaidPlan(null, 'SUPER_ADMIN')).toBe(true);
   });
 });

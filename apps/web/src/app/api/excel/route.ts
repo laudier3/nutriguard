@@ -33,10 +33,11 @@ function json(body: unknown, status: number) {
   return Response.json(body, { status });
 }
 
-// Verifica o token de acesso (HS256, mesmo segredo da API) e devolve o id do usuário.
+// Verifica o token de acesso (HS256, mesmo segredo da API) e devolve o id do
+// usuário + se o plano é pago (o plano da assinatura vem no JWT de acesso).
 async function verificarToken(
   request: NextRequest,
-): Promise<{ userId: string } | { erro: Response }> {
+): Promise<{ userId: string; planoPago: boolean } | { erro: Response }> {
   const auth = request.headers.get('authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!token) {
@@ -48,7 +49,11 @@ async function verificarToken(
     if (!userId) {
       return { erro: json({ error: 'Token de acesso inválido.' }, 401) };
     }
-    return { userId };
+    const role = typeof payload.role === 'string' ? payload.role : '';
+    const planLevel = (payload.plan as { plan?: string } | null | undefined)?.plan;
+    const planoPago =
+      role === 'SUPER_ADMIN' || (typeof planLevel === 'string' && planLevel !== 'FREE');
+    return { userId, planoPago };
   } catch {
     return { erro: json({ error: 'Token de acesso inválido ou expirado.' }, 401) };
   }
@@ -83,6 +88,15 @@ export async function POST(request: NextRequest) {
   const auth = await verificarToken(request);
   if ('erro' in auth) return auth.erro;
   const { userId } = auth;
+
+  // Gerar Planilha Pronta é exclusivo de planos pagos
+  // (ver/editar planilhas já salvas continua disponível no GET/PUT).
+  if (!auth.planoPago) {
+    return json(
+      { error: 'O Gerador de Planilha Pronta está disponível apenas para planos pagos.' },
+      403
+    );
+  }
 
   let body: unknown;
   try {

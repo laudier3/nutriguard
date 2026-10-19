@@ -64,6 +64,8 @@ export interface ModuleAccess {
   feature: keyof PlanFeatures | null;
   /** Sempre visível (módulo core)? */
   always: boolean;
+  /** Exclusivo de planos pagos (qualquer plano acima do Free) */
+  paidOnly?: boolean;
 }
 
 export const MODULE_ACCESS: Record<string, ModuleAccess> = {
@@ -75,6 +77,7 @@ export const MODULE_ACCESS: Record<string, ModuleAccess> = {
   reports:         { feature: 'reports',       always: false },
   documents:       { feature: 'signature',     always: false },
   sheets:          { feature: null,            always: true },
+  planilhas:       { feature: null,            always: false, paidOnly: true },
 
   // Ferramentas — bloqueadas por feature flag
   recipes:         { feature: 'recipes',       always: false },
@@ -131,6 +134,22 @@ export function hasFeature(
   if (typeof value === 'string') return value.length > 0 && value !== 'none';
 
   return false;
+}
+
+// ---------------------------------------------------------------------------
+// Helper: módulos exclusivos de planos pagos
+// ---------------------------------------------------------------------------
+
+/**
+ * Acesso restrito a quem tem plano pago: qualquer plano que não seja o Free.
+ * Sem assinatura conta como Free. SUPER_ADMIN contorna (como nas features).
+ */
+export function hasPaidPlan(
+  plan: { plan?: string } | null | undefined,
+  role?: string,
+): boolean {
+  if (role === 'SUPER_ADMIN') return true;
+  return !!plan && plan.plan !== 'FREE';
 }
 
 // ---------------------------------------------------------------------------

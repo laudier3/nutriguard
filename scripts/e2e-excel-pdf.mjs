@@ -31,18 +31,20 @@ if (!token) process.exit(1);
 
 const auth = { authorization: `Bearer ${token}` };
 
+let usandoFallbackDev = false;
 {
   const probe = await fetch(`${WEB}/api/excel`, { headers: auth });
   if (probe.status === 401) {
     const { SignJWT } = await import('jose');
     const devSecret = new TextEncoder().encode('nutriguard-dev-jwt-secret-change-in-production');
-    token = await new SignJWT({ role: 'admin' })
+    token = await new SignJWT({ role: 'admin', plan: { plan: 'BUSINESS', slug: 'business' } })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject('e2e-admin')
       .setIssuedAt()
       .setExpirationTime('10m')
       .sign(devSecret);
     auth.authorization = `Bearer ${token}`;
+    usandoFallbackDev = true;
     ok('fallback token dev assinado (segredos diferentes entre API e web)', true);
   }
 }
@@ -103,6 +105,26 @@ const del = await fetch(`${WEB}/api/excel?key=${encodeURIComponent(pdfItem.key)}
 ok('DELETE 200', del.status === 200, `status ${del.status}`);
 const fonteDepois = await fetch(`${WEB}/api/excel?key=${encodeURIComponent(pdfItem.key)}&fonte=1`, { headers: auth });
 ok('fonte removida junto', fonteDepois.status === 404, `status ${fonteDepois.status}`);
+
+// 8. Plano Free não pode gerar (gate de plano pago) — só no dev, onde o
+// segredo de assinatura é o fallback conhecido; em produção o login real
+// usa o plano da assinatura.
+if (usandoFallbackDev) {
+  const { SignJWT } = await import('jose');
+  const devSecret = new TextEncoder().encode('nutriguard-dev-jwt-secret-change-in-production');
+  const freeToken = await new SignJWT({ role: 'CLIENT', plan: { plan: 'FREE', slug: 'free' } })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject('e2e-free')
+    .setIssuedAt()
+    .setExpirationTime('10m')
+    .sign(devSecret);
+  const freePost = await fetch(`${WEB}/api/excel`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${freeToken}` },
+    body: JSON.stringify({ modeloEscolhedo: 'controle_diario', formato: 'pdf' }),
+  });
+  ok('POST pdf com plano Free → 403', freePost.status === 403, `status ${freePost.status}`);
+}
 
 console.log(failures === 0 ? '\nTUDO OK' : `\n${failures} FALHA(S)`);
 process.exit(failures === 0 ? 0 : 1);
