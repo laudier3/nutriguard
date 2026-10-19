@@ -81,7 +81,6 @@ export default function SheetsPage() {
           description="ativas e encerradas"
           icon={FileSpreadsheet}
           variant="default"
-          collapsible
         />
         <StatCard
           label="Pendentes"
@@ -89,7 +88,6 @@ export default function SheetsPage() {
           description={`${summary?.open ?? 0} aberta(s)`}
           icon={Clock}
           variant="warning"
-          collapsible
         />
         <StatCard
           label="Preenchidas"
@@ -97,7 +95,6 @@ export default function SheetsPage() {
           description={`${summary?.closed ?? 0} encerrada(s)`}
           icon={CheckCircle2}
           variant="success"
-          collapsible
         />
         <StatCard
           label="Não conformidades"
@@ -105,7 +102,6 @@ export default function SheetsPage() {
           description={summary?.withAlerts ? `${summary.withAlerts} planilha(s) com alertas` : 'sem alertas'}
           icon={AlertTriangle}
           variant="destructive"
-          collapsible
         />
       </div>
 

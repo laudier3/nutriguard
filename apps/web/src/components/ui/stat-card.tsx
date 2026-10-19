@@ -13,8 +13,6 @@ interface StatCardProps {
   trend?: { value: string; positive: boolean };
   variant?: 'default' | 'success' | 'warning' | 'destructive' | 'info';
   className?: string;
-  /** Celular: mostra só o ícone; tocar estende o conteúdo */
-  collapsible?: boolean;
 }
 
 const variantStyles = {
@@ -25,6 +23,11 @@ const variantStyles = {
   info: { iconBg: 'bg-info/10', iconColor: 'text-info', trend: 'text-info' },
 };
 
+/**
+ * Cartão de indicador. No celular (abaixo de sm) mostra só o ícone —
+ * tocar estende o conteúdo; no desktop o cartão é sempre completo.
+ * O grid pai deve usar `grid-cols-4` no celular para os ícones em linha.
+ */
 export function StatCard({
   label,
   value,
@@ -33,7 +36,6 @@ export function StatCard({
   trend,
   variant = 'default',
   className,
-  collapsible = false,
 }: StatCardProps) {
   const [expanded, setExpanded] = useState(false);
   const styles = variantStyles[variant];
@@ -44,44 +46,11 @@ export function StatCard({
     </span>
   );
 
-  const detalhes = (
-    <>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-3xl font-bold text-foreground">{value}</p>
-        {trend && (
-          <span className={cn('flex items-center gap-1 text-sm font-medium', trend.positive ? 'text-success' : 'text-destructive')}>
-            {trend.value}
-          </span>
-        )}
-      </div>
-      <p className="text-sm text-muted-foreground mt-1">{label}</p>
-      {description && <p className="text-xs text-muted-foreground mt-2">{description}</p>}
-    </>
-  );
-
-  if (!collapsible) {
-    return (
-      <div className={cn('rounded-xl border border-border bg-card p-6 hover:shadow-md transition-all duration-200', className)}>
-        <div className="flex items-center justify-between mb-4">
-          {chip}
-          {trend && (
-            <span className={cn('flex items-center gap-1 text-sm font-medium', trend.positive ? 'text-success' : 'text-destructive')}>
-              {trend.value}
-            </span>
-          )}
-        </div>
-        <p className="text-3xl font-bold text-foreground">{value}</p>
-        <p className="text-sm text-muted-foreground mt-1">{label}</p>
-        {description && <p className="text-xs text-muted-foreground mt-2">{description}</p>}
-      </div>
-    );
-  }
-
   return (
     <div
       className={cn(
         'rounded-xl border border-border bg-card transition-all duration-200',
-        expanded && 'col-span-4 sm:col-span-1 xl:col-span-1',
+        expanded && 'col-span-4 sm:col-span-1',
         className,
       )}
     >
@@ -112,12 +81,23 @@ export function StatCard({
             transition={{ duration: 0.2, ease: 'easeInOut' }}
             className="sm:hidden overflow-hidden"
           >
-            <div className="px-4 pb-4 pt-1">{detalhes}</div>
+            <div className="px-4 pb-4 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-3xl font-bold text-foreground">{value}</p>
+                {trend && (
+                  <span className={cn('flex items-center gap-1 text-sm font-medium', trend.positive ? 'text-success' : 'text-destructive')}>
+                    {trend.value}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground mt-1">{label}</p>
+              {description && <p className="text-xs text-muted-foreground mt-2">{description}</p>}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Desktop/tablet: conteúdo completo como antes */}
+      {/* Desktop/tablet: conteúdo completo */}
       <div className="hidden sm:block p-6 hover:shadow-md">
         <div className="flex items-center justify-between mb-4">
           {chip}
