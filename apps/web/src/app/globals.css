@@ -40,69 +40,71 @@
 }
 
 :root {
-  --background: #ffffff;
-  --foreground: #0a0a0f;
+  /* Tema claro: off-white quente (pedra) com identidade esmeralda */
+  --background: #faf8f5;
+  --foreground: #1f1c19;
   --card: #ffffff;
-  --card-foreground: #0a0a0f;
+  --card-foreground: #1f1c19;
   --primary: #059669;
   --primary-foreground: #ffffff;
   --secondary: #f0fdf4;
   --secondary-foreground: #065f46;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
+  --muted: #f4f1ec;
+  --muted-foreground: #6f675e;
   --accent: #ecfdf5;
   --accent-foreground: #047857;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
-  --border: #e2e8f0;
-  --input: #e2e8f0;
+  --border: #e8e4dd;
+  --input: #e8e4dd;
   --ring: #059669;
   --popover: #ffffff;
-  --popover-foreground: #0a0a0f;
+  --popover-foreground: #1f1c19;
   --success: #22c55e;
   --success-foreground: #ffffff;
   --warning: #f59e0b;
   --warning-foreground: #ffffff;
   --info: #3b82f6;
   --info-foreground: #ffffff;
-  --sidebar: #f8fafc;
-  --sidebar-foreground: #334155;
+  --sidebar: #f7f4f0;
+  --sidebar-foreground: #4a423a;
   --sidebar-accent: #ecfdf5;
   --sidebar-accent-foreground: #047857;
-  --sidebar-border: #e2e8f0;
+  --sidebar-border: #e8e4dd;
 }
 
 .dark {
-  --background: #0a0a0f;
-  --foreground: #f1f5f9;
-  --card: #111118;
-  --card-foreground: #f1f5f9;
+  /* Tema escuro: neutros quentes suaves (sem azul-ardósia duro) */
+  --background: #14120f;
+  --foreground: #e8e4de;
+  --card: #1e1b17;
+  --card-foreground: #e8e4de;
   --primary: #10b981;
   --primary-foreground: #022c22;
-  --secondary: #0f1729;
+  --secondary: #1e2b26;
   --secondary-foreground: #a7f3d0;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --accent: #064e3b;
+  --muted: #2a2621;
+  --muted-foreground: #a39c93;
+  --accent: #0b4635;
   --accent-foreground: #d1fae5;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
-  --border: #1e293b;
-  --input: #1e293b;
+  --border: #2e2a25;
+  --input: #2e2a25;
   --ring: #10b981;
-  --popover: #0d0d14;
-  --popover-foreground: #f1f5f9;
+  --popover: #1a1714;
+  --popover-foreground: #e8e4de;
   --success: #16a34a;
   --success-foreground: #ffffff;
   --warning: #d97706;
   --warning-foreground: #ffffff;
   --info: #2563eb;
   --info-foreground: #ffffff;
-  --sidebar: #0f0f17;
-  --sidebar-foreground: #cbd5e1;
-  --sidebar-accent: #064e3b;
+  --sidebar: #181512;
+  --sidebar-foreground: #d3cec7;
+  --sidebar-accent: #0b4635;
   --sidebar-accent-foreground: #d1fae5;
-  --sidebar-border: #1e293b;
+  --sidebar-border: #2e2a25;
 }
 
 * {
@@ -152,7 +154,7 @@ body {
 }
 
 .gradient-hero {
-  background: linear-gradient(135deg, #022c22 0%, #064e3b 25%, #047857 50%, #0f1729 100%);
+  background: linear-gradient(135deg, #022c22 0%, #064e3b 25%, #047857 50%, #1c1917 100%);
 }
 
 /* Scrollbar */
