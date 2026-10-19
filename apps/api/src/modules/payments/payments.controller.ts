@@ -4,8 +4,6 @@ import { Request } from 'express';
 import { PaymentsService } from './payments.service';
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { PermissionsGuard } from '../../common/guards/permissions.guard';
-import { CanManage } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Payments')
@@ -22,21 +20,6 @@ export class PaymentsController {
   @Public()
   @ApiOperation({ summary: 'Chave pública do Stripe (checkout embutido na plataforma)' })
   async getStripePublicKey() { return this.svc.getStripePublicKey(); }
-
-  @Get('debug-stripe')
-  @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @CanManage('admin')
-  @ApiOperation({ summary: 'Debug Stripe config' })
-  async debugStripe() {
-    const key = process.env.STRIPE_SECRET_KEY;
-    return {
-      stripeKeyLoaded: !!key,
-      stripeKeyPrefix: key ? key.substring(0, 12) + '...' : 'NOT SET',
-      stripeKeyLength: key ? key.length : 0,
-      envKeys: Object.keys(process.env).filter(k => k.includes('STRIPE')),
-    };
-  }
 
   @Post('create-checkout')
   @ApiBearerAuth()

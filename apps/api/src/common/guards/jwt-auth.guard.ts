@@ -9,6 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '../../config/config.service';
 import { JwtPayload } from '../decorators/current-user.decorator';
+import { hashToken } from '../utils/token-hash.util';
 
 export const IS_PUBLIC_KEY = 'isPublic';
 
@@ -45,9 +46,10 @@ export class JwtAuthGuard {
         this.config.get('jwtSecret'),
       ) as JwtPayload;
 
-      // Check if the session is still active (revoked/expired sessions = logged out)
+      // Check if the session is still active (revoked/expired sessions = logged out).
+      // Sessões são guardadas como SHA-256 do token (nunca em texto puro).
       const session = await this.prisma.session.findFirst({
-        where: { token, expiresAt: { gt: new Date() } },
+        where: { token: hashToken(token), expiresAt: { gt: new Date() } },
         select: { id: true, lastActiveAt: true },
       });
 
@@ -92,13 +94,17 @@ export class JwtAuthGuard {
         }
       }
 
-      // Refresh plan info from DB (plan may have changed since token was issued)
+      // Refresh plan info from DB (plan may have changed since token was issued).
+      // Assinatura CANCELLED/EXPIRED não concede features (fallback Free abaixo).
       if (user.companyId) {
         const subscription = await this.prisma.subscription.findUnique({
           where: { companyId: user.companyId },
           include: { plan: { select: { id: true, name: true, slug: true, plan: true, features: true } } },
         });
-        if (subscription?.plan) {
+        if (
+          subscription?.plan &&
+          ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status)
+        ) {
           payload.plan = {
             id: subscription.plan.id,
             name: subscription.plan.name,

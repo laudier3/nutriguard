@@ -92,24 +92,20 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshToken = localStorage.getItem("refresh_token");
+        // O refresh token vive em cookie httpOnly (setado pela API, path
+        // /api/v1/auth) — com withCredentials o cookie viaja sozinho. O corpo
+        // envia o valor legado do localStorage apenas como fallback para
+        // contas antigas (o servidor prioriza o cookie).
+        const legacyRefreshToken = localStorage.getItem("refresh_token");
         const { data } = await axios.post(
           `${API_URL}/api/v1/auth/refresh-token`,
-          {
-            refreshToken,
-          },
+          legacyRefreshToken ? { refreshToken: legacyRefreshToken } : {},
+          { withCredentials: true },
         );
 
-        const {
-          accessToken,
-          refreshToken: newRefreshToken,
-          user: refreshedUser,
-        } = data;
+        const { accessToken, user: refreshedUser } = data;
 
         localStorage.setItem("access_token", accessToken);
-        if (newRefreshToken) {
-          localStorage.setItem("refresh_token", newRefreshToken);
-        }
         // Update cached user data with fresh plan features
         if (refreshedUser) {
           localStorage.setItem("user_data", JSON.stringify(refreshedUser));
@@ -131,6 +127,7 @@ api.interceptors.response.use(
       } catch (refreshError) {
         processQueue(refreshError, null);
         if (typeof window !== "undefined") {
+          // remove também o refresh_token legado de contas antigas
           localStorage.removeItem("access_token");
           localStorage.removeItem("refresh_token");
           window.location.href = "/login";
@@ -191,8 +188,8 @@ export const authApi = {
 
   disable2FA: () => api.post("/auth/2fa/disable"),
 
-  completeTwoFactorLogin: (userId: string, token: string) =>
-    api.post("/auth/2fa/verify-login", { userId, token }),
+  completeTwoFactorLogin: (userId: string, token: string, tempToken: string) =>
+    api.post("/auth/2fa/verify-login", { userId, token, tempToken }),
 
   changePassword: (data: { currentPassword: string; newPassword: string }) =>
     api.post("/auth/change-password", data),

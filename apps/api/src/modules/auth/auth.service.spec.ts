@@ -7,6 +7,7 @@ import { MailService } from '../../common/services/mail.service';
 import { BadRequestException, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcryptjs';
+import * as speakeasy from 'speakeasy';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -54,7 +55,10 @@ describe('AuthService', () => {
         },
         {
           provide: JwtService,
-          useValue: { sign: jest.fn().mockReturnValue('mock-token') },
+          useValue: {
+            sign: jest.fn().mockReturnValue('mock-token'),
+            verify: jest.fn(),
+          },
         },
         {
           provide: ConfigService,
@@ -588,6 +592,105 @@ describe('AuthService', () => {
         service.handleGoogleCallback('code', '127.0.0.1', 'test'),
       ).rejects.toThrow(InternalServerErrorException);
       expect(getToken()).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('completeTwoFactorLogin (2FA no login)', () => {
+    const userWith2FA = {
+      id: 'user-1',
+      email: 'usuario@gmail.com',
+      name: 'Usuário',
+      role: 'CLIENT',
+      companyId: null,
+      avatar: null,
+      phone: null,
+      emailVerified: true,
+      twoFactorEnabled: true,
+      twoFactorSecret: 'SECRETO-TOTP',
+      status: 'ACTIVE',
+    };
+
+    beforeEach(() => {
+      (prisma.session.count as jest.Mock).mockResolvedValue(0);
+      (prisma.refreshToken.create as jest.Mock).mockResolvedValue({});
+      (prisma.session.create as jest.Mock).mockResolvedValue({
+        id: 'session-1',
+        device: 'desktop',
+        ip: '127.0.0.1',
+        expiresAt: new Date(),
+      });
+      (jwt.verify as jest.Mock).mockReturnValue({ sub: 'user-1', purpose: '2fa' });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(userWith2FA);
+      jest.spyOn(speakeasy.totp, 'verify').mockReturnValue(true);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('completa o login e gera tokens quando tempToken + código são válidos', async () => {
+      const result: any = await service.completeTwoFactorLogin(
+        'user-1',
+        '123456',
+        'temp-jwt-valido',
+        '127.0.0.1',
+        'Chrome',
+      );
+
+      expect(jwt.verify).toHaveBeenCalledWith('temp-jwt-valido');
+      expect(speakeasy.totp.verify).toHaveBeenCalledWith(
+        expect.objectContaining({ secret: 'SECRETO-TOTP', token: '123456' }),
+      );
+      expect(prisma.session.count).toHaveBeenCalled();
+      expect(prisma.refreshToken.create).toHaveBeenCalled();
+      expect(result.accessToken).toBe('mock-token');
+      expect(result.user.id).toBe('user-1');
+    });
+
+    it('rejeita tempToken ausente/expirado (verificação lança erro)', async () => {
+      (jwt.verify as jest.Mock).mockImplementation(() => {
+        throw new Error('jwt expired');
+      });
+
+      await expect(
+        service.completeTwoFactorLogin(
+          'user-1', '123456', 'temp-invalido', '127.0.0.1', 'Chrome',
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('rejeita tempToken de outro usuário (sub divergente)', async () => {
+      (jwt.verify as jest.Mock).mockReturnValue({ sub: 'user-outro', purpose: '2fa' });
+
+      await expect(
+        service.completeTwoFactorLogin(
+          'user-1', '123456', 'temp-de-outro', '127.0.0.1', 'Chrome',
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('rejeita tempToken sem purpose 2fa', async () => {
+      (jwt.verify as jest.Mock).mockReturnValue({ sub: 'user-1', purpose: 'reset' });
+
+      await expect(
+        service.completeTwoFactorLogin(
+          'user-1', '123456', 'temp-wrong-purpose', '127.0.0.1', 'Chrome',
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('rejeita código TOTP inválido', async () => {
+      (speakeasy.totp.verify as jest.Mock).mockReturnValue(false);
+
+      await expect(
+        service.completeTwoFactorLogin(
+          'user-1', '000000', 'temp-jwt-valido', '127.0.0.1', 'Chrome',
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.session.create).not.toHaveBeenCalled();
     });
   });
 });

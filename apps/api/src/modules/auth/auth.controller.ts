@@ -12,6 +12,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { AuthService } from './auth.service';
@@ -22,14 +23,22 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { TwoFactorLoginDto } from './dto/two-factor-login.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { ConfigService } from '../../config/config.service';
+import {
+  setRefreshTokenCookie,
+  clearRefreshTokenCookie,
+} from '../../common/utils/auth-cookies';
 
 @ApiTags('Auth')
 @Controller('auth')
 @UseGuards(JwtAuthGuard)
+// Rate limit estrito em todas as rotas de auth (por IP; atrás do nginx o IP real
+// chega via trust proxy). Rotas de alta sensibilidade apertam ainda mais abaixo.
+@Throttle({ auth: { limit: 10, ttl: 60_000 } })
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
@@ -55,10 +64,18 @@ export class AuthController {
   @ApiOperation({ summary: 'Login' })
   @ApiResponse({ status: 200, description: 'Login realizado com sucesso' })
   @ApiResponse({ status: 401, description: 'Credenciais inválidas' })
-  async login(@Body() dto: LoginDto, @Req() req: Request) {
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
-    return this.authService.login(dto, ip, userAgent);
+    const result = await this.authService.login(dto, ip, userAgent);
+    if ('accessToken' in result) {
+      setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
+    }
+    return result;
   }
 
   @Post('google')
@@ -136,6 +153,11 @@ export class AuthController {
       }
 
       const payload = Buffer.from(JSON.stringify(result), 'utf8').toString('base64url');
+      // O refresh token também vai em cookie httpOnly (path /api/v1/auth):
+      // o fragmento entrega o access token ao frontend, o cookie protege o refresh.
+      if ('accessToken' in result) {
+        setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
+      }
       return res.redirect(`${appUrl}/login/google-handler#payload=${payload}`);
     } catch {
       return fail('error');
@@ -146,14 +168,21 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Renovar access token' })
-  async refreshToken(@Req() req: Request) {
+  async refreshToken(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken;
     if (!refreshToken) {
       return { error: 'Refresh token não fornecido' };
     }
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
-    return this.authService.refreshToken(refreshToken, ip, userAgent);
+    const result = await this.authService.refreshToken(refreshToken, ip, userAgent);
+    if (result.accessToken) {
+      setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
+    }
+    return result;
   }
 
   @Post('forgot-password')
@@ -191,14 +220,20 @@ export class AuthController {
   @Post('2fa/verify-login')
   @Public()
   @HttpCode(HttpStatus.OK)
+  @Throttle({ auth: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Completar login com 2FA' })
   async completeTwoFactorLogin(
-    @Body() body: { userId: string; token: string },
+    @Body() dto: TwoFactorLoginDto,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ) {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
-    return this.authService.completeTwoFactorLogin(body.userId, body.token, ip, userAgent);
+    const result = await this.authService.completeTwoFactorLogin(dto.userId, dto.token, dto.tempToken, ip, userAgent);
+    if ('accessToken' in result) {
+      setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
+    }
+    return result;
   }
 
   // ===================================================================
@@ -212,8 +247,10 @@ export class AuthController {
   async logout(
     @CurrentUser() user: JwtPayload,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ) {
     const refreshToken = req.cookies?.refresh_token;
+    clearRefreshTokenCookie(res);
     return this.authService.logout(user.sub, refreshToken);
   }
 

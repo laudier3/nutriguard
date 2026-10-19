@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { ConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { CommonModule } from './common/common.module';
@@ -34,6 +36,13 @@ import { SheetsModule } from './modules/sheets/sheets.module';
 @Module({
   imports: [
     ConfigModule,
+    // Rate limiting global (por IP): 'default' é o teto geral aplicado a toda
+    // rota pelo APP_GUARD; 'auth' é o limitador estrito de rotas de autenticação
+    // (login/registro/2FA/senha). Rotas específicas podem apertar via @Throttle.
+    ThrottlerModule.forRoot([
+      { name: 'default', ttl: 60_000, limit: 300 },
+      { name: 'auth', ttl: 60_000, limit: 10 },
+    ]),
     DatabaseModule,
     CommonModule,
     HealthModule,
@@ -64,6 +73,12 @@ import { SheetsModule } from './modules/sheets/sheets.module';
     SearchModule,
     NewsletterModule,
     SheetsModule,
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
   ],
 })
 export class AppModule {}

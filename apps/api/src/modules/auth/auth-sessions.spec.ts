@@ -6,6 +6,7 @@ import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import { ForbiddenException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
+import { hashToken } from '../../common/utils/token-hash.util';
 
 // ===================================================================
 // Testes do gerenciamento de sessões ativas
@@ -70,8 +71,8 @@ describe('AuthService — sessões', () => {
   describe('getSessions', () => {
     it('marca a sessão atual pelo token e não vaza o token na resposta', async () => {
       (prisma.session.findMany as jest.Mock).mockResolvedValue([
-        { id: 's1', token: 'token-atual', device: 'Mac', ip: '1.1.1.1', location: null, userAgent: 'Chrome', lastActiveAt: new Date(), createdAt: new Date() },
-        { id: 's2', token: 'token-outro', device: 'Windows', ip: '2.2.2.2', location: null, userAgent: 'Edge', lastActiveAt: new Date(), createdAt: new Date() },
+        { id: 's1', token: hashToken('token-atual'), device: 'Mac', ip: '1.1.1.1', location: null, userAgent: 'Chrome', lastActiveAt: new Date(), createdAt: new Date() },
+        { id: 's2', token: hashToken('token-outro'), device: 'Windows', ip: '2.2.2.2', location: null, userAgent: 'Edge', lastActiveAt: new Date(), createdAt: new Date() },
       ]);
 
       const sessions = await service.getSessions('user-1', 'token-atual');
@@ -200,6 +201,7 @@ describe('AuthService — sessões', () => {
         twoFactorEnabled: false,
       });
       (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+        status: 'ACTIVE',
         plan: { id: 'plan-1', name: 'START', slug: 'start', plan: 'START', features: {} },
       });
 
@@ -232,6 +234,7 @@ describe('AuthService — sessões', () => {
         twoFactorEnabled: false,
       });
       (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+        status: 'ACTIVE',
         plan: { id: 'plan-2', name: 'ENTERPRISE', slug: 'enterprise', plan: 'ENTERPRISE', features: {} },
       });
       (prisma.session.count as jest.Mock).mockResolvedValue(6);
@@ -336,10 +339,10 @@ describe('AuthService — sessões', () => {
       const result = await service.revokeAllOtherSessions('user-1', 'token-atual');
 
       expect(result.count).toBe(2);
-      // A busca exclui a sessão atual pelo token
+      // A busca exclui a sessão atual pelo hash do token
       expect(prisma.session.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ token: { not: 'token-atual' } }),
+          where: expect.objectContaining({ token: { not: hashToken('token-atual') } }),
         }),
       );
       expect(prisma.session.deleteMany).toHaveBeenCalledWith({

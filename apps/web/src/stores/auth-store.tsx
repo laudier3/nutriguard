@@ -46,7 +46,7 @@ interface AuthContextType extends AuthState {
   loginWithGoogle: (credential: string) => Promise<LoginResult>;
   register: (data: { email: string; name: string; password: string; companyName?: string; ref?: string }) => Promise<void>;
   logout: () => Promise<void>;
-  completeTwoFactor: (userId: string, token: string) => Promise<void>;
+  completeTwoFactor: (userId: string, token: string, tempToken?: string) => Promise<void>;
   refreshUser: () => Promise<void>;
   switchCompany: (companyId: string) => Promise<void>;
 }
@@ -129,8 +129,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { requiresTwoFactor: true, userId: data.userId };
     }
 
+    // O refresh token vai em cookie httpOnly (path /api/v1/auth) — não fica
+    // acessível a JavaScript; só access_token e dados do usuário no localStorage.
     localStorage.setItem('access_token', data.accessToken);
-    localStorage.setItem('refresh_token', data.refreshToken);
     localStorage.setItem('user_data', JSON.stringify(data.user));
 
     setState({
@@ -161,7 +162,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     localStorage.setItem('access_token', data.accessToken);
-    localStorage.setItem('refresh_token', data.refreshToken);
     localStorage.setItem('user_data', JSON.stringify(data.user));
 
     setState({
@@ -194,6 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Logout even if API fails
     } finally {
+      // remove também o refresh_token legado de contas antigas
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
       localStorage.removeItem('user_data');
@@ -208,11 +209,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const completeTwoFactor = useCallback(async (userId: string, token: string) => {
-    const { data } = await authApi.completeTwoFactorLogin(userId, token);
+  const completeTwoFactor = useCallback(async (userId: string, token: string, tempToken?: string) => {
+    // Fluxo em página (login/Google credential): o tempToken está no estado.
+    // Fluxo de redirect do Google: a tela de login passa o tempToken do
+    // sessionStorage explicitamente (o estado não sobrevive ao redirect).
+    const effectiveTempToken = tempToken ?? state.tempToken;
+    const { data } = await authApi.completeTwoFactorLogin(userId, token, effectiveTempToken ?? '');
 
     localStorage.setItem('access_token', data.accessToken);
-    localStorage.setItem('refresh_token', data.refreshToken);
     localStorage.setItem('user_data', JSON.stringify(data.user));
 
     setState({
@@ -223,7 +227,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       twoFactorUserId: null,
       tempToken: null,
     });
-  }, []);
+  }, [state.tempToken]);
 
   // Listen for silent token refresh updates
   useEffect(() => {
@@ -258,7 +262,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const switchCompany = useCallback(async (companyId: string) => {
     const { data } = await companiesApi.switch(companyId);
     localStorage.setItem('access_token', data.accessToken);
-    localStorage.setItem('refresh_token', data.refreshToken);
     localStorage.setItem('user_data', JSON.stringify(data.user));
     setState((prev) => ({ ...prev, user: data.user }));
   }, []);

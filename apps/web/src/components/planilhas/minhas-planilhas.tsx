@@ -140,24 +140,23 @@ export function MinhasPlanilhas() {
   const [abaPreview, setAbaPreview] = useState(0);
   const [carregandoPreview, setCarregandoPreview] = useState(false);
 
-  // Renova o token de acesso com o refresh_token (mesmo fluxo do interceptor da API)
+  // Renova o token de acesso (mesmo fluxo do interceptor da API): o refresh
+  // token viaja em cookie httpOnly; o corpo envia o valor legado do localStorage
+  // apenas como fallback para contas antigas.
   const renovarToken = async (): Promise<string | null> => {
     const refreshToken = localStorage.getItem('refresh_token');
-    if (!refreshToken) return null;
     const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
     try {
       const res = await fetch(`${base}/api/v1/auth/refresh-token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
+        credentials: 'include',
+        body: refreshToken ? JSON.stringify({ refreshToken }) : '{}',
       });
       if (!res.ok) return null;
       const data = await res.json();
       if (typeof data?.accessToken === 'string') {
         localStorage.setItem('access_token', data.accessToken);
-        if (typeof data?.refreshToken === 'string') {
-          localStorage.setItem('refresh_token', data.refreshToken);
-        }
         if (data?.user) {
           localStorage.setItem('user_data', JSON.stringify(data.user));
           window.dispatchEvent(new CustomEvent('auth:user-refreshed', { detail: data.user }));

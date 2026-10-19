@@ -26,6 +26,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import { MailService } from '../../common/services/mail.service';
 import { generateSlug } from '../../common/utils/slug.util';
+import { hashToken } from '../../common/utils/token-hash.util';
 
 @Injectable()
 export class AuthService {
@@ -369,6 +370,11 @@ export class AuthService {
       include: { plan: true },
     });
     if (!subscription?.plan) return null;
+    // Assinatura cancelada/expirada NÃO concede features do plano (fallback FREE).
+    // PAST_DUE mantém o acesso em carência enquanto o Stripe tenta a cobrança.
+    if (!['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status)) {
+      return null;
+    }
     return {
       id: subscription.plan.id,
       name: subscription.plan.name,
@@ -422,7 +428,8 @@ export class AuthService {
     const refreshTokenValue = uuid();
     const refreshToken = await this.prisma.refreshToken.create({
       data: {
-        token: refreshTokenValue,
+        // Apenas SHA-256 em repouso: vazamento de banco não expõe tokens válidos
+        token: hashToken(refreshTokenValue),
         userId: user.id,
         device: this.parseDevice(userAgent),
         ip,
@@ -435,7 +442,7 @@ export class AuthService {
     const session = await this.prisma.session.create({
       data: {
         userId: user.id,
-        token: accessToken,
+        token: hashToken(accessToken),
         device: this.parseDevice(userAgent),
         ip,
         userAgent,
@@ -507,9 +514,9 @@ export class AuthService {
   // ===================================================================
 
   async refreshToken(refreshTokenValue: string, ip: string, userAgent: string) {
-    // Find refresh token
+    // Find refresh token (armazenado como SHA-256)
     const token = await this.prisma.refreshToken.findUnique({
-      where: { token: refreshTokenValue },
+      where: { token: hashToken(refreshTokenValue) },
       include: { user: true },
     });
 
@@ -555,7 +562,7 @@ export class AuthService {
     // Revoke specific refresh token
     if (refreshToken) {
       await this.prisma.refreshToken.updateMany({
-        where: { token: refreshToken, userId },
+        where: { token: hashToken(refreshToken), userId },
         data: { revokedAt: new Date() },
       });
     }
@@ -603,12 +610,15 @@ export class AuthService {
   async resendVerification(email: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
 
-    if (!user) {
-      throw new NotFoundException('Usuário não encontrado');
-    }
+    // Resposta genérica: não revela se o email existe ou se já foi verificado
+    // (anti-enumeração, mesmo padrão do forgot-password).
+    const generic = {
+      message:
+        'Se este email estiver cadastrado e ainda não verificado, reenviamos o email de verificação.',
+    };
 
-    if (user.emailVerified) {
-      throw new BadRequestException('Email já verificado');
+    if (!user || user.emailVerified) {
+      return generic;
     }
 
     const emailVerifyToken = crypto.randomBytes(32).toString('hex');
@@ -627,7 +637,7 @@ export class AuthService {
       verifyLink,
     });
 
-    return { message: 'Email de verificação reenviado' };
+    return generic;
   }
 
   // ===================================================================
@@ -836,10 +846,42 @@ export class AuthService {
       },
     });
 
+    // Desabilitar 2FA reduz a proteção da conta: encerra todas as sessões e
+    // refresh tokens para forçar um novo login (mesmo padrão da troca de senha).
+    await this.prisma.refreshToken.updateMany({
+      where: { userId },
+      data: { revokedAt: new Date() },
+    });
+    await this.prisma.session.deleteMany({ where: { userId } });
+
     return { message: '2FA desabilitado com sucesso' };
   }
 
-  async completeTwoFactorLogin(userId: string, twoFactorToken: string, ip: string, userAgent: string) {
+  async completeTwoFactorLogin(
+    userId: string,
+    twoFactorToken: string,
+    tempToken: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    // 1. Valida o tempToken emitido no passo 1 do login (JWT de 5 min com
+    //    purpose '2fa'). Sem isso, qualquer userId + código TOTP adivinhado
+    //    (6 dígitos) permitiria sequestrar contas — o tempToken vincula a
+    //    tentativa ao usuário que realmente iniciou o login.
+    let tempPayload: { sub?: string; purpose?: string } | undefined;
+    try {
+      tempPayload = this.jwtService.verify(tempToken);
+    } catch {
+      throw new UnauthorizedException(
+        'Sessão de login expirada. Inicie o login novamente.',
+      );
+    }
+    if (!tempPayload || tempPayload.sub !== userId || tempPayload.purpose !== '2fa') {
+      throw new UnauthorizedException(
+        'Sessão de login inválida. Inicie o login novamente.',
+      );
+    }
+
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
 
     if (!user || !user.twoFactorSecret) {
@@ -901,10 +943,11 @@ export class AuthService {
       },
     });
 
-    // Marca a sessão atual comparando o token da requisição com o da sessão
+    // Marca a sessão atual comparando o hash do token da requisição com o
+    // armazenado (o token em si nunca sai do banco)
     return sessions.map(({ token, ...rest }) => ({
       ...rest,
-      isCurrent: !!currentToken && token === currentToken,
+      isCurrent: !!currentToken && token === hashToken(currentToken),
     }));
   }
 
@@ -935,7 +978,8 @@ export class AuthService {
       where: {
         userId,
         expiresAt: { gt: new Date() },
-        ...(currentToken ? { token: { not: currentToken } } : {}),
+        // token armazenado como SHA-256 — compara o hash do token atual
+        ...(currentToken ? { token: { not: hashToken(currentToken) } } : {}),
       },
       select: { id: true, createdAt: true, device: true },
     });

@@ -4,6 +4,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '../../config/config.service';
 import { JwtAuthGuard, IS_PUBLIC_KEY } from './jwt-auth.guard';
+import { hashToken } from '../utils/token-hash.util';
 
 jest.mock('jsonwebtoken', () => ({
   verify: jest.fn(),
@@ -98,7 +99,7 @@ describe('JwtAuthGuard — sessões', () => {
     expect(prisma.session.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          token: 'tok-1',
+          token: hashToken('tok-1'),
           expiresAt: expect.objectContaining({ gt: expect.any(Date) }),
         }),
       }),

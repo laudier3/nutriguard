@@ -39,6 +39,8 @@ function LoginForm() {
   const [showTwoFactor, setShowTwoFactor] = useState(false);
   const [twoFactorToken, setTwoFactorToken] = useState('');
   const [twoFactorUserId, setTwoFactorUserId] = useState('');
+  // tempToken do fluxo OAuth do Google (vem do sessionStorage via google-handler)
+  const [twoFactorTempToken, setTwoFactorTempToken] = useState('');
   const { login, completeTwoFactor } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -80,7 +82,7 @@ function LoginForm() {
     }
     setIsLoading(true);
     try {
-      await completeTwoFactor(twoFactorUserId, twoFactorToken);
+      await completeTwoFactor(twoFactorUserId, twoFactorToken, twoFactorTempToken || undefined);
       toast.success('Login realizado com sucesso!');
       const redirect = searchParams.get('redirect') || '/dashboard';
       router.push(redirect);
@@ -108,9 +110,10 @@ function LoginForm() {
       const pending = sessionStorage.getItem('pending_google_2fa');
       if (pending) {
         sessionStorage.removeItem('pending_google_2fa');
-        const { userId } = JSON.parse(pending);
+        const { userId, tempToken } = JSON.parse(pending);
         if (userId) {
           setTwoFactorUserId(userId);
+          setTwoFactorTempToken(typeof tempToken === 'string' ? tempToken : '');
           setShowTwoFactor(true);
         }
       }

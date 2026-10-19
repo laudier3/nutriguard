@@ -52,6 +52,11 @@ export interface AppConfig {
   googleClientId: string;
   googleClientSecret: string;
   googleRedirectUri: string;
+
+  // Web Push (VAPID) — notificações push nativas
+  vapidPublicKey: string;
+  vapidPrivateKey: string;
+  vapidSubject: string;
 }
 
 @Injectable()
@@ -61,7 +66,42 @@ export class ConfigService {
 
   constructor() {
     this._config = this.loadConfig();
+    this.assertProductionSecrets();
     this.logger.log('Configuration loaded successfully');
+  }
+
+  /**
+   * Em produção, segredos ausentes ou com valores de desenvolvimento fazem a
+   * API FALHAR na inicialização (nunca subir com fallback público — tokens
+   * forjáveis por qualquer um). Em dev, os fallbacks continuam permitidos.
+   */
+  private assertProductionSecrets(): void {
+    const cfg = this._config;
+    if (cfg.nodeEnv !== 'production') return;
+
+    const isDevValue = (value: string) =>
+      !value ||
+      value.includes('change-in-production') ||
+      value.includes('dev-secret') ||
+      value.includes('placeholder');
+
+    if (isDevValue(cfg.jwtSecret)) {
+      throw new Error(
+        'JWT_SECRET ausente ou com valor de desenvolvimento em produção. ' +
+          'Configure um segredo real (>= 32 caracteres aleatórios) antes de subir a API.',
+      );
+    }
+    if (isDevValue(cfg.jwtRefreshSecret)) {
+      throw new Error(
+        'JWT_REFRESH_SECRET ausente ou com valor de desenvolvimento em produção. ' +
+          'Configure um segredo real antes de subir a API.',
+      );
+    }
+    if (cfg.stripeSecretKey && isDevValue(cfg.stripeWebhookSecret)) {
+      this.logger.warn(
+        'STRIPE_SECRET_KEY definida sem STRIPE_WEBHOOK_SECRET — webhooks serão rejeitados (assinatura não verificável).',
+      );
+    }
   }
 
   private loadConfig(): AppConfig {
@@ -111,6 +151,12 @@ export class ConfigService {
       googleRedirectUri:
         process.env.GOOGLE_REDIRECT_URI ||
         `${process.env.API_URL || 'http://localhost:3001'}/api/v1/auth/google/callback`,
+
+      // VAPID: em produção vêm do ambiente (gerar com `npm run vapid:generate`);
+      // em dev o serviço de push gera um par efêmero por processo.
+      vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+      vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
+      vapidSubject: process.env.VAPID_SUBJECT || 'mailto:contato@nutriguards.com.br',
     };
   }
 

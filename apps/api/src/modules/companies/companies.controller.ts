@@ -1,8 +1,8 @@
 import {
-  Controller, Delete, Get, Post, Patch, Body, Param, Req, UseGuards,
+  Controller, Delete, Get, Post, Patch, Body, Param, Req, Res, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { CompaniesService } from './companies.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { CurrentCompanyId, CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
@@ -11,6 +11,8 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { PlanLimitGuard } from '../../common/guards/plan-limit.guard';
 import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { AuthService } from '../auth/auth.service';
+import { ConfigService } from '../../config/config.service';
+import { setRefreshTokenCookie } from '../../common/utils/auth-cookies';
 
 @ApiTags('Companies')
 @ApiBearerAuth()
@@ -20,6 +22,7 @@ export class CompaniesController {
   constructor(
     private readonly companiesService: CompaniesService,
     private readonly authService: AuthService,
+    private readonly config: ConfigService,
   ) {}
 
   @Post()
@@ -43,13 +46,18 @@ export class CompaniesController {
     @Param('id') id: string,
     @CurrentUser() user: JwtPayload,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.authService.switchCompany(
+    const result = await this.authService.switchCompany(
       user.sub,
       id,
       (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown',
       req.headers['user-agent'] || 'unknown',
     );
+    if (result.accessToken) {
+      setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
+    }
+    return result;
   }
 
   @Get('profile')

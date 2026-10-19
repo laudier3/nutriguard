@@ -21,6 +21,12 @@ async function bootstrap() {
   // Global prefix
   app.setGlobalPrefix('api/v1');
 
+  // Em produção a API fica atrás do nginx: confiar no primeiro hop de proxy
+  // para que req.ip (usado pelo rate limiting e logs) seja o IP real do cliente.
+  if (process.env.NODE_ENV === 'production') {
+    (app.getHttpAdapter().getInstance() as any).set('trust proxy', 1);
+  }
+
   // Security
   app.use(helmet());
   app.use(cookieParser());

@@ -158,13 +158,19 @@ describe('AuthService — emails', () => {
       );
     });
 
-    it('não reenvia se o email já foi verificado', async () => {
+    it('não reenvia se o email já foi verificado (resposta genérica anti-enumeração)', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user-1',
         emailVerified: true,
       });
 
-      await expect(service.resendVerification('novo@email.com')).rejects.toThrow(BadRequestException);
+      const result = await service.resendVerification('novo@email.com');
+
+      expect(result).toEqual({
+        message:
+          'Se este email estiver cadastrado e ainda não verificado, reenviamos o email de verificação.',
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
       expect(mail.sendWelcome).not.toHaveBeenCalled();
     });
   });

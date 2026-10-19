@@ -59,9 +59,10 @@ export default function GoogleHandlerPage() {
         fail();
         return;
       }
-      // Mesmas chaves usadas pelo AuthProvider em checkSession/login
+      // Mesmas chaves usadas pelo AuthProvider em checkSession/login.
+      // O refresh token já chegou em cookie httpOnly (setado pelo callback da
+      // API antes do redirect) — aqui só o access token e os dados do usuário.
       localStorage.setItem('access_token', data.accessToken);
-      localStorage.setItem('refresh_token', data.refreshToken);
       localStorage.setItem('user_data', JSON.stringify(data.user));
       router.replace('/dashboard');
     } catch {

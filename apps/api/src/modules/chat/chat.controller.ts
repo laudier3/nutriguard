@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, HttpException, HttpStatus, Post, Res, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
@@ -9,7 +9,8 @@ import { ChatStreamDto } from './dto/chat-stream.dto';
 
 @ApiTags('Chat')
 @Controller('chat')
-@UseGuards(JwtAuthGuard, ThrottlerGuard)
+// ThrottlerGuard roda globalmente (APP_GUARD no AppModule); aqui só o limite específico.
+@UseGuards(JwtAuthGuard)
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 
