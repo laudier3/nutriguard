@@ -97,6 +97,12 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       # URL de callback exata registrada no Google Console (alias sem /v1 no nginx)
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://nutriguards.com.br/api/auth/google/callback}
+      # Web Push — obrigatórias em produção (ConfigService aborta sem elas)
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+      VAPID_SUBJECT: ${VAPID_SUBJECT}
+      # Seed: sem ela o seed roda com senha aleatória (troca forçada a cada seed)
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD}
       # Stripe — pk_ é pública (checkout embutido no frontend); sk_ nunca sai daqui
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
     depends_on:
