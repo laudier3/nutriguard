@@ -229,7 +229,7 @@ export class PlanLimitsService {
   ): Promise<{ ok: boolean; violations: Array<{ resource: string; current: number; max: number }> }> {
     const violations: Array<{ resource: string; current: number; max: number }> = [];
 
-    const numericResources = ['users', 'clients', 'checklists', 'inspections', 'companies'];
+    const numericResources = ['users', 'clients', 'checklists', 'inspections', 'companies', 'patients'];
     for (const resource of numericResources) {
       const max = targetFeatures?.[resource];
       if (max === -1 || max === null || max === undefined) continue; // ilimitado
@@ -276,7 +276,12 @@ export class PlanLimitsService {
   private async getCurrentCount(companyId: string, resource: string, userId?: string): Promise<number> {
     switch (resource) {
       case 'users':
-        return this.prisma.user.count({ where: { companyId, status: { not: 'INACTIVE' } } });
+        // Pacientes do portal (role CLIENT) não consomem assento de equipe
+        return this.prisma.user.count({
+          where: { companyId, status: { not: 'INACTIVE' }, role: { not: 'CLIENT' } },
+        });
+      case 'patients':
+        return this.prisma.patient.count({ where: { companyId, isActive: true } });
       case 'clients':
         return this.prisma.client.count({ where: { companyId } });
       case 'checklists':

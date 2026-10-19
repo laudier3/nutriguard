@@ -560,8 +560,9 @@ export class PaymentsService {
       typeof (sub.plan.features as any)?.users === 'number'
         ? (sub.plan.features as any).users
         : FREE_PLAN_FEATURES.users;
+    // Pacientes do portal (role CLIENT) não consomem assento de equipe
     const activeUsers = await this.prisma.user.count({
-      where: { companyId, status: { not: 'INACTIVE' } },
+      where: { companyId, status: { not: 'INACTIVE' }, role: { not: 'CLIENT' } },
     });
     // Sem target explícito (convite/criação/remoção), o desejado é o uso real;
     // com target (pré-compra), respeita o valor pedido pelo dono.

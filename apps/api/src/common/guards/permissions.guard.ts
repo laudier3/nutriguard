@@ -27,6 +27,7 @@ const PLAN_FEATURE_MAP: Record<string, string> = {
   photos: 'photos',
   reports: 'reports',
   documents: 'signature',
+  patients: 'patients',
 };
 
 @Injectable()
@@ -172,6 +173,7 @@ export class PermissionsGuard {
         contracts: ['create', 'read', 'update'],
         training: ['create', 'read', 'update'],
         sheets: ['create', 'read', 'update', 'delete'],
+        patients: ['create', 'read', 'update', 'delete'],
       },
       CONSULTANT: {
         clients: ['create', 'read', 'update', 'delete'],
@@ -186,6 +188,7 @@ export class PermissionsGuard {
         contracts: ['create', 'read', 'update'],
         training: ['read'],
         sheets: ['create', 'read', 'update', 'delete'],
+        patients: ['create', 'read', 'update', 'delete'],
       },
       EMPLOYEE: {
         clients: ['read'],
@@ -196,6 +199,7 @@ export class PermissionsGuard {
         documents: ['read'],
         training: ['read'],
         sheets: ['create', 'read', 'update'],
+        patients: ['read'],
       },
       CLIENT: {
         inspections: ['read'],

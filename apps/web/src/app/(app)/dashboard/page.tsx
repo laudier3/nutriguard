@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ import { SkeletonCard, Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/stores/auth-store';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { usePlanUsage } from '@/hooks/use-plan-usage';
 import { cn } from '@/lib/utils';
@@ -38,8 +40,14 @@ function formatMonthLabel(month: string) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const { stats, recentInspections, isLoading, error, refetch } = useDashboard();
   const { data: usage } = usePlanUsage();
+
+  // Paciente (role CLIENT) usa exclusivamente o portal
+  useEffect(() => {
+    if (user?.role === 'CLIENT') router.replace('/portal');
+  }, [user?.role, router]);
 
   const monthlyData = (stats?.monthly ?? []).map((point) => ({
     ...point,

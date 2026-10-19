@@ -82,6 +82,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const needsUpgrade =
     !!user &&
     user.role !== 'SUPER_ADMIN' &&
+    user.role !== 'CLIENT' &&
     user.companyId !== null &&
     (!user.plan || user.plan.plan === 'FREE');
 

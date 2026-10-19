@@ -60,6 +60,7 @@ const roleLabels: Record<string, { label: string; color: string }> = {
 // por usuário sobrescrevem o perfil apenas para recursos conhecidos.
 const MANAGED_RESOURCES: { value: string; label: string }[] = [
   { value: 'clients', label: 'Clientes' },
+  { value: 'patients', label: 'Pacientes' },
   { value: 'checklists', label: 'Checklists' },
   { value: 'inspections', label: 'Inspeções' },
   { value: 'events', label: 'Eventos' },

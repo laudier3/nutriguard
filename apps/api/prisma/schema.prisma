@@ -28,6 +28,12 @@ enum UserStatus {
   PENDING_VERIFICATION
 }
 
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
 enum CompanyStatus {
   ACTIVE
   SUSPENDED
@@ -291,6 +297,7 @@ model Company {
   inventoryItems  InventoryItem[]
   transactions    Transaction[]
   leads           Lead[]
+  patients        Patient[]
   contracts       Contract[]
   courses         Course[]
   subscriptions   Subscription[]
@@ -369,6 +376,7 @@ model User {
   auditLogs          AuditLog[]
   affiliate          Affiliate?
   leads              Lead[]            @relation("LeadAssignee")
+  patientPortal      Patient?          @relation("PatientPortal")
 
   // Activity
   checklistTemplates Checklist[]       @relation("ChecklistCreator")
@@ -1984,4 +1992,159 @@ model WebhookEvent {
   stripeEventId String   @unique
   type          String
   processedAt   DateTime @default(now())
+}
+
+// ===================================================================
+// ÁREA NUTRICIONAL — pacientes, planos alimentares, água e evolução
+// ===================================================================
+
+// Paciente do nutricionista/consultoria. O acesso ao portal é OPCIONAL e se
+// dá por um User com role CLIENT vinculado (portalUserId) — sem duplicar o
+// sistema de autenticação. Anotações privadas do nutricionista nunca são
+// expostas no portal.
+model Patient {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name         String
+  email        String?
+  phone        String?
+  whatsapp     String?
+  birthDate    DateTime?
+  gender       Gender?
+  heightCm     Float?
+  goalWeightKg Float?
+
+  // Anotações privadas do nutricionista (nunca retornadas no portal)
+  notes String?
+
+  isActive Boolean @default(true)
+
+  // Acesso ao portal: User com role CLIENT (login normal via /auth/login)
+  portalUserId String? @unique
+  portalUser   User?   @relation("PatientPortal", fields: [portalUserId], references: [id], onDelete: SetNull)
+
+  mealPlans        MealPlan[]
+  waterGoals       WaterGoal[]
+  waterIntakes     WaterIntake[]
+  weightEntries    WeightEntry[]
+  evolutionEntries EvolutionEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, isActive])
+}
+
+model MealPlan {
+  id        String  @id @default(uuid())
+  patientId String
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  name      String
+  startDate DateTime
+  endDate   DateTime?
+
+  // Metas diárias de macros — opcionais
+  dailyKcal     Int?
+  dailyProteinG Int?
+  dailyCarbsG   Int?
+  dailyFatG     Int?
+
+  notes    String?
+  isActive Boolean @default(true)
+
+  meals     Meal[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+}
+
+model Meal {
+  id         String   @id @default(uuid())
+  mealPlanId String
+  mealPlan   MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+
+  title    String // "Café da manhã", "Almoço", "Lanche da tarde"...
+  timeHint String? // "08:00"
+  notes    String?
+
+  items MealItem[]
+
+  @@index([mealPlanId])
+}
+
+model MealItem {
+  id     String @id @default(uuid())
+  mealId String
+  meal   Meal   @relation(fields: [mealId], references: [id], onDelete: Cascade)
+
+  description String // "Frango grelhado"
+  quantity    String? // "150 g"
+  kcal        Int?
+  proteinG    Float?
+  carbsG      Float?
+  fatG        Float?
+
+  @@index([mealId])
+}
+
+model WaterGoal {
+  id        String  @id @default(uuid())
+  patientId String
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  dailyTargetMl Int
+  // Horários de lembrete ("08:00", "12:00"...) — consumidos pelo agendador
+  // de push na fase de notificações
+  reminderTimes String[] @default([])
+  startDate     DateTime @default(now())
+  isActive      Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId])
+}
+
+model WaterIntake {
+  id        String   @id @default(uuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  amountMl   Int
+  consumedAt DateTime @default(now())
+
+  @@index([patientId, consumedAt])
+}
+
+model WeightEntry {
+  id        String   @id @default(uuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  weightKg   Float
+  measuredAt DateTime @default(now())
+  notes      String?
+
+  @@index([patientId, measuredAt])
+}
+
+// Registro de evolução do paciente (nota, medida, consulta etc.)
+model EvolutionEntry {
+  id        String   @id @default(uuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  type       String   @default("note") // note | measurement | appointment
+  title      String?
+  content    String
+  recordedAt DateTime @default(now())
+
+  createdAt DateTime @default(now())
+
+  @@index([patientId, recordedAt])
 }

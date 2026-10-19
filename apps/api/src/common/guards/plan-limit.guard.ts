@@ -93,9 +93,12 @@ export class PlanLimitGuard {
   private async getCurrentCount(companyId: string, resource: string, userId: string): Promise<number> {
     switch (resource) {
       case 'users':
+        // Pacientes do portal (role CLIENT) não consomem assento de equipe
         return this.prisma.user.count({
-          where: { companyId, status: { not: 'INACTIVE' } },
+          where: { companyId, status: { not: 'INACTIVE' }, role: { not: 'CLIENT' } },
         });
+      case 'patients':
+        return this.prisma.patient.count({ where: { companyId, isActive: true } });
       case 'clients':
         return this.prisma.client.count({ where: { companyId } });
       case 'checklists':

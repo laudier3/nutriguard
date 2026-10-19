@@ -731,6 +731,91 @@ export const sheetsApi = {
 };
 
 // ---------------------------------------------------------------------------
+// Patients (área nutricional)
+// ---------------------------------------------------------------------------
+export const patientsApi = {
+  getAll: (params?: any) => api.get('/patients', { params }),
+
+  getById: (id: string) => api.get(`/patients/${id}`),
+
+  create: (data: any) => api.post('/patients', data),
+
+  update: (id: string, data: any) => api.patch(`/patients/${id}`, data),
+
+  delete: (id: string) => api.delete(`/patients/${id}`),
+
+  // Acesso ao portal
+  grantPortalAccess: (id: string, data: any) =>
+    api.post(`/patients/${id}/portal-access`, data),
+
+  revokePortalAccess: (id: string) =>
+    api.delete(`/patients/${id}/portal-access`),
+
+  // Planos alimentares
+  listMealPlans: (id: string) => api.get(`/patients/${id}/meal-plans`),
+
+  createMealPlan: (id: string, data: any) =>
+    api.post(`/patients/${id}/meal-plans`, data),
+
+  getMealPlan: (mealPlanId: string) =>
+    api.get(`/patients/meal-plans/${mealPlanId}`),
+
+  updateMealPlan: (mealPlanId: string, data: any) =>
+    api.patch(`/patients/meal-plans/${mealPlanId}`, data),
+
+  deleteMealPlan: (mealPlanId: string) =>
+    api.delete(`/patients/meal-plans/${mealPlanId}`),
+
+  // Água
+  listWaterGoals: (id: string) => api.get(`/patients/${id}/water-goals`),
+
+  createWaterGoal: (id: string, data: any) =>
+    api.post(`/patients/${id}/water-goals`, data),
+
+  updateWaterGoal: (goalId: string, data: any) =>
+    api.patch(`/patients/water-goals/${goalId}`, data),
+
+  deleteWaterGoal: (goalId: string) =>
+    api.delete(`/patients/water-goals/${goalId}`),
+
+  listWaterIntakes: (id: string, date?: string) =>
+    api.get(`/patients/${id}/water-intakes`, { params: date ? { date } : undefined }),
+
+  createWaterIntake: (id: string, data: any) =>
+    api.post(`/patients/${id}/water-intakes`, data),
+
+  // Peso e evolução
+  listWeights: (id: string) => api.get(`/patients/${id}/weights`),
+
+  createWeight: (id: string, data: any) =>
+    api.post(`/patients/${id}/weights`, data),
+
+  deleteWeight: (weightId: string) =>
+    api.delete(`/patients/weights/${weightId}`),
+
+  listEvolution: (id: string) => api.get(`/patients/${id}/evolution`),
+
+  createEvolution: (id: string, data: any) =>
+    api.post(`/patients/${id}/evolution`, data),
+
+  deleteEvolution: (entryId: string) =>
+    api.delete(`/patients/evolution/${entryId}`),
+
+  // Portal do paciente (role CLIENT)
+  portalDashboard: () => api.get('/patients/portal/dashboard'),
+
+  portalEvolution: () => api.get('/patients/portal/evolution'),
+
+  portalAddEvolution: (data: any) =>
+    api.post('/patients/portal/evolution', data),
+
+  portalLogWater: (data: any) =>
+    api.post('/patients/portal/water-intakes', data),
+
+  portalAddWeight: (data: any) => api.post('/patients/portal/weights', data),
+};
+
+// ---------------------------------------------------------------------------
 // Aggregated export for convenience
 // ---------------------------------------------------------------------------
 export const apiServices = {
@@ -756,4 +841,5 @@ export const apiServices = {
   upload: uploadApi,
   admin: adminApi,
   sheets: sheetsApi,
+  patients: patientsApi,
 };

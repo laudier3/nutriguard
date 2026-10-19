@@ -18,6 +18,7 @@ export interface PlanFeatures {
   // Limites numéricos
   users: number;
   clients: number;
+  patients: number;
   checklists: number;
   inspections: number;
   companies?: number;
@@ -71,6 +72,7 @@ export interface ModuleAccess {
 export const MODULE_ACCESS: Record<string, ModuleAccess> = {
   dashboard:       { feature: null,            always: true },
   clients:         { feature: null,            always: true },
+  patients:        { feature: 'patients',      always: false },
   calendar:        { feature: null,            always: true },
   checklists:      { feature: null,            always: true },
   inspections:     { feature: null,            always: true },
@@ -160,6 +162,7 @@ export function getFeatureLabel(feature: keyof PlanFeatures): string {
   const labels: Partial<Record<keyof PlanFeatures, string>> = {
     users: 'Usuários da equipe',
     clients: 'Clientes',
+    patients: 'Pacientes',
     checklists: 'Checklists',
     inspections: 'Inspeções/mês',
     storage: 'Armazenamento',
@@ -198,6 +201,7 @@ export function formatPlanFeature(key: string, value: any): string | null {
   switch (key) {
     case 'users': return limited('Usuário', 'Usuários', value);
     case 'clients': return limited('Cliente', 'Clientes', value);
+    case 'patients': return limited('Paciente', 'Pacientes', value);
     case 'checklists': return limited('Checklist', 'Checklists', value);
     case 'inspections': return value === -1 ? 'Inspeções ilimitadas' : `Até ${value} inspeções/mês`;
     case 'companies': return limited('Empresa', 'Empresas', value);

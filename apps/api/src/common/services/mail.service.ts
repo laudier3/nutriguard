@@ -141,6 +141,34 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Acesso ao portal do paciente — nunca envia senha por email; o
+  // paciente define a própria senha pelo fluxo de recuperação
+  // ---------------------------------------------------------------
+  async sendPortalAccess(params: {
+    to: string;
+    name?: string | null;
+    email: string;
+    portalUrl: string;
+  }): Promise<{ sent: boolean }> {
+    const { to, name, email, portalUrl } = params;
+    const safeName = this.escapeHtml(name || 'paciente');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Seu acesso ao <strong>portal do paciente</strong> da NutriGuards foi criado pelo seu nutricionista.</p>
+      <p style="margin:0 0 16px">Use o email <strong>${this.escapeHtml(email)}</strong> para entrar. Na primeira vez, defina sua senha pelo botão abaixo:</p>
+      ${this.button(portalUrl, 'Acessar o portal')}
+      <p style="margin:0 0 16px;font-size:13px;color:${BRAND.muted}">Por segurança, nenhuma senha é enviada por email. Se o botão não funcionar, copie e cole este link no navegador:<br/>
+        <a href="${portalUrl}" style="color:${BRAND.primary};word-break:break-all">${portalUrl}</a>
+      </p>`;
+    return this.send(
+      to,
+      'Seu acesso ao portal do paciente — NutriGuards',
+      this.layout('Portal do paciente', content),
+      `Acesso ao portal criado para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
   // Recuperação de senha — link único válido por 1 hora
   // ---------------------------------------------------------------
   async sendPasswordReset(params: SendPasswordResetParams): Promise<{ sent: boolean }> {

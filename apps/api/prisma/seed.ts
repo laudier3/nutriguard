@@ -29,6 +29,7 @@ async function main() {
       features: {
         users: 1,
         clients: 10,
+        patients: 5,
         checklists: 3,
         inspections: 5,
         companies: 1,
@@ -72,6 +73,7 @@ async function main() {
       features: {
         users: 1,
         clients: 20,
+        patients: 10,
         checklists: 20,
         inspections: 20,
         companies: 1,
@@ -115,6 +117,7 @@ async function main() {
       features: {
         users: 5,
         clients: 200,
+        patients: 50,
         checklists: 100,
         inspections: 100,
         companies: 3,
@@ -158,6 +161,7 @@ async function main() {
       features: {
         users: 20,
         clients: -1,
+        patients: 200,
         checklists: -1,
         inspections: 500,
         companies: 10,
@@ -201,6 +205,7 @@ async function main() {
       features: {
         users: -1,
         clients: -1,
+        patients: -1,
         checklists: -1,
         inspections: -1,
         companies: -1,

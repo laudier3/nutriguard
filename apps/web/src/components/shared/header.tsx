@@ -20,6 +20,16 @@ import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
 import { GlobalSearch } from "@/components/shared/global-search";
 import { cn, getInitials, getFileViewUrl } from "@/lib/utils";
 
+const ROLE_LABELS: Record<string, string> = {
+  OWNER: "Proprietário",
+  ADMIN: "Administrador",
+  SUPERVISOR: "Supervisor",
+  CONSULTANT: "Consultor",
+  EMPLOYEE: "Funcionário",
+  CLIENT: "Paciente",
+  SUPER_ADMIN: "Super Admin",
+};
+
 export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -124,7 +134,7 @@ export function Header() {
                 {user?.name || "Usuário"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {user?.role || ""}
+                {user?.role ? ROLE_LABELS[user.role] || user.role : ""}
               </p>
             </div>
             <ChevronDown

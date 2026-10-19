@@ -32,6 +32,7 @@ import { ChatModule } from './modules/chat/chat.module';
 import { SearchModule } from './modules/search/search.module';
 import { NewsletterModule } from './modules/newsletter/newsletter.module';
 import { SheetsModule } from './modules/sheets/sheets.module';
+import { PatientsModule } from './modules/patients/patients.module';
 
 @Module({
   imports: [
@@ -73,6 +74,7 @@ import { SheetsModule } from './modules/sheets/sheets.module';
     SearchModule,
     NewsletterModule,
     SheetsModule,
+    PatientsModule,
   ],
   providers: [
     {

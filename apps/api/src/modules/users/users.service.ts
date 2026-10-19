@@ -18,7 +18,7 @@ import { FREE_PLAN_FEATURES } from '../../common/constants/free-plan';
 const MANAGED_RESOURCES = [
   'clients', 'checklists', 'inspections', 'events', 'reports', 'documents',
   'recipes', 'labeling', 'suppliers', 'inventory', 'financial', 'crm',
-  'contracts', 'training', 'sheets',
+  'contracts', 'training', 'sheets', 'patients',
 ];
 
 /**
@@ -76,8 +76,9 @@ export class UsersService {
       sub && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status)
         ? (sub.seatsQuantity ?? 0)
         : 0;
+    // Pacientes do portal (role CLIENT) não consomem assento de equipe
     const activeUsers = await this.prisma.user.count({
-      where: { companyId, status: { not: 'INACTIVE' } },
+      where: { companyId, status: { not: 'INACTIVE' }, role: { not: 'CLIENT' } },
     });
     const max = included + seats;
 
