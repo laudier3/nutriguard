@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Search,
@@ -20,6 +20,7 @@ import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
 import { GlobalSearch } from "@/components/shared/global-search";
 import { cn, getInitials } from "@/lib/utils";
 import { useFileViewUrl } from "@/hooks/use-file-view-url";
+import { notificationsApi } from "@/lib/api-services";
 
 const ROLE_LABELS: Record<string, string> = {
   OWNER: "Proprietário",
@@ -38,6 +39,22 @@ export function Header() {
   const avatarUrl = useFileViewUrl(user?.avatar);
   const { theme, setTheme } = useTheme();
   const router = useRouter();
+  const pathname = usePathname();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Bolinha do sino: só aparece quando há notificações não lidas.
+  // Atualiza ao navegar e a cada 60s (ex.: depois de marcar tudo como lido).
+  useEffect(() => {
+    const refresh = () => {
+      notificationsApi
+        .getUnreadCount()
+        .then(({ data }: any) => setUnreadCount(data?.count ?? 0))
+        .catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => clearInterval(timer);
+  }, [pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -108,7 +125,9 @@ export function Header() {
           className="relative flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200"
         >
           <Bell className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary ring-2 ring-background" />
+          {unreadCount > 0 && (
+            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary ring-2 ring-background" />
+          )}
         </button>
 
         {/* User menu */}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
@@ -64,7 +64,7 @@ export default function PatientsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const load = (searchTerm?: string) => {
+  const load = useCallback((searchTerm?: string) => {
     setIsLoading(true);
     setError(null);
     patientsApi
@@ -77,7 +77,12 @@ export default function PatientsPage() {
         setError(err);
         setIsLoading(false);
       });
-  };
+  }, []);
+
+  // Carrega a lista ao entrar na aba (antes só carregava ao buscar ou salvar)
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const openCreate = () => {
     setEditing(null);
