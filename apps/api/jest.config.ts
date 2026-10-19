@@ -14,6 +14,8 @@ const config: Config = {
   ],
   coverageDirectory: './coverage',
   testEnvironment: 'node',
+  // @nestjs/schedule distribui apenas ESM — precisa passar pelo ts-jest
+  transformIgnorePatterns: ['node_modules/(?!(@nestjs/schedule)/)'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },

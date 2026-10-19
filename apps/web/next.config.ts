@@ -1,5 +1,40 @@
 import type { NextConfig } from 'next';
 
+// Hosts externos realmente usados pelo app (verificado em 2026-10):
+// - imagens/arquivos: sempre via /api/v1/upload/view (mesma origem)
+// - fetch: viacep.com.br (CEP) e brasilapi.com.br (CNPJ)
+// - scripts: js.stripe.com (checkout)
+// - fontes: fonts.googleapis.com / fonts.gstatic.com
+const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL
+  ? new URL(process.env.NEXT_PUBLIC_API_URL).origin
+  : null;
+const APP_ORIGIN = process.env.APP_URL ? new URL(process.env.APP_URL).origin : null;
+
+const extraImageHosts = [API_ORIGIN, APP_ORIGIN]
+  .filter((o): o is string => !!o && o !== 'http://localhost:3000')
+  .map((origin) => ({ protocol: 'https' as const, hostname: new URL(origin).hostname }));
+
+// CSP de produção: scripts/fontes/connects restritos ao que o app usa.
+// 'unsafe-inline' em script/style é exigido pelo próprio Next.js (inline
+// bootstrap) — a mitigação real de XSS continua sendo a renderização
+// escapada do React.
+const CSP = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "script-src 'self' 'unsafe-inline' https://js.stripe.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  `connect-src 'self' https://viacep.com.br https://brasilapi.com.br${API_ORIGIN && API_ORIGIN !== 'http://localhost:3001' ? ` ${API_ORIGIN}` : ''}`,
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "frame-src 'self' https://js.stripe.com",
+  "media-src 'self' blob: data:",
+].join('; ');
+
 const nextConfig: NextConfig = {
   // Build standalone — obrigatório para o Dockerfile.web em produção
   // (a imagem copia .next/standalone e roda node server.js)
@@ -13,14 +48,9 @@ const nextConfig: NextConfig = {
 
   images: {
     remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-      {
-        protocol: 'http',
-        hostname: 'localhost',
-      },
+      { protocol: 'http', hostname: 'localhost' },
+      { protocol: 'http', hostname: '127.0.0.1' },
+      ...extraImageHosts,
     ],
     // Cache de imagens otimizadas
     minimumCacheTTL: 86400, // 24h
@@ -31,6 +61,21 @@ const nextConfig: NextConfig = {
 
   // Compressão de resposta do servidor
   poweredByHeader: false,
+
+  // Headers de segurança (CSP só em produção — em dev ela quebraria o HMR
+  // e o proxy do Next; o nginx da VPS também adiciona HSTS e correlatos).
+  async headers() {
+    const security = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+    ];
+    if (process.env.NODE_ENV === 'production') {
+      security.push({ key: 'Content-Security-Policy', value: CSP });
+    }
+    return [{ source: '/(.*)', headers: security }];
+  },
 
   experimental: {
     serverActions: {

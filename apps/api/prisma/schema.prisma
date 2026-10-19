@@ -377,6 +377,7 @@ model User {
   affiliate          Affiliate?
   leads              Lead[]            @relation("LeadAssignee")
   patientPortal      Patient?          @relation("PatientPortal")
+  pushSubscriptions  PushSubscription[]
 
   // Activity
   checklistTemplates Checklist[]       @relation("ChecklistCreator")
@@ -1733,6 +1734,25 @@ model AffiliatePayout {
 // ===================================================================
 // NOTIFICATIONS
 // ===================================================================
+
+// Assinatura Web Push (VAPID) de um dispositivo — um usuário pode ter vários
+// (celular, desktop...). endpoint/keys vêm do browser na inscrição; as notificações
+// são enviadas com a chave privada VAPID do servidor (web-push).
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // endpoint é o único identificador da inscrição no browser
+  endpoint  String   @unique
+  keys      Json     // { p256dh, auth } (base64url, padrão VAPID)
+  userAgent String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
 
 model Notification {
   id          String              @id @default(uuid())

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaClient, NotificationChannel } from '@prisma/client';
 import { EmailService } from './email.service';
+import { PushService } from '../push/push.service';
 
 export interface CreateNotificationParams {
   userId: string;
@@ -20,6 +21,7 @@ export class NotificationsService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly emailService: EmailService,
+    private readonly pushService: PushService,
   ) {}
 
   async create(params: CreateNotificationParams) {
@@ -42,7 +44,7 @@ export class NotificationsService {
     // Send via channels
     if (channels) {
       for (const channel of channels) {
-        await this.sendViaChannel(notification.id, userId, channel, title, body);
+        await this.sendViaChannel(notification, userId, channel);
       }
     }
 
@@ -50,11 +52,15 @@ export class NotificationsService {
   }
 
   private async sendViaChannel(
-    notificationId: string,
+    notification: {
+      id: string;
+      type: string;
+      title: string;
+      body: string;
+      actionUrl: string | null;
+    },
     userId: string,
     channel: NotificationChannel,
-    title: string,
-    body: string,
   ) {
     try {
       const user = await this.prisma.user.findUnique({
@@ -68,24 +74,34 @@ export class NotificationsService {
         case 'EMAIL':
           const sent = await this.emailService.send({
             to: user.email,
-            subject: title,
-            html: `<p>${body}</p>`,
+            subject: notification.title,
+            html: `<p>${notification.body}</p>`,
           });
 
           await this.prisma.notification.update({
-            where: { id: notificationId },
+            where: { id: notification.id },
             data: { emailSent: sent },
           });
           break;
 
         case 'PUSH':
-          // TODO: Firebase Cloud Messaging integration
-          this.logger.log(`Push notification to ${userId}: ${title}`);
+          // Web Push (VAPID) — envia para todos os dispositivos inscritos
+          // do usuário; inscrições mortas são removidas pelo PushService.
+          const { sent: pushed } = await this.pushService.sendToUser(userId, {
+            title: notification.title,
+            body: notification.body,
+            url: notification.actionUrl ?? undefined,
+            tag: notification.type,
+          });
+          await this.prisma.notification.update({
+            where: { id: notification.id },
+            data: { pushSent: pushed > 0 },
+          });
           break;
 
         case 'WHATSAPP':
           // TODO: WhatsApp Business API integration
-          this.logger.log(`WhatsApp notification to ${userId}: ${title}`);
+          this.logger.log(`WhatsApp notification to ${userId}: ${notification.title}`);
           break;
       }
     } catch (error) {

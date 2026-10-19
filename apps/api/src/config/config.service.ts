@@ -102,6 +102,13 @@ export class ConfigService {
         'STRIPE_SECRET_KEY definida sem STRIPE_WEBHOOK_SECRET — webhooks serão rejeitados (assinatura não verificável).',
       );
     }
+    if (isDevValue(cfg.vapidPublicKey) || isDevValue(cfg.vapidPrivateKey)) {
+      throw new Error(
+        'VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY ausentes em produção. ' +
+          'Gere um par com `npm run vapid:generate` e configure no .env — ' +
+          'sem chaves estáveis as inscrições push quebram a cada reinício.',
+      );
+    }
   }
 
   private loadConfig(): AppConfig {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { CommonModule } from './common/common.module';
@@ -49,6 +50,8 @@ import { PatientsModule } from './modules/patients/patients.module';
     ]),
     DatabaseModule,
     CommonModule,
+    // Agendadores: lembretes de água (push), expiração de assinaturas PAST_DUE
+    ScheduleModule.forRoot(),
     HealthModule,
     AuthModule,
     UsersModule,

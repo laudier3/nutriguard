@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Bell, CheckCheck, SearchCheck, FileText, CreditCard, Users, GraduationCap, Clock, Trash2, ExternalLink, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { PushToggle } from '@/components/shared/push-toggle';
 import { notificationsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -90,6 +91,12 @@ export default function NotificationsPage() {
 
       {loading && <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>}
       {error && <Card className="border-destructive/50 bg-destructive/5"><CardContent className="p-6 flex items-center justify-between"><div className="flex items-center gap-3"><AlertCircle className="h-5 w-5 text-destructive" /><p className="text-sm">{error}</p></div><Button variant="outline" size="sm" onClick={fetchNotifications}><RefreshCw className="h-4 w-4 mr-2" />Tentar</Button></CardContent></Card>}
+
+      <Card>
+        <CardContent className="p-4">
+          <PushToggle />
+        </CardContent>
+      </Card>
 
       {!loading && !error && filtered.length === 0 && (
         <div className="text-center py-16"><Bell className="h-16 w-16 text-muted-foreground/20 mx-auto mb-4" /><h3 className="text-lg font-semibold text-foreground mb-2">Nenhuma notificação</h3><p className="text-muted-foreground">Você está em dia!</p></div>

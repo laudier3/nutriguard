@@ -52,3 +52,6 @@ tmp/
 *.pem
 *.key
 *.crt
+
+# Build caches (TypeScript)
+*.tsbuildinfo

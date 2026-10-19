@@ -1,8 +1,9 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { ThemeProvider } from 'next-themes';
 import { AuthProvider } from '@/stores/auth-store';
 import { QueryProvider } from '@/components/shared/providers';
 import { ChatWidget } from '@/components/chat/chat-widget';
+import { ServiceWorkerRegister } from '@/components/shared/service-worker-register';
 import { Toaster } from 'sonner';
 import './globals.css';
 
@@ -50,8 +51,23 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: '/icon.svg',
-    apple: '/icon.svg',
+    apple: '/apple-touch-icon.png',
   },
+  // PWA — manifest + metas de instalação
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'NutriGuards',
+  },
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#059669',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({
@@ -91,6 +107,7 @@ export default function RootLayout({
                 }}
               />
               <ChatWidget />
+              <ServiceWorkerRegister />
             </AuthProvider>
           </QueryProvider>
         </ThemeProvider>

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   HeartPulse, Droplets, Scale, Utensils, NotebookPen,
-  Loader2, Plus, Clock,
+  Loader2, Plus, Clock, BellRing,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Label } from '@/components/ui/label';
+import { PushToggle } from '@/components/shared/push-toggle';
 import { patientsApi } from '@/lib/api-services';
 import { formatDate } from '@/lib/utils';
 
@@ -214,6 +215,22 @@ export default function PortalPage() {
                   </Button>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Notificações push (lembretes de água) */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <BellRing className="h-4 w-4 text-emerald-500" />
+                Lembretes de água
+              </CardTitle>
+              <CardDescription>
+                Receba uma notificação no navegador nos horários definidos pelo nutricionista
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PushToggle />
             </CardContent>
           </Card>
 
