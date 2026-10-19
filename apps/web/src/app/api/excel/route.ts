@@ -1,10 +1,11 @@
 import { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
+import ExcelJS from 'exceljs';
 
 import {
-  gerarPlanilhaBuffer,
-  gerarPlanilhaCsv,
-  gerarPlanilhaPdf,
+  montarWorkbook,
+  csvDeWorkbook,
+  gerarPdfDeWorkbook,
   type FormatoPlanilha,
 } from '@/lib/excelGenerator';
 import {
@@ -13,6 +14,9 @@ import {
   baixarPlanilha,
   excluirPlanilha,
   sobrescreverPlanilha,
+  salvarFontePlanilha,
+  baixarFontePlanilha,
+  obterModeloPlanilha,
   sanitizarUsuario,
 } from '@/lib/planilhasStorage';
 
@@ -123,22 +127,39 @@ export async function POST(request: NextRequest) {
   }
 
   const params = { modeloEscolhedo, nomeEmpresa, logoBase64 };
-  const buffer =
-    formato === 'xlsx'
-      ? await gerarPlanilhaBuffer(params)
-      : formato === 'csv'
-        ? await gerarPlanilhaCsv(params)
-        : await gerarPlanilhaPdf(params);
 
-  const filename = `${NOMES[modeloEscolhedo]}.${formato}`;
-
-  // Salva automaticamente no MinIO para o usuário acessar depois.
+  // Monta o workbook uma única vez e exporta no formato pedido — o mesmo
+  // conteúdo em todos os formatos (xlsx, csv e pdf).
   let salvo = false;
+  let filename = `${NOMES[modeloEscolhedo]}.${formato}`;
+  let buffer: Buffer;
   try {
-    await salvarPlanilha(userId, buffer, filename, CONTENT_TYPES[formato], modeloEscolhedo);
-    salvo = true;
+    const workbook = await montarWorkbook(params);
+    if (formato === 'xlsx') {
+      buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    } else if (formato === 'csv') {
+      buffer = await csvDeWorkbook(workbook);
+    } else {
+      buffer = await gerarPdfDeWorkbook(workbook);
+    }
+
+    // Salva automaticamente no MinIO para o usuário acessar depois.
+    try {
+      const key = await salvarPlanilha(userId, buffer, filename, CONTENT_TYPES[formato], modeloEscolhedo);
+      // PDFs guardam também o xlsx-fonte (mesmo conteúdo) para edição no app.
+      if (formato === 'pdf') {
+        const fonte = Buffer.from(await workbook.xlsx.writeBuffer());
+        await salvarFontePlanilha(userId, key, fonte).catch((err) =>
+          console.error('Falha ao salvar a fonte editável da planilha:', err),
+        );
+      }
+      salvo = true;
+    } catch (err) {
+      console.error('Falha ao salvar planilha no armazenamento:', err);
+    }
   } catch (err) {
-    console.error('Falha ao salvar planilha no armazenamento:', err);
+    console.error('Falha ao gerar a planilha:', err);
+    return json({ error: 'Falha ao gerar a planilha.' }, 500);
   }
 
   return new Response(new Uint8Array(buffer), {
@@ -154,6 +175,7 @@ export async function POST(request: NextRequest) {
 
 // GET /api/excel            → lista as planilhas salvas do usuário
 // GET /api/excel?key=...    → baixa a planilha salva
+// GET /api/excel?key=...&fonte=1 → baixa o xlsx-fonte editável (PDF/CSV)
 export async function GET(request: NextRequest) {
   const auth = await verificarToken(request);
   if ('erro' in auth) return auth.erro;
@@ -161,6 +183,7 @@ export async function GET(request: NextRequest) {
 
   const url = new URL(request.url);
   const key = url.searchParams.get('key');
+  const fonte = url.searchParams.get('fonte') === '1';
 
   if (key === null || key === '') {
     try {
@@ -174,6 +197,37 @@ export async function GET(request: NextRequest) {
 
   if (!key.startsWith(`planilhas/${sanitizarUsuario(userId)}/`)) {
     return json({ error: 'Planilha não encontrada.' }, 404);
+  }
+
+  // Fonte editável: xlsx guardado junto do arquivo; se não existir
+  // (planilhas antigas), regenera a partir do modelo salvo no metadado.
+  if (fonte) {
+    const salva = await baixarFontePlanilha(key);
+    let fonteBuffer: Buffer | null = salva?.buffer ?? null;
+    if (!fonteBuffer) {
+      const modelo = await obterModeloPlanilha(key);
+      if (modelo && MODELOS.includes(modelo as (typeof MODELOS)[number])) {
+        try {
+          const workbook = await montarWorkbook({
+            modeloEscolhedo: modelo as (typeof MODELOS)[number],
+          });
+          fonteBuffer = Buffer.from(await workbook.xlsx.writeBuffer());
+        } catch (err) {
+          console.error('Falha ao regenerar a fonte editável:', err);
+        }
+      }
+    }
+    if (!fonteBuffer) {
+      return json({ error: 'Fonte editável não encontrada.' }, 404);
+    }
+    return new Response(new Uint8Array(fonteBuffer), {
+      status: 200,
+      headers: {
+        'Content-Type': XLSX_MIME,
+        'Content-Disposition': `attachment; filename="${key.split('/').pop() ?? 'planilha'}.fonte.xlsx"`,
+        'Cache-Control': 'no-store',
+      },
+    });
   }
 
   const arquivo = await baixarPlanilha(key);
@@ -192,6 +246,7 @@ export async function GET(request: NextRequest) {
 }
 
 // PUT /api/excel?key=...&nome=...&modelo=...  → sobrescreve a planilha salva (edição no app)
+// PUT /api/excel?key=...&formato=pdf          → recebe o xlsx editado e regrava o PDF
 export async function PUT(request: NextRequest) {
   const auth = await verificarToken(request);
   if ('erro' in auth) return auth.erro;
@@ -201,6 +256,7 @@ export async function PUT(request: NextRequest) {
   const key = url.searchParams.get('key') ?? '';
   const nome = url.searchParams.get('nome') ?? 'planilha-editada.xlsx';
   const modelo = url.searchParams.get('modelo') ?? '';
+  const formato = url.searchParams.get('formato') ?? 'xlsx';
 
   if (!key.startsWith(`planilhas/${sanitizarUsuario(userId)}/`)) {
     return json({ error: 'Planilha não encontrada.' }, 404);
@@ -212,6 +268,26 @@ export async function PUT(request: NextRequest) {
   }
   if (bytes.length > MAX_EDICAO_BYTES) {
     return json({ error: 'Planilha editada excede o tamanho máximo.' }, 413);
+  }
+
+  if (formato === 'pdf') {
+    // Edição de PDF: o cliente envia o xlsx editado e o PDF é regerado aqui.
+    let pdfBuffer: Buffer;
+    try {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(bytes as unknown as ExcelJS.Buffer);
+      pdfBuffer = await gerarPdfDeWorkbook(workbook);
+    } catch (err) {
+      console.error('Falha ao converter a edição para PDF:', err);
+      return json({ error: 'O arquivo enviado não é um xlsx válido.' }, 400);
+    }
+    const ok = await sobrescreverPlanilha(key, pdfBuffer, nome, CONTENT_TYPES.pdf, modelo);
+    if (!ok) {
+      return json({ error: 'Falha ao salvar as alterações.' }, 500);
+    }
+    // Mantém a fonte editável em dia para a próxima edição
+    await salvarFontePlanilha(userId, key, bytes).catch(() => undefined);
+    return json({ ok: true }, 200);
   }
 
   const ok = await sobrescreverPlanilha(key, bytes, nome, XLSX_MIME, modelo);

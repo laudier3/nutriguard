@@ -251,15 +251,15 @@ export default function GeradorPlanilhas() {
   };
 
   return (
-    <div className="p-6 max-w-3xl mx-auto bg-white text-gray-900 shadow-md rounded-xl space-y-6">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto bg-white text-gray-900 shadow-md rounded-xl space-y-6">
       <h1 className="text-2xl font-bold text-gray-800">Gerar Planilha Pronta</h1>
 
       {/* Opções de Personalização */}
       <div className="space-y-4 border-b pb-4">
         <p className="text-sm text-gray-500">
-          O logótipo é aplicado a todas as planilhas (canto superior direito). O nome da
-          empresa aparece apenas nos modelos em branco; as planilhas preenchidas seguem o
-          conteúdo padrão.
+          O logótipo aparece no canto superior direito e o nome da empresa no título de
+          todas as planilhas — modelos em branco e preenchidos, em todos os formatos
+          (Excel, PDF e CSV).
         </p>
         <div>
           <label className="block text-sm font-medium text-gray-700">

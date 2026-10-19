@@ -43,18 +43,18 @@ function inserirLogo(
   }
 }
 
-async function montarWorkbook({
+export async function montarWorkbook({
   modeloEscolhedo = 'controle_diario',
   nomeEmpresa = '',
   logoBase64,
 }: GerarPlanilhaParams): Promise<ExcelJS.Workbook> {
   // ── Modelos preenchidos (reprodução dos arquivos de referência do cliente) ──
-  // Conteúdo fixo, sem nomeEmpresa; a logo é aplicada no canto superior direito.
+  // Conteúdo fixo; recebem nomeEmpresa no título e a logo no canto superior direito.
   if (modeloEscolhedo === 'controle_temperaturas_preenchida') {
-    return gerarControlePreenchida(logoBase64);
+    return gerarControlePreenchida(logoBase64, nomeEmpresa);
   }
   if (modeloEscolhedo === 'buffet_frio_preenchido') {
-    return gerarBuffetFrioPreenchido(logoBase64);
+    return gerarBuffetFrioPreenchido(logoBase64, nomeEmpresa);
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -488,8 +488,13 @@ const dataT2Preenchida: [string, string[]][] = [
   ["Torta Holandesa", ["—", "—", "—", "—"]]
 ];
 
-function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook, logoBase64?: string): void {
+function montarBuffetFrioPreenchido(
+  workbook: ExcelJS.Workbook,
+  logoBase64?: string,
+  nomeEmpresa?: string,
+): void {
   const worksheet = workbook.addWorksheet('Buffet Frio');
+  const empresaStr = (nomeEmpresa ?? '').trim() ? ` - ${nomeEmpresa!.trim().toUpperCase()}` : '';
 
   worksheet.views = [{ state: 'frozen', ySplit: 4 }];
   worksheet.pageSetup = {
@@ -515,7 +520,7 @@ function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook, logoBase64?: str
 
   worksheet.mergeCells('A1:E1');
   const cellA1 = worksheet.getCell('A1');
-  cellA1.value = 'BUFFET FRIO';
+  cellA1.value = `BUFFET FRIO${empresaStr}`;
   cellA1.font = { name: 'Arial', size: 14, bold: true, color: { argb: whiteTextColor } };
   cellA1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navyHeaderColor } };
   cellA1.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -623,9 +628,13 @@ function montarBuffetFrioPreenchido(workbook: ExcelJS.Workbook, logoBase64?: str
   if (logoBase64) inserirLogo(workbook, worksheet, logoBase64);
 }
 
-async function gerarControlePreenchida(logoBase64?: string): Promise<ExcelJS.Workbook> {
+async function gerarControlePreenchida(
+  logoBase64?: string,
+  nomeEmpresa?: string,
+): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Controle Diário');
+  const empresaStr = (nomeEmpresa ?? '').trim() ? ` - ${nomeEmpresa!.trim().toUpperCase()}` : '';
 
   worksheet.views = [{ state: 'frozen', ySplit: 4, showGridLines: true }];
   worksheet.pageSetup = {
@@ -649,19 +658,19 @@ async function gerarControlePreenchida(logoBase64?: string): Promise<ExcelJS.Wor
     right: { style: 'thin', color: { argb: 'FF000000' } },
   };
 
-  // Título Principal (sem sufixo de empresa — conteúdo fixo da referência)
+  // Título Principal (recebe o nome da empresa quando informado)
   worksheet.mergeCells('A1:N1');
   const row1 = worksheet.getRow(1);
   row1.height = 28;
   const cellA1 = worksheet.getCell('A1');
-  cellA1.value = 'CONTROLE DIÁRIO DE TEMPERATURAS';
+  cellA1.value = `CONTROLE DIÁRIO DE TEMPERATURAS${empresaStr}`;
   cellA1.font = { name: 'Arial', size: 14, bold: true, color: { argb: whiteTextColor } };
   cellA1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navyHeaderColor } };
   cellA1.alignment = { horizontal: 'center', vertical: 'middle' };
 
   // Linha de identificação da semana
   worksheet.mergeCells('A2:C2');
-  worksheet.getCell('A2').value = 'SEMANAL: ___________________';
+  worksheet.getCell('A2').value = `SEMANAL: ${nomeEmpresa ? nomeEmpresa.toUpperCase() : '___________________'}`;
   worksheet.getCell('A2').font = { name: 'Arial', size: 10, bold: true };
 
   worksheet.mergeCells('D2:I2');
@@ -798,14 +807,17 @@ async function gerarControlePreenchida(logoBase64?: string): Promise<ExcelJS.Wor
   if (logoBase64) inserirLogo(workbook, worksheet, logoBase64);
 
   // Segunda aba: Buffet Frio preenchido
-  montarBuffetFrioPreenchido(workbook, logoBase64);
+  montarBuffetFrioPreenchido(workbook, logoBase64, nomeEmpresa);
 
   return workbook;
 }
 
-async function gerarBuffetFrioPreenchido(logoBase64?: string): Promise<ExcelJS.Workbook> {
+async function gerarBuffetFrioPreenchido(
+  logoBase64?: string,
+  nomeEmpresa?: string,
+): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
-  montarBuffetFrioPreenchido(workbook, logoBase64);
+  montarBuffetFrioPreenchido(workbook, logoBase64, nomeEmpresa);
 
   return workbook;
 }
@@ -832,8 +844,7 @@ function csvCell(value: unknown): string {
   return /[;"\n\r]/.test(escaped) ? `"${escaped.replace(/"/g, '""')}"` : escaped;
 }
 
-export async function gerarPlanilhaCsv(params: GerarPlanilhaParams): Promise<Buffer> {
-  const workbook = await montarWorkbook(params);
+export async function csvDeWorkbook(workbook: ExcelJS.Workbook): Promise<Buffer> {
   const multiSheet = workbook.worksheets.length > 1;
   const sections: string[] = [];
 
@@ -856,8 +867,189 @@ export async function gerarPlanilhaCsv(params: GerarPlanilhaParams): Promise<Buf
   return Buffer.concat([Buffer.from('﻿', 'utf8'), Buffer.from(sections.join('\n\n'), 'utf8')]);
 }
 
-export async function gerarPlanilhaPdf(params: GerarPlanilhaParams): Promise<Buffer> {
+export async function gerarPlanilhaCsv(params: GerarPlanilhaParams): Promise<Buffer> {
   const workbook = await montarWorkbook(params);
+  return csvDeWorkbook(workbook);
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// PDF — grade fiel à planilha (mesclagens, cores, logo) em 1 página por aba
+// ─────────────────────────────────────────────────────────────────────────
+
+interface CelulaPdfEstilos {
+  halign?: 'left' | 'center' | 'right';
+  fontStyle?: 'normal' | 'bold' | 'italic' | 'bolditalic';
+  textColor?: string;
+  fillColor?: string;
+}
+
+interface CelulaPdf {
+  content: string;
+  colSpan?: number;
+  rowSpan?: number;
+  styles?: CelulaPdfEstilos;
+}
+
+interface LinhaPdf {
+  celulas: (CelulaPdf | null)[]; // null = célula coberta por uma mesclagem
+}
+
+/** Converte 'FF1B365D' / '1B365D' em '#1B365D' (hex aceito pelo autotable). */
+function argbParaHex(argb?: string): string | undefined {
+  if (!argb) return undefined;
+  const hex = argb.replace(/^FF/i, '');
+  if (!/^[0-9A-Fa-f]{6}$/.test(hex)) return undefined;
+  return `#${hex.toUpperCase()}`;
+}
+
+function refParaCelula(ref: string): { r: number; c: number } {
+  const m = ref.match(/([A-Za-z]+)(\d+)/);
+  if (!m) return { r: 1, c: 1 };
+  let c = 0;
+  for (const ch of m[1].toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
+  return { r: Number(m[2]), c };
+}
+
+/**
+ * Lê a aba como uma grade de células já preparada para o autotable:
+ * mesclagens viram colSpan/rowSpan na célula-mestre, células cobertas são
+ * omitidas e linhas/colunas totalmente vazias do fim são removidas.
+ */
+function montarGridPdf(ws: ExcelJS.Worksheet): { linhas: LinhaPdf[]; colunas: number } {
+  const merges: string[] = ws.model?.merges ?? [];
+  const span = new Map<string, { colSpan: number; rowSpan: number }>();
+  const coberta = new Set<string>();
+
+  merges.forEach((range) => {
+    const [inicio, fim] = range.split(':');
+    const ini = refParaCelula(inicio);
+    const fi = refParaCelula(fim ?? inicio);
+    const colSpan = fi.c - ini.c + 1;
+    const rowSpan = fi.r - ini.r + 1;
+    span.set(`${ini.r},${ini.c}`, { colSpan, rowSpan });
+    for (let r = ini.r; r <= fi.r; r++) {
+      for (let c = ini.c; c <= fi.c; c++) {
+        if (r === ini.r && c === ini.c) continue;
+        coberta.add(`${r},${c}`);
+      }
+    }
+  });
+
+  const estilosDe = (cell: ExcelJS.Cell, alinharEsquerda: boolean): CelulaPdfEstilos => {
+    const font = cell.font ?? {};
+    const fill = cell.fill as ExcelJS.Fill | undefined;
+    const styles: CelulaPdfEstilos = {};
+    if (font.bold && font.italic) styles.fontStyle = 'bolditalic';
+    else if (font.bold) styles.fontStyle = 'bold';
+    else if (font.italic) styles.fontStyle = 'italic';
+    const corTexto = argbParaHex(font.color?.argb as string | undefined);
+    if (corTexto) styles.textColor = corTexto;
+    if (fill && fill.type === 'pattern' && fill.pattern === 'solid') {
+      const corFundo = argbParaHex(fill.fgColor?.argb as string | undefined);
+      if (corFundo) styles.fillColor = corFundo;
+    }
+    styles.halign = alinharEsquerda ? 'left' : 'center';
+    return styles;
+  };
+
+  const colunas = ws.columnCount;
+  const linhas: LinhaPdf[] = [];
+
+  // A linha 1 (título) é desenhada fora da tabela, como faixa de título.
+  for (let r = 2; r <= ws.rowCount; r++) {
+    const celulas: (CelulaPdf | null)[] = [];
+    for (let c = 1; c <= colunas; c++) {
+      if (coberta.has(`${r},${c}`)) {
+        celulas.push(null);
+        continue;
+      }
+      const cell = ws.getCell(r, c);
+      const s = span.get(`${r},${c}`);
+      celulas.push({
+        content: String(cell.text ?? '').replace(/\n/g, ' ').trim(),
+        ...(s && s.colSpan > 1 ? { colSpan: s.colSpan } : {}),
+        ...(s && s.rowSpan > 1 ? { rowSpan: s.rowSpan } : {}),
+        styles: estilosDe(cell, c === 1 && !s),
+      });
+    }
+    linhas.push({ celulas });
+  }
+
+  // Remove linhas totalmente vazias do fim
+  while (linhas.length && linhas[linhas.length - 1].celulas.every((cl) => !cl || cl.content === '')) {
+    linhas.pop();
+  }
+
+  // Remove colunas totalmente vazias do fim
+  let colunasFinais = colunas;
+  while (
+    colunasFinais > 1 &&
+    linhas.every((l) => {
+      const cl = l.celulas[colunasFinais - 1];
+      return !cl || cl.content === '';
+    })
+  ) {
+    linhas.forEach((l) => l.celulas.pop());
+    colunasFinais--;
+  }
+
+  return { linhas, colunas: colunasFinais };
+}
+
+/** Largura de cada coluna em mm, proporcional ao maior texto não mesclado. */
+function largurasDasColunas(
+  linhas: LinhaPdf[],
+  colunas: number,
+  fontSize: number,
+  larguraUtil: number,
+): number[] {
+  const charMm = fontSize * 0.3528 * 0.52; // largura média de caractere em Helvetica
+  const larguras: number[] = [];
+  for (let c = 0; c < colunas; c++) {
+    let maior = 0;
+    for (const linha of linhas) {
+      const cl = linha.celulas[c];
+      if (!cl || cl.colSpan || cl.content === '') continue;
+      maior = Math.max(maior, cl.content.length);
+    }
+    larguras.push(Math.min(Math.max(maior * charMm + 3, 10), 70));
+  }
+  const total = larguras.reduce((a, b) => a + b, 0);
+  if (total > larguraUtil) {
+    const fator = larguraUtil / total;
+    for (let i = 0; i < larguras.length; i++) {
+      larguras[i] = Math.max(6, larguras[i] * fator);
+    }
+  }
+  return larguras;
+}
+
+/** Devolve o data URL da primeira imagem (logo) do workbook, se houver. */
+function obterLogoDataUrl(workbook: ExcelJS.Workbook): string | null {
+  for (const ws of workbook.worksheets) {
+    for (const img of ws.getImages()) {
+      try {
+        const media = workbook.getImage(Number(img.imageId)) as
+          | { extension?: string; base64?: string }
+          | undefined;
+        if (!media?.base64) continue;
+        const ext = (media.extension ?? 'png').toLowerCase();
+        if (ext === 'gif') continue; // jsPDF não renderiza GIF
+        const mime = ext === 'jpeg' || ext === 'jpg' ? 'jpeg' : 'png';
+        return `data:image/${mime};base64,${media.base64}`;
+      } catch {
+        // segue para a próxima imagem
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Renderiza o workbook em PDF: uma página por aba, com faixa de título
+ * (nome da empresa incluído), logo no canto superior direito e grade fiel.
+ */
+export async function gerarPdfDeWorkbook(workbook: ExcelJS.Workbook): Promise<Buffer> {
   const { jsPDF } = await import('jspdf');
   const autoTableMod = await import('jspdf-autotable');
   const autoTable = (
@@ -865,54 +1057,112 @@ export async function gerarPlanilhaPdf(params: GerarPlanilhaParams): Promise<Buf
     (autoTableMod as { autoTable?: unknown }).autoTable
   ) as (doc: unknown, options: Record<string, unknown>) => void;
 
-  const widest = Math.max(...workbook.worksheets.map((ws) => ws.columnCount));
-  const doc = new jsPDF({ orientation: widest > 8 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const margin = 10;
-  const fontSize = widest > 8 ? 6.5 : 8;
+  const abas = workbook.worksheets.map((ws) => ({ ws, grid: montarGridPdf(ws) }));
+  const logoDataUrl = obterLogoDataUrl(workbook);
+  // Abas largas (Controle Diário) ficam em paisagem; abas estreitas
+  // (Buffet Frio) em retrato — cada aba na sua orientação natural.
+  const orientacaoDaAba = (aba: { grid: { colunas: number } }) =>
+    aba.grid.colunas > 5 ? 'landscape' : 'portrait';
 
-  workbook.eachSheet((ws, idx) => {
-    if (idx > 0) doc.addPage();
-
-    // Título (A1) acima da tabela
-    const title = String(ws.getCell('A1').text ?? '').trim();
-    let startY = margin;
-    if (title) {
-      doc.setFontSize(13);
-      doc.setFont('helvetica', 'bold');
-      doc.text(title, pageWidth / 2, startY, { align: 'center' });
-      startY = margin + 8;
-    }
-
-    // Grade completa (linhas 2+ — a linha 1 já aparece como título)
-    const cols = ws.columnCount;
-    const head: string[] = Array(cols).fill('');
-    const body: string[][] = [];
-    for (let r = 2; r <= ws.rowCount; r++) {
-      const line: string[] = [];
-      for (let c = 1; c <= cols; c++) {
-        line.push(String(ws.getCell(r, c).text ?? '').replace(/\n/g, ' '));
-      }
-      body.push(line);
-    }
-
-    // Remove linhas e colunas totalmente vazias do fim
-    while (body.length && body[body.length - 1].every((v) => v === '')) body.pop();
-    while (cols > 1 && head.every(() => true) && body.every((row) => row[cols - 1] === '') && head[cols - 1] === '') {
-      head.pop();
-      body.forEach((row) => row.pop());
-    }
-
-    autoTable(doc, {
-      startY,
-      head,
-      body,
-      theme: 'grid',
-      styles: { fontSize, cellPadding: 1.2, overflow: 'linebreak' },
-      headStyles: { fillColor: [27, 54, 93] },
+  const render = (fontSize: number) => {
+    const doc = new jsPDF({
+      orientation: orientacaoDaAba(abas[0]),
+      unit: 'mm',
+      format: 'a4',
     });
-  });
+
+    abas.forEach((aba, idx) => {
+      if (idx > 0) doc.addPage('a4', orientacaoDaAba(aba));
+      const { ws, grid } = aba;
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const margin = 10;
+      const larguraUtil = pageWidth - margin * 2;
+      const larguras = largurasDasColunas(grid.linhas, grid.colunas, fontSize, larguraUtil);
+
+      // Faixa de título (azul-marinho, como na planilha) + logo à direita
+      const faixaY = margin;
+      const faixaAltura = 10;
+      let faixaLargura = larguraUtil;
+      if (logoDataUrl) {
+        const logoW = 26;
+        const logoH = 9;
+        try {
+          doc.addImage(
+            logoDataUrl,
+            logoDataUrl.includes('data:image/jpeg') ? 'JPEG' : 'PNG',
+            pageWidth - margin - logoW,
+            faixaY + (faixaAltura - logoH) / 2,
+            logoW,
+            logoH,
+          );
+          faixaLargura = larguraUtil - logoW - 4;
+        } catch {
+          // logo inválida — segue sem ela
+        }
+      }
+      doc.setFillColor(27, 54, 93);
+      doc.rect(margin, faixaY, faixaLargura, faixaAltura, 'F');
+      const titulo = String(ws.getCell('A1').text ?? '').trim();
+      if (titulo) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13);
+        doc.setTextColor(255, 255, 255);
+        doc.text(titulo, margin + faixaLargura / 2, faixaY + faixaAltura / 2, {
+          align: 'center',
+          baseline: 'middle',
+        });
+        doc.setTextColor(0, 0, 0);
+      }
+
+      autoTable(doc, {
+        startY: faixaY + faixaAltura + 3,
+        head: [],
+        body: grid.linhas.map((l) =>
+          l.celulas
+            .filter((cl): cl is CelulaPdf => cl !== null)
+            .map((cl) => ({
+              content: cl.content,
+              ...(cl.colSpan ? { colSpan: cl.colSpan } : {}),
+              ...(cl.rowSpan ? { rowSpan: cl.rowSpan } : {}),
+              styles: cl.styles,
+            })),
+        ),
+        theme: 'grid',
+        margin: { left: margin, right: margin },
+        styles: {
+          fontSize,
+          cellPadding: 0.6,
+          // Altura mínima acompanha a fonte para o encaixe em uma página funcionar
+          minCellHeight: Math.max(2.8, fontSize * 0.3528 + 1.1),
+          valign: 'middle',
+          overflow: 'linebreak',
+          lineColor: [0, 0, 0],
+          lineWidth: 0.12,
+        },
+        columnStyles: larguras.reduce<Record<number, { cellWidth: number }>>((acc, w, i) => {
+          acc[i] = { cellWidth: w };
+          return acc;
+        }, {}),
+      });
+    });
+
+    return doc;
+  };
+
+  // Encolhe a fonte até cada aba caber em uma página (máximo de tentativas)
+  let fontSize = 7;
+  let doc = render(fontSize);
+  for (let tentativa = 0; tentativa < 12 && doc.getNumberOfPages() > abas.length; tentativa++) {
+    if (fontSize <= 4.5) break;
+    fontSize -= 0.25;
+    doc = render(fontSize);
+  }
 
   const out = doc.output('arraybuffer');
   return Buffer.from(out);
+}
+
+export async function gerarPlanilhaPdf(params: GerarPlanilhaParams): Promise<Buffer> {
+  const workbook = await montarWorkbook(params);
+  return gerarPdfDeWorkbook(workbook);
 }

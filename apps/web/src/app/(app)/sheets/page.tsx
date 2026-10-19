@@ -62,8 +62,8 @@ export default function SheetsPage() {
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Planilhas</h1>
-          <p className="text-muted-foreground mt-1">
+          <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Planilhas</h1>
+          <p className="text-muted-foreground mt-1 text-sm sm:text-base">
             Planilhas inteligentes para UAN — temperaturas, recebimento, higienização, custos e conformidade
           </p>
         </div>
@@ -160,66 +160,103 @@ export default function SheetsPage() {
           )}
 
           {!isLoading && !error && sheets.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
-                    <th className="py-2.5 pr-3 font-medium">Planilha</th>
-                    <th className="py-2.5 pr-3 font-medium">Categoria</th>
-                    <th className="py-2.5 pr-3 font-medium">Unidade</th>
-                    <th className="py-2.5 pr-3 font-medium">Período</th>
-                    <th className="py-2.5 pr-3 font-medium">Responsável</th>
-                    <th className="py-2.5 pr-3 font-medium">Status</th>
-                    <th className="py-2.5 pr-3 font-medium">Preench.</th>
-                    <th className="py-2.5 pr-3 font-medium">NC</th>
-                    <th className="py-2.5 font-medium" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {sheets.map((sheet) => (
-                    <tr
-                      key={sheet.id}
-                      onClick={() => router.push(`/sheets/${sheet.id}`)}
-                      className="border-b border-border/60 cursor-pointer hover:bg-muted/40 transition-colors"
-                    >
-                      <td className="py-3 pr-3">
-                        <div className="flex items-center gap-1.5 flex-wrap font-medium text-foreground">
-                          {sheet.name}
-                          {sheet.demo && <Badge variant="destructive">SIMULAÇÃO</Badge>}
-                        </div>
-                        <div className="text-xs text-muted-foreground">v{sheet.version}</div>
-                      </td>
-                      <td className="py-3 pr-3 text-muted-foreground">{categoryLabel(sheet.category)}</td>
-                      <td className="py-3 pr-3 text-muted-foreground">{sheet.unitName ?? '—'}</td>
-                      <td className="py-3 pr-3 text-muted-foreground">
-                        {new Date(sheet.referenceDate).toLocaleDateString('pt-BR')}
-                      </td>
-                      <td className="py-3 pr-3 text-muted-foreground">{sheet.responsibleName ?? '—'}</td>
-                      <td className="py-3 pr-3">
-                        <Badge
-                          variant={sheet.status === 'OPEN' ? 'success' : sheet.status === 'CLOSED' ? 'warning' : 'ghost'}
-                        >
-                          {SHEET_STATUS_LABELS[sheet.status]}
-                        </Badge>
-                      </td>
-                      <td className="py-3 pr-3 text-muted-foreground">
-                        {sheet.meta?.progressPercent ?? 0}%
-                      </td>
-                      <td className="py-3 pr-3">
-                        {sheet.meta?.nonConformityCount ? (
-                          <Badge variant="destructive">{sheet.meta.nonConformityCount}</Badge>
-                        ) : (
-                          <span className="text-muted-foreground">0</span>
-                        )}
-                      </td>
-                      <td className="py-3 text-right">
-                        <ArrowRight className="h-4 w-4 inline text-muted-foreground" />
-                      </td>
+            <>
+              {/* ── Tabela (desktop/tablet) ─────────────────────────── */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
+                      <th className="py-2.5 pr-3 font-medium">Planilha</th>
+                      <th className="py-2.5 pr-3 font-medium">Categoria</th>
+                      <th className="py-2.5 pr-3 font-medium">Unidade</th>
+                      <th className="py-2.5 pr-3 font-medium">Período</th>
+                      <th className="py-2.5 pr-3 font-medium">Responsável</th>
+                      <th className="py-2.5 pr-3 font-medium">Status</th>
+                      <th className="py-2.5 pr-3 font-medium">Preench.</th>
+                      <th className="py-2.5 pr-3 font-medium">NC</th>
+                      <th className="py-2.5 font-medium" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {sheets.map((sheet) => (
+                      <tr
+                        key={sheet.id}
+                        onClick={() => router.push(`/sheets/${sheet.id}`)}
+                        className="border-b border-border/60 cursor-pointer hover:bg-muted/40 transition-colors"
+                      >
+                        <td className="py-3 pr-3">
+                          <div className="flex items-center gap-1.5 flex-wrap font-medium text-foreground">
+                            {sheet.name}
+                            {sheet.demo && <Badge variant="destructive">SIMULAÇÃO</Badge>}
+                          </div>
+                          <div className="text-xs text-muted-foreground">v{sheet.version}</div>
+                        </td>
+                        <td className="py-3 pr-3 text-muted-foreground">{categoryLabel(sheet.category)}</td>
+                        <td className="py-3 pr-3 text-muted-foreground">{sheet.unitName ?? '—'}</td>
+                        <td className="py-3 pr-3 text-muted-foreground">
+                          {new Date(sheet.referenceDate).toLocaleDateString('pt-BR')}
+                        </td>
+                        <td className="py-3 pr-3 text-muted-foreground">{sheet.responsibleName ?? '—'}</td>
+                        <td className="py-3 pr-3">
+                          <Badge
+                            variant={sheet.status === 'OPEN' ? 'success' : sheet.status === 'CLOSED' ? 'warning' : 'ghost'}
+                          >
+                            {SHEET_STATUS_LABELS[sheet.status]}
+                          </Badge>
+                        </td>
+                        <td className="py-3 pr-3 text-muted-foreground">
+                          {sheet.meta?.progressPercent ?? 0}%
+                        </td>
+                        <td className="py-3 pr-3">
+                          {sheet.meta?.nonConformityCount ? (
+                            <Badge variant="destructive">{sheet.meta.nonConformityCount}</Badge>
+                          ) : (
+                            <span className="text-muted-foreground">0</span>
+                          )}
+                        </td>
+                        <td className="py-3 text-right">
+                          <ArrowRight className="h-4 w-4 inline text-muted-foreground" />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* ── Cartões (celular) ───────────────────────────────── */}
+              <div className="md:hidden space-y-2">
+                {sheets.map((sheet) => (
+                  <button
+                    key={sheet.id}
+                    onClick={() => router.push(`/sheets/${sheet.id}`)}
+                    className="w-full text-left rounded-lg border border-border p-3 bg-background hover:bg-muted/40 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-foreground truncate">{sheet.name}</span>
+                      <Badge
+                        variant={sheet.status === 'OPEN' ? 'success' : sheet.status === 'CLOSED' ? 'warning' : 'ghost'}
+                      >
+                        {SHEET_STATUS_LABELS[sheet.status]}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {categoryLabel(sheet.category)}
+                      {sheet.unitName ? ` · ${sheet.unitName}` : ''}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {new Date(sheet.referenceDate).toLocaleDateString('pt-BR')}
+                      {sheet.responsibleName ? ` · ${sheet.responsibleName}` : ''}
+                    </p>
+                    <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
+                      <span>Preench.: {sheet.meta?.progressPercent ?? 0}%</span>
+                      <span>NC: {sheet.meta?.nonConformityCount ?? 0}</span>
+                      {sheet.demo && <Badge variant="destructive">SIMULAÇÃO</Badge>}
+                      <ArrowRight className="h-4 w-4 ml-auto text-muted-foreground" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           {/* ── Paginação ─────────────────────────────────────────── */}

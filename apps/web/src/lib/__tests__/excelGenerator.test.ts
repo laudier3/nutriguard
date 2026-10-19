@@ -226,7 +226,7 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     expect(bf.views[0]?.state).toBe('frozen');
   });
 
-  it('ignora nomeEmpresa (títulos fixos da referência) e aplica a logo nas duas abas', async () => {
+  it('aplica nomeEmpresa no título das duas abas e a logo nas duas abas', async () => {
     const buffer = await gerarPlanilhaBuffer({
       modeloEscolhedo: 'controle_temperaturas_preenchida',
       nomeEmpresa: 'Outra Empresa',
@@ -234,9 +234,9 @@ describe('gerarPlanilhaBuffer — controle_temperaturas_preenchida', () => {
     });
     const wb = await abrirWorkbook(buffer);
 
-    expect(wb.worksheets[0].getCell('A1').value).toBe('CONTROLE DIÁRIO DE TEMPERATURAS');
-    expect(wb.worksheets[0].getCell('A2').value).toBe('SEMANAL: ___________________');
-    expect(wb.worksheets[1].getCell('A1').value).toBe('BUFFET FRIO');
+    expect(wb.worksheets[0].getCell('A1').value).toBe('CONTROLE DIÁRIO DE TEMPERATURAS - OUTRA EMPRESA');
+    expect(wb.worksheets[0].getCell('A2').value).toBe('SEMANAL: OUTRA EMPRESA');
+    expect(wb.worksheets[1].getCell('A1').value).toBe('BUFFET FRIO - OUTRA EMPRESA');
     expect(wb.worksheets[0].getImages().length).toBe(1);
     expect(wb.worksheets[1].getImages().length).toBe(1);
   });
@@ -321,5 +321,40 @@ describe('gerarPlanilhaPdf', () => {
       expect(buf.subarray(0, 5).toString('ascii'), modelo).toBe('%PDF-');
       expect(buf.length, modelo).toBeGreaterThan(2000);
     }
+  });
+
+  it('cabe em uma página por aba (sem páginas extras)', async () => {
+    const esperado: Record<string, number> = {
+      controle_diario: 1,
+      buffet_frio: 1,
+      controle_temperaturas_preenchida: 2, // duas abas = duas páginas
+      buffet_frio_preenchido: 1,
+    };
+
+    for (const [modelo, paginas] of Object.entries(esperado)) {
+      const buf = await gerarPlanilhaPdf({
+        modeloEscolhedo: modelo as
+          | 'controle_diario'
+          | 'buffet_frio'
+          | 'controle_temperaturas_preenchida'
+          | 'buffet_frio_preenchido',
+      });
+      const m = buf.toString('latin1').match(/\/Type\s*\/Pages[^>]*\/Count\s+(\d+)/);
+      const count = m ? Number(m[1]) : 0;
+      expect(count, modelo).toBe(paginas);
+    }
+  });
+
+  it('embute o logotipo e o nome da empresa no PDF', async () => {
+    const semLogo = await gerarPlanilhaPdf({ modeloEscolhedo: 'controle_diario' });
+    const comLogo = await gerarPlanilhaPdf({
+      modeloEscolhedo: 'controle_diario',
+      nomeEmpresa: 'Minha Empresa',
+      logoBase64: `data:image/png;base64,${LOGO_1PX_BASE64}`,
+    });
+
+    // O PDF com logo embute a imagem como XObject
+    expect(comLogo.toString('latin1')).toContain('/Image');
+    expect(comLogo.length).toBeGreaterThan(semLogo.length);
   });
 });
