@@ -16,7 +16,8 @@ export interface JwtPayload {
   companyId: string | null;
   jti?: string;
   plan?: PlanPayload;
-  permissions: string[];
+  /** Sobrescritas por usuário (least privilege): allow/deny por recurso. */
+  permissions?: { allow?: string[]; deny?: string[] };
   iat?: number;
   exp?: number;
 }

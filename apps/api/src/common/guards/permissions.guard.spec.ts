@@ -149,4 +149,38 @@ describe('PermissionsGuard — features do plano', () => {
     );
     await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
   });
+
+  // ── Sobrescritas por usuário (least privilege) ─────────────────────
+  it('override deny do usuário bloqueia recurso que o cargo teria', async () => {
+    const ctx = makeCtx(
+      userWith({
+        role: 'SUPERVISOR',
+        permissions: { deny: ['clients'] },
+      }),
+      [{ resource: 'clients', action: 'create' }],
+    );
+    await expect(guard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('override allow do usuário libera recurso que o cargo não teria', async () => {
+    const ctx = makeCtx(
+      userWith({
+        role: 'EMPLOYEE', // EMPLOYEE não tem suppliers
+        permissions: { allow: ['suppliers'] },
+      }),
+      [{ resource: 'suppliers', action: 'create' }],
+    );
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('overrides não restringem ADMIN (deny é ignorado para ADMIN)', async () => {
+    const ctx = makeCtx(
+      userWith({
+        role: 'ADMIN',
+        permissions: { deny: ['clients'] },
+      }),
+      [{ resource: 'clients', action: 'create' }],
+    );
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+  });
 });

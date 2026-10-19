@@ -9,7 +9,8 @@ export class StripeService {
 
   constructor(private readonly config: ConfigService) {
     const key = this.config.get('stripeSecretKey');
-    this.logger.log(`Stripe key loaded: ${key ? key.substring(0, 12) + '...' : 'NOT SET (using placeholder)'}`);
+    // Nunca logar o valor/prefixo da chave (chaves Stripe vazaram no passado)
+    this.logger.log(`Stripe key loaded: ${key ? 'YES' : 'NOT SET (using placeholder)'}`);
     this.stripe = new Stripe(key || 'sk_test_placeholder');
   }
 
@@ -137,6 +138,55 @@ export class StripeService {
       this.logger.error(`Failed to cancel Stripe subscription ${stripeSubscriptionId}: ${err.message}`);
       throw err;
     }
+  }
+
+  /**
+   * Cria (uma vez) o produto/preço do assento extra no Stripe. O price ID
+   * fica salvo na Subscription para reaproveitar em todas as sincronizações —
+   * o produto é o mesmo para todas as empresas (metadata kind=seat identifica
+   * o item ao listar os itens da subscription).
+   */
+  async createSeatPrice(interval: 'month' | 'year', unitAmountCents: number): Promise<{ id: string }> {
+    const product = await this.stripe.products.create({
+      name: 'Assento adicional — usuário extra (NutriGuards)',
+      description: 'Cobrança recorrente por usuário extra além do incluído no plano.',
+      metadata: { kind: 'seat' },
+    });
+    const price = await this.stripe.prices.create({
+      product: product.id,
+      currency: 'brl',
+      unit_amount: unitAmountCents,
+      recurring: { interval },
+      metadata: { kind: 'seat' },
+    });
+    this.logger.log(`Seat price created: ${price.id} (${interval})`);
+    return { id: price.id };
+  }
+
+  /**
+   * Substitui a lista de itens da subscription (Stripe trata `items` como a
+   * lista completa). Proration garante que a mudança de assentos cobre apenas
+   * o delta; a idempotency key evita cobrança duplicada em retries.
+   */
+  async updateSubscriptionItems(
+    stripeSubscriptionId: string,
+    items: Stripe.SubscriptionUpdateParams.Item[],
+    idempotencyKey: string,
+  ) {
+    return this.stripe.subscriptions.update(
+      stripeSubscriptionId,
+      {
+        items,
+        proration_behavior: 'create_prorations',
+      },
+      { idempotencyKey },
+    );
+  }
+
+  async uncancelSubscription(stripeSubscriptionId: string) {
+    return this.stripe.subscriptions.update(stripeSubscriptionId, {
+      cancel_at_period_end: false,
+    });
   }
 
   async createCustomer(email: string, name: string) {

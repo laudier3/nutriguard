@@ -4,6 +4,8 @@ import { Request } from 'express';
 import { PaymentsService } from './payments.service';
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { CanManage } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Payments')
@@ -21,8 +23,40 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Chave pública do Stripe (checkout embutido na plataforma)' })
   async getStripePublicKey() { return this.svc.getStripePublicKey(); }
 
-  @Post('create-checkout')
+  // ===================================================================
+  // ASSENTOS EXTRAS (R$ 20/mês por usuário além do incluído no plano)
+  // ===================================================================
+
+  @Get('seats')
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Resumo de assentos: incluídos, em uso, cobrados e preços' })
+  async getSeats(@CurrentCompanyId() companyId: string) {
+    return this.svc.getSeatSummary(companyId);
+  }
+
+  @Post('seats/add')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @CanManage('billing')
+  @ApiOperation({ summary: 'Pré-comprar assento(s) extras (confirma cobrança antes do convite)' })
+  async addSeats(
+    @CurrentCompanyId() companyId: string,
+    @Body() body: { count?: number },
+  ) {
+    return this.svc.addSeats(companyId, body?.count ?? 1);
+  }
+
+  @Post('seats/sync')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @CanManage('billing')
+  @ApiOperation({ summary: 'Reconciliar cobrança de assentos com o uso real' })
+  async syncSeats(@CurrentCompanyId() companyId: string) {
+    return this.svc.syncSeatQuantity(companyId);
+  }
+
+  @Post('create-checkout')  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Criar sessão de checkout Stripe' })
   async createCheckout(

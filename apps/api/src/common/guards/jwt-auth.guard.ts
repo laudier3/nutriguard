@@ -72,7 +72,7 @@ export class JwtAuthGuard {
       // Verify user exists and is active
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, status: true, role: true, companyId: true },
+        select: { id: true, status: true, role: true, companyId: true, accessPermissions: true },
       });
 
       if (!user || user.status === 'INACTIVE' || user.status === 'SUSPENDED') {
@@ -82,6 +82,11 @@ export class JwtAuthGuard {
       // Update payload with latest data
       payload.role = user.role;
       payload.companyId = user.companyId;
+      // Permissões por usuário (least privilege) — sempre frescas do banco
+      payload.permissions = (user.accessPermissions ?? {}) as {
+        allow?: string[];
+        deny?: string[];
+      };
 
       // Company owner is always ADMIN within their own company
       if (user.companyId && user.role !== 'SUPER_ADMIN') {

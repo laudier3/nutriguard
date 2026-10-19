@@ -336,6 +336,17 @@ model User {
   company         Company?   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   ownedCompanies  Company[]  @relation("CompanyOwner")
 
+  // Convite para a empresa (fluxo de assento/usuário extra): token só existe
+  // enquanto o convite não foi aceito (armazenado como SHA-256)
+  inviteToken  String?
+  invitedById  String?
+  invitedBy    User?    @relation("UserInvites", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitedUsers User[]   @relation("UserInvites")
+
+  // Permissões por usuário (least privilege): sobrescrevem o mapa de
+  // permissões do cargo — { allow: string[], deny: string[] } por recurso.
+  accessPermissions Json @default("{}")
+
   // Referral
   referredByCode  String?
 
@@ -1476,6 +1487,13 @@ model Subscription {
   stripeSubscriptionId       String?
   stripeCustomerId           String?
 
+  // Assentos extras — usuários além do incluído no plano (R$ 20/mês cada,
+  // R$ 192/ano). seatsQuantity é o que está efetivamente cobrado no Stripe;
+  // os price IDs do item de assento ficam aqui para reaproveitar o preço.
+  seatsQuantity          Int     @default(0)
+  stripeSeatPriceMonthly String?
+  stripeSeatPriceYearly  String?
+
   // Coupon
   couponId          String?
   coupon            Coupon?            @relation(fields: [couponId], references: [id])
@@ -1956,4 +1974,14 @@ model SheetShare {
 
   @@index([sheetId])
   @@index([expiresAt])
+}
+
+// Deduplicação de webhooks do Stripe: o Stripe reenvia eventos que não
+// respondem 2xx, e processar duas vezes pode duplicar cobranças/lançamentos.
+// Cada evento processado é gravado aqui antes de qualquer efeito colateral.
+model WebhookEvent {
+  id            String   @id @default(uuid())
+  stripeEventId String   @unique
+  type          String
+  processedAt   DateTime @default(now())
 }

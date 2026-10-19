@@ -484,6 +484,13 @@ export const paymentsApi = {
   getStatus: (paymentId: string) => api.get(`/payments/status/${paymentId}`),
 
   getHistory: (params?: any) => api.get('/payments/history', { params }),
+
+  // Assentos extras (R$ 20/mês por usuário além do incluído no plano)
+  getSeats: () => api.get('/payments/seats'),
+
+  addSeats: (count = 1) => api.post('/payments/seats/add', { count }),
+
+  syncSeats: () => api.post('/payments/seats/sync'),
 };
 
 // ---------------------------------------------------------------------------
@@ -530,6 +537,12 @@ export const usersApi = {
   getById: (id: string) => api.get(`/users/${id}`),
 
   create: (data: any) => api.post('/users', data),
+
+  // Convite por email: o membro define a própria senha em /aceitar-convite
+  invite: (data: any) => api.post('/users/invite', data),
+
+  // Público: aceite do convite (nome + senha definidos pelo convidado)
+  claimInvite: (data: any) => api.post('/users/claim-invite', data),
 
   update: (id: string, data: any) => api.patch(`/users/${id}`, data),
 

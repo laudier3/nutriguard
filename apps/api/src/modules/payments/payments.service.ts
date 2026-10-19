@@ -1,13 +1,25 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable, Logger, NotFoundException, BadRequestException, HttpException, HttpStatus,
+} from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import Stripe from 'stripe';
 import { StripeService } from './stripe.service';
 import { ConfigService } from '../../config/config.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
+import { FREE_PLAN_FEATURES } from '../../common/constants/free-plan';
+
+// Assento extra: R$ 20,00/mês por usuário além do incluído no plano.
+// No ciclo anual cobra-se o total do ano (12 × R$ 16 = R$ 192, com desconto).
+export const SEAT_UNIT_PRICE_MONTHLY_CENTS = 2000;
+export const SEAT_UNIT_PRICE_YEARLY_CENTS = 19200;
 
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
+  // Serializa sincronizações de assentos por empresa (evita corrida entre
+  // dois convites simultâneos atualizando a subscription do Stripe ao mesmo tempo)
+  private seatSyncQueues = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -169,23 +181,67 @@ export class PaymentsService {
       throw new BadRequestException('Invalid signature');
     }
 
+    // Deduplicação: o Stripe reenvia eventos sem resposta 2xx — processar o
+    // mesmo evento duas vezes pode duplicar faturas/cobranças. O registro é
+    // criado ANTES do processamento; se já existir, ignoramos o reenvio.
+    try {
+      await this.prisma.webhookEvent.create({
+        data: { stripeEventId: event.id, type: event.type },
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        this.logger.log(`Webhook duplicado ignorado: ${event.id} (${event.type})`);
+        return { received: true, duplicate: true };
+      }
+      throw err;
+    }
+
     this.logger.log(`Stripe webhook: ${event.type}`);
 
-    switch (event.type) {
-      case 'checkout.session.completed':
-        await this.handleCheckoutCompleted(event.data.object);
-        break;
-      case 'invoice.paid':
-        await this.handleInvoicePaid(event.data.object);
-        break;
-      case 'customer.subscription.updated':
-        await this.handleSubscriptionUpdated(event.data.object);
-        break;
-      case 'customer.subscription.deleted':
-        await this.handleSubscriptionDeleted(event.data.object);
-        break;
+    try {
+      switch (event.type) {
+        case 'checkout.session.completed':
+          await this.handleCheckoutCompleted(event.data.object);
+          break;
+        case 'invoice.paid':
+          await this.handleInvoicePaid(event.data.object);
+          break;
+        case 'invoice.payment_failed':
+          await this.handleInvoicePaymentFailed(event.data.object);
+          break;
+        case 'customer.subscription.updated':
+          await this.handleSubscriptionUpdated(event.data.object);
+          break;
+        case 'customer.subscription.deleted':
+          await this.handleSubscriptionDeleted(event.data.object);
+          break;
+      }
+    } catch (err: any) {
+      // Falha de processamento: remove o registro de dedup para que o Stripe
+      // possa reenviar e reprocessar o evento (handlers são idempotentes).
+      await this.prisma.webhookEvent
+        .delete({ where: { stripeEventId: event.id } })
+        .catch(() => undefined);
+      throw err;
     }
     return { received: true };
+  }
+
+  /**
+   * Falha de pagamento recorrente (cartão recusado etc.): assinatura entra em
+   * PAST_DUE (grace period do Stripe mantém as features; o dunning segue no
+   * Stripe e customer.subscription.updated/deleted acompanham o desfecho).
+   */
+  private async handleInvoicePaymentFailed(invoice: any) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { stripeSubscriptionId: invoice.subscription },
+    });
+    if (!sub) return;
+    await this.prisma.subscription.update({
+      where: { id: sub.id },
+      data: { status: 'PAST_DUE' },
+    });
+    this.logger.log(`Pagamento falhou — assinatura ${sub.id} marcada PAST_DUE`);
   }
 
   // Cria/atualiza a subscription local a partir de um checkout Stripe.
@@ -387,15 +443,19 @@ export class PaymentsService {
     const statusMap: Record<string, string> = {
       active: 'ACTIVE', past_due: 'PAST_DUE', canceled: 'CANCELLED', unpaid: 'CANCELLED', trialing: 'TRIALING',
     };
+    const newStatus = statusMap[subscription.status] || sub.status;
+    // Fora do conjunto ativo não há cobrança de assentos — zera o contador
+    const active = ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(newStatus);
 
     await this.prisma.subscription.update({
       where: { id: sub.id },
       data: {
-        status: (statusMap[subscription.status] || sub.status) as any,
+        status: newStatus as any,
         currentPeriodStart: subscription.current_period_start ? new Date(subscription.current_period_start * 1000) : undefined,
         currentPeriodEnd: subscription.current_period_end ? new Date(subscription.current_period_end * 1000) : undefined,
         cancelAtPeriodEnd: subscription.cancel_at_period_end || false,
         cancelledAt: subscription.canceled_at ? new Date(subscription.canceled_at * 1000) : undefined,
+        seatsQuantity: active ? undefined : 0,
       },
     });
   }
@@ -405,8 +465,166 @@ export class PaymentsService {
       where: { stripeSubscriptionId: subscription.id },
     });
     if (sub) {
-      await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+      await this.prisma.subscription.update({
+        where: { id: sub.id },
+        data: { status: 'CANCELLED', cancelledAt: new Date(), seatsQuantity: 0 },
+      });
     }
+  }
+
+  // ===================================================================
+  // ASSENTOS EXTRAS (R$ 20/mês por usuário além do incluído no plano)
+  // ===================================================================
+
+  /** Resumo de assentos para a UI: incluídos, em uso, cobrados e preços. */
+  async getSeatSummary(companyId: string) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+    const activeUsers = await this.prisma.user.count({
+      where: { companyId, status: { not: 'INACTIVE' } },
+    });
+    const included =
+      sub?.plan && typeof (sub.plan.features as any)?.users === 'number'
+        ? (sub.plan.features as any).users
+        : FREE_PLAN_FEATURES.users;
+    const billedSeats = sub?.seatsQuantity ?? 0;
+    const extraUsers = Math.max(0, activeUsers - included);
+
+    return {
+      included,
+      activeUsers,
+      billedSeats,
+      extraUsers,
+      // assentos usados mas ainda não cobrados (ex.: convites pendentes)
+      pendingSeats: Math.max(0, extraUsers - billedSeats),
+      hasActiveSubscription:
+        !!sub && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status),
+      pricing: {
+        currency: 'BRL',
+        monthlyUnit: SEAT_UNIT_PRICE_MONTHLY_CENTS / 100,
+        yearlyUnit: SEAT_UNIT_PRICE_YEARLY_CENTS / 100,
+        estimatedMonthly: (extraUsers * SEAT_UNIT_PRICE_MONTHLY_CENTS) / 100,
+        estimatedYearly: (extraUsers * SEAT_UNIT_PRICE_YEARLY_CENTS) / 100,
+      },
+    };
+  }
+
+  /**
+   * Pré-compra explícita de assento(s): o dono confirma a cobrança ANTES de
+   * convidar (o convite em seguida consome o slot). Sincroniza a subscription
+   * do Stripe com target = cobrados + count.
+   */
+  async addSeats(companyId: string, count = 1) {
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+    if (!sub || !sub.stripeSubscriptionId) {
+      throw new BadRequestException(
+        'É necessário ter uma assinatura paga ativa para adicionar assentos.',
+      );
+    }
+    if (!['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status)) {
+      throw new BadRequestException(
+        'Sua assinatura não está ativa. Reative o plano antes de adicionar assentos.',
+      );
+    }
+    const target = sub.seatsQuantity + Math.max(1, Math.min(Math.trunc(count) || 1, 100));
+    return this.syncSeatQuantity(companyId, target);
+  }
+
+  /** Reconciliação manual da cobrança de assentos com o uso real. */
+  async syncSeatQuantity(companyId: string, target?: number) {
+    const previous = this.seatSyncQueues.get(companyId) ?? Promise.resolve();
+    const run = previous
+      .catch(() => undefined)
+      .then(() => this.performSeatSync(companyId, target));
+    // A fila guarda uma promise que nunca rejeita; o resultado real segue no `run`
+    this.seatSyncQueues.set(companyId, run.catch(() => undefined));
+    return run;
+  }
+
+  private async performSeatSync(companyId: string, target?: number) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+    if (!sub) return { changed: false, seats: 0, reason: 'no-subscription' };
+    if (!['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status)) {
+      return { changed: false, seats: 0, reason: 'inactive-subscription' };
+    }
+    if (!sub.stripeSubscriptionId) {
+      return { changed: false, seats: 0, reason: 'no-stripe-subscription' };
+    }
+
+    const included =
+      typeof (sub.plan.features as any)?.users === 'number'
+        ? (sub.plan.features as any).users
+        : FREE_PLAN_FEATURES.users;
+    const activeUsers = await this.prisma.user.count({
+      where: { companyId, status: { not: 'INACTIVE' } },
+    });
+    // Sem target explícito (convite/criação/remoção), o desejado é o uso real;
+    // com target (pré-compra), respeita o valor pedido pelo dono.
+    const desired = target ?? Math.max(0, activeUsers - included);
+
+    if (desired === sub.seatsQuantity) {
+      return { changed: false, seats: desired };
+    }
+
+    const interval = sub.billingCycle === 'YEARLY' ? 'year' : 'month';
+    const unitAmount =
+      interval === 'year' ? SEAT_UNIT_PRICE_YEARLY_CENTS : SEAT_UNIT_PRICE_MONTHLY_CENTS;
+    const priceField =
+      interval === 'year' ? 'stripeSeatPriceYearly' : 'stripeSeatPriceMonthly';
+
+    let seatPriceId = (sub as any)[priceField] as string | null;
+    if (!seatPriceId) {
+      const price = await this.stripeService.createSeatPrice(
+        interval as 'month' | 'year',
+        unitAmount,
+      );
+      seatPriceId = price.id;
+    }
+
+    // items do Stripe = lista COMPLETA: preserva os itens existentes (exceto o
+    // de assento) e adiciona o item de assento com a quantidade desejada.
+    const stripeSub = await this.stripeService.retrieveSubscription(sub.stripeSubscriptionId);
+    const items: Stripe.SubscriptionUpdateParams.Item[] = (stripeSub.items?.data ?? [])
+      .filter((item: any) => item.price?.metadata?.kind !== 'seat')
+      .map((item: any) => ({ id: item.id, quantity: item.quantity }));
+    if (desired > 0) {
+      items.push({ price: seatPriceId, quantity: desired });
+    }
+
+    try {
+      // Idempotency key determinística: retry com o mesmo alvo não duplica
+      // cobrança no Stripe; proration cobre apenas o delta (aumento ou crédito).
+      await this.stripeService.updateSubscriptionItems(
+        sub.stripeSubscriptionId,
+        items,
+        `seat-sync-${sub.id}-${desired}`,
+      );
+    } catch (err: any) {
+      this.logger.error(
+        `Falha ao sincronizar assentos no Stripe (empresa ${companyId}): ${err.message}`,
+      );
+      throw new HttpException(
+        {
+          message: 'Não foi possível atualizar a cobrança dos assentos no Stripe. Tente novamente.',
+          code: 'SEAT_SYNC_FAILED',
+        },
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+
+    await this.prisma.subscription.update({
+      where: { id: sub.id },
+      data: { seatsQuantity: desired, [priceField]: seatPriceId },
+    });
+    this.logger.log(
+      `Assentos sincronizados: empresa ${companyId} → ${desired} (era ${sub.seatsQuantity})`,
+    );
+    return { changed: true, seats: desired };
   }
 
   async getPaymentMethods() {

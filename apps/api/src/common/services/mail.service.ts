@@ -112,6 +112,35 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Convite de equipe — link único para aceitar o convite (assento extra)
+  // ---------------------------------------------------------------
+  async sendTeamInvite(params: {
+    to: string;
+    name?: string | null;
+    companyName?: string | null;
+    inviteLink: string;
+  }): Promise<{ sent: boolean }> {
+    const { to, name, companyName, inviteLink } = params;
+    const safeName = this.escapeHtml(name || 'usuário');
+    const safeCompany = this.escapeHtml(companyName || 'uma empresa');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Você foi convidado(a) para fazer parte da equipe de <strong>${safeCompany}</strong> na <strong>NutriGuards</strong>.</p>
+      <p style="margin:0 0 16px">Clique no botão abaixo para criar sua senha e acessar a conta:</p>
+      ${this.button(inviteLink, 'Aceitar convite')}
+      <p style="margin:0 0 16px;font-size:13px;color:${BRAND.muted}">Este convite é pessoal e intransferível. Se você não esperava este convite, pode ignorar este email com segurança.</p>
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Se o botão não funcionar, copie e cole este link no navegador:<br/>
+        <a href="${inviteLink}" style="color:${BRAND.primary};word-break:break-all">${inviteLink}</a>
+      </p>`;
+    return this.send(
+      to,
+      `Convite para a equipe — ${companyName || 'NutriGuards'}`,
+      this.layout('Convite de equipe', content),
+      `Convite de equipe para ${to}: ${inviteLink}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
   // Recuperação de senha — link único válido por 1 hora
   // ---------------------------------------------------------------
   async sendPasswordReset(params: SendPasswordResetParams): Promise<{ sent: boolean }> {

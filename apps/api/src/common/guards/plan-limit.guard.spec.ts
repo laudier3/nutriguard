@@ -66,6 +66,7 @@ describe('PlanLimitGuard', () => {
             recipe: { count: jest.fn() },
             company: { count: jest.fn() },
             plan: { findMany: jest.fn().mockResolvedValue([]) },
+            subscription: { findUnique: jest.fn().mockResolvedValue(null) },
           },
         },
       ],
@@ -156,6 +157,33 @@ describe('PlanLimitGuard', () => {
       expect(err.status).toBe(HttpStatus.PAYMENT_REQUIRED);
       expect(err.message).toContain('limite de 1 usuários do seu plano START');
       expect(err.getResponse()).toMatchObject({ resource: 'users' });
+    }
+  });
+
+  it('limite de users: assentos comprados ampliam o limite do plano', async () => {
+    // Sem assento: 1 usuário com limite 1 estaria no teto (bloqueado).
+    // Com 1 assento comprado, o limite sobe para 2 — há vaga para mais um.
+    (prisma.user.count as jest.Mock).mockResolvedValue(1);
+    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      status: 'ACTIVE',
+      seatsQuantity: 1,
+    });
+    const ctx = makeCtx(userWith(), 'users');
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+  });
+
+  it('limite de users: assinatura CANCELLED não concede assentos', async () => {
+    (prisma.user.count as jest.Mock).mockResolvedValue(1);
+    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      status: 'CANCELLED',
+      seatsQuantity: 5,
+    });
+    const ctx = makeCtx(userWith(), 'users');
+    try {
+      await guard.canActivate(ctx);
+      fail('deveria ter lançado 402');
+    } catch (err: any) {
+      expect(err.status).toBe(HttpStatus.PAYMENT_REQUIRED);
     }
   });
 

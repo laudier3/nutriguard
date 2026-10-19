@@ -122,6 +122,18 @@ export class PermissionsGuard {
       return user.role === 'SUPER_ADMIN';
     }
 
+    // Sobrescritas por usuário (least privilege) — aplicam-se a quem não é
+    // ADMIN (o dono/ADMIN da empresa tem acesso total por padrão).
+    if (user.role !== 'ADMIN') {
+      const overrides = user.permissions ?? {};
+      if (overrides.deny?.includes(required.resource)) {
+        return false;
+      }
+      if (overrides.allow?.includes(required.resource)) {
+        return true;
+      }
+    }
+
     // ADMIN can do anything within their company
     if (user.role === 'ADMIN') {
       return true;

@@ -6,12 +6,13 @@ import { motion } from 'framer-motion';
 import {
   AlertTriangle, ArrowRight, CalendarDays, CheckCircle2,
   ClipboardCheck, Clock, CreditCard, Download, FileText,
-  HardDrive, Loader2, RefreshCcw, Sparkles, User, Users,
+  HardDrive, Loader2, RefreshCcw, Sparkles, User, Users, UserPlus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
-import { subscriptionsApi } from '@/lib/api-services';
+import { subscriptionsApi, paymentsApi } from '@/lib/api-services';
 import { planFeatures } from '@/lib/plan-display';
 import { usePlanUsage } from '@/hooks/use-plan-usage';
 import { toast } from 'sonner';
@@ -62,6 +63,23 @@ interface Invoice {
   pdfUrl: string | null;
 }
 
+// GET /payments/seats — assentos extras (R$ 20/mês por usuário além do plano)
+interface SeatSummary {
+  included: number;
+  activeUsers: number;
+  billedSeats: number;
+  extraUsers: number;
+  pendingSeats: number;
+  hasActiveSubscription: boolean;
+  pricing: {
+    currency: string;
+    monthlyUnit: number;
+    yearlyUnit: number;
+    estimatedMonthly: number;
+    estimatedYearly: number;
+  };
+}
+
 const statusConfig: Record<Subscription['status'], { label: string; className: string }> = {
   TRIALING: { label: 'Período de teste', className: 'bg-blue-500/10 text-blue-500' },
   ACTIVE: { label: 'Ativa', className: 'bg-success/10 text-success' },
@@ -80,19 +98,24 @@ export default function SubscriptionsPage() {
   const { data: usage } = usePlanUsage();
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [seats, setSeats] = useState<SeatSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isReactivating, setIsReactivating] = useState(false);
+  const [buySeatOpen, setBuySeatOpen] = useState(false);
+  const [isBuyingSeat, setIsBuyingSeat] = useState(false);
+  const [isSyncingSeats, setIsSyncingSeats] = useState(false);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [subRes, invRes] = await Promise.allSettled([
+      const [subRes, invRes, seatsRes] = await Promise.allSettled([
         subscriptionsApi.getCurrent(),
         subscriptionsApi.getInvoices(),
+        paymentsApi.getSeats(),
       ]);
 
       if (subRes.status === 'fulfilled') {
@@ -102,6 +125,9 @@ export default function SubscriptionsPage() {
       }
       if (invRes.status === 'fulfilled') {
         setInvoices(Array.isArray(invRes.value.data) ? invRes.value.data : []);
+      }
+      if (seatsRes.status === 'fulfilled') {
+        setSeats(seatsRes.value.data);
       }
     } catch {
       setError('Erro ao carregar dados da assinatura');
@@ -138,6 +164,37 @@ export default function SubscriptionsPage() {
       toast.error('Erro ao reativar assinatura');
     } finally {
       setIsReactivating(false);
+    }
+  };
+
+  const handleBuySeat = async () => {
+    setIsBuyingSeat(true);
+    try {
+      await paymentsApi.addSeats(1);
+      toast.success('Assento extra contratado! A cobrança proporcional já está ativa.');
+      setBuySeatOpen(false);
+      fetchData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao contratar assento extra');
+    } finally {
+      setIsBuyingSeat(false);
+    }
+  };
+
+  const handleSyncSeats = async () => {
+    setIsSyncingSeats(true);
+    try {
+      const { data } = await paymentsApi.syncSeats();
+      toast.success(
+        data?.changed
+          ? 'Cobrança de assentos atualizada.'
+          : 'Cobrança de assentos já está em dia.',
+      );
+      fetchData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao sincronizar assentos');
+    } finally {
+      setIsSyncingSeats(false);
     }
   };
 
@@ -498,8 +555,91 @@ export default function SubscriptionsPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Assentos extras (R$ 20/mês por usuário além do incluído no plano) */}
+          {seats && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Assentos Extras</CardTitle>
+                <CardDescription>Usuários além dos incluídos no plano</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-1 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Incluídos no plano</span>
+                    <span className="font-medium text-foreground">{seats.included}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Usuários ativos</span>
+                    <span className="font-medium text-foreground">{seats.activeUsers}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Assentos cobrados</span>
+                    <span className="font-medium text-foreground">{seats.billedSeats}</span>
+                  </div>
+                </div>
+
+                {seats.pendingSeats > 0 && (
+                  <p className="text-xs px-2 py-1.5 rounded-lg bg-amber-500/10 text-amber-500 flex items-center gap-1">
+                    <AlertTriangle className="h-3 w-3 flex-shrink-0" />
+                    {seats.pendingSeats} assento(s) em uso ainda não cobrado(s).
+                  </p>
+                )}
+
+                <div className="text-xs text-muted-foreground border-t pt-2">
+                  {formatCurrency(seats.pricing.monthlyUnit)}/mês por assento
+                  {seats.pricing.estimatedMonthly > 0 && (
+                    <span className="block mt-0.5">
+                      Cobrança mensal estimada: <strong className="text-foreground">{formatCurrency(seats.pricing.estimatedMonthly)}</strong>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  <Button
+                    variant="gradient"
+                    size="sm"
+                    className="flex-1"
+                    disabled={!seats.hasActiveSubscription}
+                    onClick={() => setBuySeatOpen(true)}
+                  >
+                    <UserPlus className="h-4 w-4 mr-2" /> Comprar assento
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSyncSeats}
+                    loading={isSyncingSeats}
+                    title="Reconciliar a cobrança com o uso atual"
+                  >
+                    <RefreshCcw className="h-4 w-4" />
+                  </Button>
+                </div>
+                {!seats.hasActiveSubscription && (
+                  <p className="text-xs text-muted-foreground">
+                    Assentos extras exigem uma assinatura ativa.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
+
+      {/* Confirmação de compra de assento (cobrança real no Stripe) */}
+      <ConfirmDialog
+        open={buySeatOpen}
+        onOpenChange={setBuySeatOpen}
+        title="Comprar um assento extra?"
+        description={
+          seats
+            ? `Será cobrado ${formatCurrency(seats.pricing.monthlyUnit)}/mês proporcional ao período atual. O assento libera a criação de mais um usuário imediatamente.`
+            : 'Será cobrado um valor proporcional na sua próxima fatura.'
+        }
+        confirmLabel="Confirmar compra"
+        onConfirm={handleBuySeat}
+        loading={isBuyingSeat}
+      />
     </motion.div>
   );
 }

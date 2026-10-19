@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   Users, MoreVertical, Pencil, Power, PowerOff,
   Loader2, AlertCircle, RefreshCw, UserPlus, Shield, Mail,
+  MailPlus, KeyRound, Lock, Unlock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
@@ -37,6 +38,8 @@ interface Member {
   phone?: string | null;
   emailVerified?: boolean;
   lastLoginAt?: string | null;
+  accessPermissions?: { allow: string[]; deny: string[] } | null;
+  invitedById?: string | null;
 }
 
 const COMPANY_ROLES = [
@@ -53,7 +56,100 @@ const roleLabels: Record<string, { label: string; color: string }> = {
   SUPERVISOR: { label: 'Supervisor', color: 'bg-amber-500/10 text-amber-500' },
 };
 
-const inviteSchema = z.object({
+// Mesmo vocabulário do backend (users.service MANAGED_RESOURCES) — permissões
+// por usuário sobrescrevem o perfil apenas para recursos conhecidos.
+const MANAGED_RESOURCES: { value: string; label: string }[] = [
+  { value: 'clients', label: 'Clientes' },
+  { value: 'checklists', label: 'Checklists' },
+  { value: 'inspections', label: 'Inspeções' },
+  { value: 'events', label: 'Eventos' },
+  { value: 'reports', label: 'Relatórios' },
+  { value: 'documents', label: 'Documentos' },
+  { value: 'recipes', label: 'Receitas' },
+  { value: 'labeling', label: 'Rotulagem' },
+  { value: 'suppliers', label: 'Fornecedores' },
+  { value: 'inventory', label: 'Estoque' },
+  { value: 'financial', label: 'Financeiro' },
+  { value: 'crm', label: 'CRM' },
+  { value: 'contracts', label: 'Contratos' },
+  { value: 'training', label: 'Treinamentos' },
+  { value: 'sheets', label: 'Planilhas' },
+];
+
+type PermState = Record<string, 'inherit' | 'allow' | 'deny'>;
+
+const permsToApi = (perms: PermState) => {
+  const allow: string[] = [];
+  const deny: string[] = [];
+  for (const [resource, value] of Object.entries(perms)) {
+    if (value === 'allow') allow.push(resource);
+    if (value === 'deny') deny.push(resource);
+  }
+  return { allow, deny };
+};
+
+const permsFromApi = (accessPermissions?: { allow: string[]; deny: string[] } | null): PermState => {
+  const out: PermState = {};
+  for (const r of (accessPermissions?.allow ?? [])) out[r] = 'allow';
+  for (const r of (accessPermissions?.deny ?? [])) out[r] = 'deny';
+  return out;
+};
+
+/** Editor tri-estado de permissões por usuário (least privilege). */
+function PermissionEditor({
+  value,
+  onChange,
+}: {
+  value: PermState;
+  onChange: (v: PermState) => void;
+}) {
+  return (
+    <div className="space-y-1 max-h-64 overflow-y-auto pr-1">
+      <p className="text-xs text-muted-foreground">
+        Sobrescreve o acesso do perfil. Padrão = segue o perfil escolhido.
+      </p>
+      {MANAGED_RESOURCES.map((resource) => (
+        <div key={resource.value} className="flex items-center justify-between gap-3 py-1">
+          <span className="text-sm text-foreground">{resource.label}</span>
+          <Select
+            value={value[resource.value] ?? 'inherit'}
+            onValueChange={(v) =>
+              onChange({ ...value, [resource.value]: v as PermState[string] })
+            }
+          >
+            <SelectTrigger className="h-7 w-32 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="inherit">Padrão</SelectItem>
+              <SelectItem value="allow">
+                <span className="inline-flex items-center gap-1">
+                  <Unlock className="h-3 w-3 text-success" /> Permitir
+                </span>
+              </SelectItem>
+              <SelectItem value="deny">
+                <span className="inline-flex items-center gap-1">
+                  <Lock className="h-3 w-3 text-destructive" /> Bloquear
+                </span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const inviteEmailSchema = z.object({
+  email: z.string().email('Email inválido'),
+  role: z.enum(['ADMIN', 'SUPERVISOR', 'CONSULTANT', 'EMPLOYEE'], {
+    errorMap: () => ({ message: 'Selecione um perfil' }),
+  }),
+});
+
+type InviteEmailForm = z.infer<typeof inviteEmailSchema>;
+
+const inviteCreateSchema = z.object({
   name: z.string().min(2, 'O nome deve ter pelo menos 2 caracteres'),
   email: z.string().email('Email inválido'),
   password: z
@@ -67,7 +163,7 @@ const inviteSchema = z.object({
   phone: z.string().optional(),
 });
 
-type InviteForm = z.infer<typeof inviteSchema>;
+type InviteCreateForm = z.infer<typeof inviteCreateSchema>;
 
 const editSchema = z.object({
   name: z.string().min(2, 'O nome deve ter pelo menos 2 caracteres'),
@@ -75,7 +171,7 @@ const editSchema = z.object({
     errorMap: () => ({ message: 'Selecione um perfil' }),
   }),
   phone: z.string().optional(),
-  status: z.enum(['ACTIVE', 'INACTIVE']),
+  status: z.enum(['ACTIVE', 'INACTIVE', 'PENDING_VERIFICATION']),
 });
 
 type EditForm = z.infer<typeof editSchema>;
@@ -91,7 +187,11 @@ export default function TeamSettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  // 'email' = convite por email (senha definida pelo convidado); 'password' = senha inicial
+  const [inviteMode, setInviteMode] = useState<'email' | 'password'>('email');
+  const [invitePerms, setInvitePerms] = useState<PermState>({});
   const [editing, setEditing] = useState<Member | null>(null);
+  const [editPerms, setEditPerms] = useState<PermState>({});
   const [toggling, setToggling] = useState<Member | null>(null);
   const [toggleLoading, setToggleLoading] = useState(false);
 
@@ -112,19 +212,49 @@ export default function TeamSettingsPage() {
     fetchMembers();
   }, [fetchMembers]);
 
-  const inviteForm = useForm<InviteForm>({
-    resolver: zodResolver(inviteSchema),
+  const inviteEmailForm = useForm<InviteEmailForm>({
+    resolver: zodResolver(inviteEmailSchema),
+    defaultValues: { email: '', role: 'EMPLOYEE' },
+  });
+
+  const inviteCreateForm = useForm<InviteCreateForm>({
+    resolver: zodResolver(inviteCreateSchema),
     defaultValues: { name: '', email: '', password: '', role: 'EMPLOYEE', phone: '' },
   });
 
   const editForm = useForm<EditForm>({ resolver: zodResolver(editSchema) });
 
-  const handleInvite = async (values: InviteForm) => {
+  const openInvite = () => {
+    inviteEmailForm.reset();
+    inviteCreateForm.reset();
+    setInvitePerms({});
+    setInviteMode('email');
+    setInviteOpen(true);
+  };
+
+  const handleInviteByEmail = async (values: InviteEmailForm) => {
     try {
-      await usersApi.create(values);
-      toast.success(`Convite enviado! ${values.name} já pode acessar a empresa.`);
+      await usersApi.invite({
+        email: values.email,
+        role: values.role,
+        permissions: permsToApi(invitePerms),
+      });
+      toast.success(`Convite enviado para ${values.email}! O membro define a própria senha pelo link.`);
       setInviteOpen(false);
-      inviteForm.reset();
+      fetchMembers();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao enviar convite');
+    }
+  };
+
+  const handleInviteWithPassword = async (values: InviteCreateForm) => {
+    try {
+      await usersApi.create({
+        ...values,
+        permissions: permsToApi(invitePerms),
+      });
+      toast.success(`${values.name} já pode acessar a empresa.`);
+      setInviteOpen(false);
       fetchMembers();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Erro ao criar membro');
@@ -138,13 +268,17 @@ export default function TeamSettingsPage() {
       phone: member.phone ?? '',
       status: member.status as EditForm['status'],
     });
+    setEditPerms(permsFromApi(member.accessPermissions));
     setEditing(member);
   };
 
   const handleEdit = async (values: EditForm) => {
     if (!editing) return;
     try {
-      await usersApi.update(editing.id, values);
+      await usersApi.update(editing.id, {
+        ...values,
+        permissions: permsToApi(editPerms),
+      });
       toast.success('Membro atualizado com sucesso!');
       setEditing(null);
       fetchMembers();
@@ -156,7 +290,7 @@ export default function TeamSettingsPage() {
   const handleToggleStatus = async () => {
     if (!toggling) return;
     setToggleLoading(true);
-    const newStatus = toggling.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    const newStatus = toggling.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
     try {
       await usersApi.update(toggling.id, { status: newStatus });
       toast.success(newStatus === 'ACTIVE' ? 'Membro ativado!' : 'Membro desativado.');
@@ -169,6 +303,15 @@ export default function TeamSettingsPage() {
     }
   };
 
+  const statusBadge = (status: string) => {
+    if (status === 'PENDING_VERIFICATION') {
+      return { label: 'Convite pendente', className: 'bg-amber-500/10 text-amber-500' };
+    }
+    return status === 'ACTIVE'
+      ? { label: 'Ativo', className: 'bg-emerald-500/10 text-emerald-500' }
+      : { label: 'Inativo', className: 'bg-slate-500/10 text-slate-500' };
+  };
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
@@ -176,7 +319,7 @@ export default function TeamSettingsPage() {
           <h2 className="text-2xl font-bold text-foreground">Equipe</h2>
           <p className="text-muted-foreground mt-1">Gerencie os membros da sua empresa</p>
         </div>
-        <Button variant="gradient" size="sm" onClick={() => setInviteOpen(true)}>
+        <Button variant="gradient" size="sm" onClick={openInvite}>
           <UserPlus className="h-4 w-4 mr-2" /> Convidar Membro
         </Button>
       </div>
@@ -218,6 +361,7 @@ export default function TeamSettingsPage() {
             )}
             {members.map((member) => {
               const isMe = member.id === me?.id;
+              const badge = statusBadge(member.status);
               return (
                 <div
                   key={member.id}
@@ -245,11 +389,9 @@ export default function TeamSettingsPage() {
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className={cn(
                       'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                      member.status === 'ACTIVE'
-                        ? 'bg-emerald-500/10 text-emerald-500'
-                        : 'bg-slate-500/10 text-slate-500',
+                      badge.className,
                     )}>
-                      {member.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
+                      {badge.label}
                     </span>
                     {isMe ? (
                       <span className="text-xs text-muted-foreground">—</span>
@@ -266,12 +408,12 @@ export default function TeamSettingsPage() {
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => setToggling(member)}
-                            className={member.status === 'ACTIVE' ? 'text-destructive' : 'text-success'}
+                            className={member.status === 'INACTIVE' ? 'text-success' : 'text-destructive'}
                           >
-                            {member.status === 'ACTIVE' ? (
-                              <><PowerOff className="h-4 w-4 mr-2" /> Desativar</>
-                            ) : (
+                            {member.status === 'INACTIVE' ? (
                               <><Power className="h-4 w-4 mr-2" /> Ativar</>
+                            ) : (
+                              <><PowerOff className="h-4 w-4 mr-2" /> Desativar</>
                             )}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -287,37 +429,49 @@ export default function TeamSettingsPage() {
 
       {/* Dialog de convite */}
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-        <DialogContent className="sm:max-w-[425px]">
+        <DialogContent className="sm:max-w-[480px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <UserPlus className="h-5 w-5 text-primary" /> Convidar Membro
             </DialogTitle>
             <DialogDescription>
-              O membro receberá acesso imediato com o perfil escolhido.
+              {inviteMode === 'email'
+                ? 'O membro recebe um link por email e define a própria senha (recomendado).'
+                : 'Crie o acesso imediato definindo a senha inicial.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={inviteForm.handleSubmit(handleInvite)} className="space-y-4">
-            <div className="space-y-1">
-              <Label htmlFor="inv-name">Nome</Label>
-              <Input id="inv-name" placeholder="Nome completo" {...inviteForm.register('name')} />
-              <FieldError message={inviteForm.formState.errors.name?.message} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="inv-email">Email</Label>
-              <Input id="inv-email" type="email" placeholder="email@empresa.com" {...inviteForm.register('email')} />
-              <FieldError message={inviteForm.formState.errors.email?.message} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="inv-password">Senha inicial</Label>
-              <Input id="inv-password" type="password" placeholder="••••••••" {...inviteForm.register('password')} />
-              <FieldError message={inviteForm.formState.errors.password?.message} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant={inviteMode === 'email' ? 'gradient' : 'outline'}
+              size="sm"
+              onClick={() => setInviteMode('email')}
+            >
+              <MailPlus className="h-4 w-4 mr-2" /> Enviar por email
+            </Button>
+            <Button
+              type="button"
+              variant={inviteMode === 'password' ? 'gradient' : 'outline'}
+              size="sm"
+              onClick={() => setInviteMode('password')}
+            >
+              <KeyRound className="h-4 w-4 mr-2" /> Senha inicial
+            </Button>
+          </div>
+
+          {inviteMode === 'email' ? (
+            <form onSubmit={inviteEmailForm.handleSubmit(handleInviteByEmail)} className="space-y-4">
+              <div className="space-y-1">
+                <Label htmlFor="inv-email">Email</Label>
+                <Input id="inv-email" type="email" placeholder="email@empresa.com" {...inviteEmailForm.register('email')} />
+                <FieldError message={inviteEmailForm.formState.errors.email?.message} />
+              </div>
               <div className="space-y-1">
                 <Label>Perfil</Label>
                 <Select
-                  value={inviteForm.watch('role')}
-                  onValueChange={(v) => inviteForm.setValue('role', v as InviteForm['role'], { shouldValidate: true })}
+                  value={inviteEmailForm.watch('role')}
+                  onValueChange={(v) => inviteEmailForm.setValue('role', v as InviteEmailForm['role'], { shouldValidate: true })}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Selecione" />
@@ -328,28 +482,85 @@ export default function TeamSettingsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <FieldError message={inviteForm.formState.errors.role?.message} />
+                <FieldError message={inviteEmailForm.formState.errors.role?.message} />
+              </div>
+              <div className="space-y-1 rounded-lg border p-3">
+                <Label className="flex items-center gap-2">
+                  <Shield className="h-4 w-4 text-muted-foreground" /> Permissões (opcional)
+                </Label>
+                <PermissionEditor value={invitePerms} onChange={setInvitePerms} />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" variant="gradient" loading={inviteEmailForm.formState.isSubmitting}>
+                  Enviar convite
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : (
+            <form onSubmit={inviteCreateForm.handleSubmit(handleInviteWithPassword)} className="space-y-4">
+              <div className="space-y-1">
+                <Label htmlFor="inv-name">Nome</Label>
+                <Input id="inv-name" placeholder="Nome completo" {...inviteCreateForm.register('name')} />
+                <FieldError message={inviteCreateForm.formState.errors.name?.message} />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="inv-phone">Telefone (opcional)</Label>
-                <Input id="inv-phone" placeholder="(11) 99999-9999" {...inviteForm.register('phone')} />
+                <Label htmlFor="inv-email">Email</Label>
+                <Input id="inv-email" type="email" placeholder="email@empresa.com" {...inviteCreateForm.register('email')} />
+                <FieldError message={inviteCreateForm.formState.errors.email?.message} />
               </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" variant="gradient" loading={inviteForm.formState.isSubmitting}>
-                Convidar
-              </Button>
-            </DialogFooter>
-          </form>
+              <div className="space-y-1">
+                <Label htmlFor="inv-password">Senha inicial</Label>
+                <Input id="inv-password" type="password" placeholder="••••••••" {...inviteCreateForm.register('password')} />
+                <FieldError message={inviteCreateForm.formState.errors.password?.message} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Perfil</Label>
+                  <Select
+                    value={inviteCreateForm.watch('role')}
+                    onValueChange={(v) => inviteCreateForm.setValue('role', v as InviteCreateForm['role'], { shouldValidate: true })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COMPANY_ROLES.map((r) => (
+                        <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldError message={inviteCreateForm.formState.errors.role?.message} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="inv-phone">Telefone (opcional)</Label>
+                  <Input id="inv-phone" placeholder="(11) 99999-9999" {...inviteCreateForm.register('phone')} />
+                </div>
+              </div>
+              <div className="space-y-1 rounded-lg border p-3">
+                <Label className="flex items-center gap-2">
+                  <Shield className="h-4 w-4 text-muted-foreground" /> Permissões (opcional)
+                </Label>
+                <PermissionEditor value={invitePerms} onChange={setInvitePerms} />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" variant="gradient" loading={inviteCreateForm.formState.isSubmitting}>
+                  Criar acesso
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
 
       {/* Dialog de edição */}
       <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent className="sm:max-w-[425px]">
+        <DialogContent className="sm:max-w-[480px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-primary" /> Editar Membro
@@ -398,9 +609,16 @@ export default function TeamSettingsPage() {
                   <SelectContent>
                     <SelectItem value="ACTIVE">Ativo</SelectItem>
                     <SelectItem value="INACTIVE">Inativo</SelectItem>
+                    <SelectItem value="PENDING_VERIFICATION">Convite pendente</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="space-y-1 rounded-lg border p-3">
+              <Label className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-muted-foreground" /> Permissões por recurso
+              </Label>
+              <PermissionEditor value={editPerms} onChange={setEditPerms} />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditing(null)}>
@@ -419,17 +637,17 @@ export default function TeamSettingsPage() {
         open={!!toggling}
         onOpenChange={(open) => !open && setToggling(null)}
         title={
-          toggling?.status === 'ACTIVE'
-            ? `Desativar ${toggling?.name}?`
-            : `Ativar ${toggling?.name}?`
+          toggling?.status === 'INACTIVE'
+            ? `Ativar ${toggling?.name}?`
+            : `Desativar ${toggling?.name}?`
         }
         description={
-          toggling?.status === 'ACTIVE'
-            ? 'O membro não conseguirá mais acessar a plataforma até ser reativado.'
-            : 'O membro voltará a acessar a plataforma normalmente.'
+          toggling?.status === 'INACTIVE'
+            ? 'O membro voltará a acessar a plataforma normalmente.'
+            : 'O membro não conseguirá mais acessar a plataforma até ser reativado.'
         }
-        confirmLabel={toggling?.status === 'ACTIVE' ? 'Desativar' : 'Ativar'}
-        variant={toggling?.status === 'ACTIVE' ? 'warning' : 'default'}
+        confirmLabel={toggling?.status === 'INACTIVE' ? 'Ativar' : 'Desativar'}
+        variant={toggling?.status === 'INACTIVE' ? 'default' : 'warning'}
         onConfirm={handleToggleStatus}
         loading={toggleLoading}
       />

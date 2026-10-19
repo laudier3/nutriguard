@@ -113,6 +113,10 @@ describe('PaymentsService — webhooks', () => {
             inspection: { count: jest.fn() },
             clientFile: { aggregate: jest.fn() },
             inspectionAttachment: { aggregate: jest.fn() },
+            webhookEvent: {
+              create: jest.fn().mockResolvedValue({ id: 'we-1' }),
+              delete: jest.fn().mockResolvedValue({}),
+            },
           },
         },
         {
@@ -121,6 +125,9 @@ describe('PaymentsService — webhooks', () => {
             cancelSubscription: jest.fn(),
             retrieveSubscription: jest.fn(),
             createCheckoutSession: jest.fn(),
+            constructWebhookEvent: jest.fn(),
+            createSeatPrice: jest.fn(),
+            updateSubscriptionItems: jest.fn(),
           },
         },
         { provide: ConfigService, useValue: { get: jest.fn(() => ''), config: { nodeEnv: 'test' } } },
@@ -495,6 +502,210 @@ describe('PaymentsService — webhooks', () => {
     it('sem chave pública configurada → null (front cai no redirect hospedado)', async () => {
       (service as any).config.get.mockReturnValue('');
       expect(service.getStripePublicKey()).toEqual({ publishableKey: null });
+    });
+  });
+
+  describe('handleWebhook — deduplicação de eventos', () => {
+    it('evento reenviado (P2002) é ignorado sem reprocessar efeitos', async () => {
+      stripe.constructWebhookEvent.mockResolvedValue({ id: 'evt_dup', type: 'invoice.paid' });
+      prisma.webhookEvent.create.mockRejectedValue({ code: 'P2002' });
+
+      const result = await service.handleWebhook(Buffer.from('{}'), 'sig');
+
+      expect(result).toEqual({ received: true, duplicate: true });
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+      expect(prisma.subscription.update).not.toHaveBeenCalled();
+    });
+
+    it('evento novo é registrado e processado (payment_failed → PAST_DUE)', async () => {
+      stripe.constructWebhookEvent.mockResolvedValue({
+        id: 'evt_new',
+        type: 'invoice.payment_failed',
+        data: { object: { subscription: 'sub_stripe_1' } },
+      });
+      prisma.webhookEvent.create.mockResolvedValue({ id: 'we-1' });
+      prisma.subscription.findFirst.mockResolvedValue({ id: 'sub-1', stripeSubscriptionId: 'sub_stripe_1' });
+
+      const result = await service.handleWebhook(Buffer.from('{}'), 'sig');
+
+      expect(prisma.webhookEvent.create).toHaveBeenCalledWith({
+        data: { stripeEventId: 'evt_new', type: 'invoice.payment_failed' },
+      });
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { id: 'sub-1' },
+        data: { status: 'PAST_DUE' },
+      });
+      expect(result).toEqual({ received: true });
+    });
+
+    it('falha de processamento remove o registro de dedup (permite reenvio)', async () => {
+      stripe.constructWebhookEvent.mockResolvedValue({
+        id: 'evt_x',
+        type: 'invoice.payment_failed',
+        data: { object: { subscription: 'sub_stripe_1' } },
+      });
+      prisma.webhookEvent.create.mockResolvedValue({ id: 'we-1' });
+      prisma.subscription.findFirst.mockRejectedValue(new Error('db down'));
+
+      await expect(service.handleWebhook(Buffer.from('{}'), 'sig')).rejects.toThrow('db down');
+      expect(prisma.webhookEvent.delete).toHaveBeenCalledWith({ where: { stripeEventId: 'evt_x' } });
+    });
+  });
+
+  describe('syncSeatQuantity — assentos extras (R$ 20/mês)', () => {
+    const activeSub = {
+      id: 'sub-1',
+      companyId: 'company-1',
+      status: 'ACTIVE',
+      billingCycle: 'MONTHLY',
+      stripeSubscriptionId: 'sub_stripe_1',
+      seatsQuantity: 0,
+      stripeSeatPriceMonthly: null,
+      stripeSeatPriceYearly: null,
+      plan: startPlan, // users: 1 incluído
+    };
+
+    it('2 usuários ativos com 1 incluído → cobra 1 assento (com idempotency key)', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(activeSub);
+      prisma.user.count.mockResolvedValue(2);
+      stripe.retrieveSubscription.mockResolvedValue({
+        items: { data: [{ id: 'item-main', quantity: 1, price: { metadata: {} } }] },
+      });
+      stripe.createSeatPrice.mockResolvedValue({ id: 'price_seat_1' });
+      stripe.updateSubscriptionItems.mockResolvedValue({});
+
+      const result = await service.syncSeatQuantity('company-1');
+
+      expect(stripe.createSeatPrice).toHaveBeenCalledWith('month', 2000);
+      expect(stripe.updateSubscriptionItems).toHaveBeenCalledWith(
+        'sub_stripe_1',
+        [{ id: 'item-main', quantity: 1 }, { price: 'price_seat_1', quantity: 1 }],
+        'seat-sync-sub-1-1',
+      );
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { id: 'sub-1' },
+        data: { seatsQuantity: 1, stripeSeatPriceMonthly: 'price_seat_1' },
+      });
+      expect(result).toEqual({ changed: true, seats: 1 });
+    });
+
+    it('remove o item de assento existente ao rebaixar para 0', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({
+        ...activeSub,
+        seatsQuantity: 1,
+        stripeSeatPriceMonthly: 'price_seat_1',
+      });
+      prisma.user.count.mockResolvedValue(1); // voltou para o incluído
+      stripe.retrieveSubscription.mockResolvedValue({
+        items: {
+          data: [
+            { id: 'item-main', quantity: 1, price: { metadata: {} } },
+            { id: 'item-seat', quantity: 1, price: { metadata: { kind: 'seat' } } },
+          ],
+        },
+      });
+      stripe.updateSubscriptionItems.mockResolvedValue({});
+
+      const result = await service.syncSeatQuantity('company-1');
+
+      // item de assento removido; demais preservados; preço já existente é reutilizado
+      expect(stripe.createSeatPrice).not.toHaveBeenCalled();
+      expect(stripe.updateSubscriptionItems).toHaveBeenCalledWith(
+        'sub_stripe_1',
+        [{ id: 'item-main', quantity: 1 }],
+        'seat-sync-sub-1-0',
+      );
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { id: 'sub-1' },
+        data: { seatsQuantity: 0, stripeSeatPriceMonthly: 'price_seat_1' },
+      });
+      expect(result).toEqual({ changed: true, seats: 0 });
+    });
+
+    it('nada a mudar → não toca no Stripe', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({ ...activeSub, seatsQuantity: 1 });
+      prisma.user.count.mockResolvedValue(2); // 2 - 1 incluído = 1 = já cobrado
+
+      const result = await service.syncSeatQuantity('company-1');
+
+      expect(stripe.updateSubscriptionItems).not.toHaveBeenCalled();
+      expect(result).toEqual({ changed: false, seats: 1 });
+    });
+
+    it('falha do Stripe → 402 e nada é gravado no banco', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(activeSub);
+      prisma.user.count.mockResolvedValue(2);
+      stripe.retrieveSubscription.mockResolvedValue({
+        items: { data: [{ id: 'item-main', quantity: 1, price: { metadata: {} } }] },
+      });
+      stripe.createSeatPrice.mockResolvedValue({ id: 'price_seat_1' });
+      stripe.updateSubscriptionItems.mockRejectedValue(new Error('stripe down'));
+
+      await expect(service.syncSeatQuantity('company-1')).rejects.toMatchObject({
+        status: 402,
+        response: { code: 'SEAT_SYNC_FAILED' },
+      });
+      expect(prisma.subscription.update).not.toHaveBeenCalled();
+    });
+
+    it('assinatura cancelada não gera cobrança de assento', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({
+        ...activeSub,
+        status: 'CANCELLED',
+      });
+      prisma.user.count.mockResolvedValue(5);
+
+      const result = await service.syncSeatQuantity('company-1');
+
+      expect(result).toEqual({ changed: false, seats: 0, reason: 'inactive-subscription' });
+      expect(stripe.updateSubscriptionItems).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('addSeats — pré-compra explícita de assento', () => {
+    it('sem assinatura Stripe, rejeita', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({
+        id: 'sub-1',
+        stripeSubscriptionId: null,
+        status: 'ACTIVE',
+        seatsQuantity: 0,
+      });
+
+      await expect(service.addSeats('company-1', 1)).rejects.toThrow(
+        'É necessário ter uma assinatura paga ativa',
+      );
+    });
+
+    it('sincroniza para seatsQuantity + count (preço anual reutilizado)', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({
+        id: 'sub-1',
+        companyId: 'company-1',
+        status: 'ACTIVE',
+        billingCycle: 'YEARLY',
+        stripeSubscriptionId: 'sub_stripe_1',
+        seatsQuantity: 1,
+        stripeSeatPriceMonthly: null,
+        stripeSeatPriceYearly: 'price_seat_year',
+        plan: startPlan,
+      });
+      prisma.user.count.mockResolvedValue(3);
+      stripe.retrieveSubscription.mockResolvedValue({ items: { data: [] } });
+      stripe.updateSubscriptionItems.mockResolvedValue({});
+
+      const result = await service.addSeats('company-1', 2);
+
+      // target = 1 + 2 = 3 (pré-compra), item anual com preço já existente
+      expect(stripe.createSeatPrice).not.toHaveBeenCalled();
+      expect(stripe.updateSubscriptionItems).toHaveBeenCalledWith(
+        'sub_stripe_1',
+        [{ price: 'price_seat_year', quantity: 3 }],
+        'seat-sync-sub-1-3',
+      );
+      expect(prisma.subscription.update).toHaveBeenCalledWith({
+        where: { id: 'sub-1' },
+        data: { seatsQuantity: 3, stripeSeatPriceYearly: 'price_seat_year' },
+      });
+      expect(result).toEqual({ changed: true, seats: 3 });
     });
   });
 });

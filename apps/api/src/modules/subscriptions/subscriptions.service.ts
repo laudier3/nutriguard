@@ -82,7 +82,26 @@ export class SubscriptionsService {
       where: { companyId },
       include: { plan: true, payments: { orderBy: { createdAt: 'desc' }, take: 5 } },
     });
-    return sub;
+    if (!sub) return null;
+
+    // Resumo de assentos junto da assinatura (a UI de plano/equipe consome isso)
+    const activeUsers = await this.prisma.user.count({
+      where: { companyId, status: { not: 'INACTIVE' } },
+    });
+    const includedUsers =
+      sub.plan && typeof (sub.plan.features as any)?.users === 'number'
+        ? (sub.plan.features as any).users
+        : null;
+
+    return {
+      ...sub,
+      seats: {
+        included: includedUsers,
+        activeUsers,
+        billedSeats: sub.seatsQuantity,
+        extraUsers: includedUsers === null ? 0 : Math.max(0, activeUsers - includedUsers),
+      },
+    };
   }
 
   // createSubscription foi REMOVIDO de propósito: criava assinatura local sem
@@ -119,6 +138,20 @@ export class SubscriptionsService {
     if (!companyId) throw new BadRequestException('Company ID is required');
     const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
+
+    // Reativa no Stripe primeiro (cancel_at_period_end = false) — reativar só
+    // localmente deixaria o Stripe cancelando a assinatura no fim do período.
+    if (sub.stripeSubscriptionId && this.stripeService) {
+      try {
+        await this.stripeService.uncancelSubscription(sub.stripeSubscriptionId);
+        this.logger.log(`Reativada subscription Stripe ${sub.stripeSubscriptionId}`);
+      } catch (err: any) {
+        this.logger.error(`Falha ao reativar no Stripe: ${err.message}`);
+        throw new BadRequestException(
+          'Não foi possível reativar a assinatura no Stripe. Tente novamente.',
+        );
+      }
+    }
 
     return this.prisma.subscription.update({
       where: { id: sub.id },

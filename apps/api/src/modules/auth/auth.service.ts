@@ -419,7 +419,9 @@ export class AuthService {
             features: planData.features,
           }
         : undefined,
-      permissions: [],
+      // Permissões por usuário (least privilege) — o guard lê o valor fresco
+      // do banco a cada request; aqui vai apenas o snapshot do login.
+      permissions: (user as any).accessPermissions ?? undefined,
     };
 
     // Generate tokens
