@@ -160,9 +160,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {/* Main area */}
           <div className="flex-1 flex flex-col min-w-0">
             <Header />
-            <main className="flex-1 overflow-auto p-4 md:p-6">
+            <main className="flex-1 overflow-auto p-4 md:p-6 pb-[calc(env(safe-area-inset-bottom,0px)+28px)] lg:pb-6">
               {children}
             </main>
+          </div>
+
+          {/* Faixa verde inferior no mobile — espelha a barra de status do topo */}
+          <div aria-hidden className="fixed bottom-0 inset-x-0 z-30 lg:hidden pointer-events-none">
+            <div
+              className="gradient-brand"
+              style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }}
+            />
           </div>
         </div>
       </NavigationProvider>
