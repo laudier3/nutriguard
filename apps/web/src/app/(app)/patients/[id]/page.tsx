@@ -918,6 +918,11 @@ function WaterTab({ patientId, activeGoal }: { patientId: string; activeGoal: an
       setFormError('Informe a meta diária em ml.');
       return;
     }
+    // Mesma regra da API (DTO: @Min(100)) — evita a mensagem crua do servidor
+    if (ml < 100) {
+      setFormError('A meta mínima é 100 ml. Informe o valor em ml — ex.: 2000 para 2 litros.');
+      return;
+    }
     const times = reminderTimes
       .split(',')
       .map((t) => t.trim())
@@ -934,7 +939,12 @@ function WaterTab({ patientId, activeGoal }: { patientId: string; activeGoal: an
       setReminderTimes('');
       load();
     } catch (err: any) {
-      setFormError(err?.response?.data?.message || 'Não foi possível criar a meta.');
+      const raw = err?.response?.data?.message;
+      setFormError(
+        typeof raw === 'string' && raw.includes('dailyTargetMl')
+          ? 'Meta inválida: informe o valor em ml, com mínimo de 100 (ex.: 2000 para 2 litros).'
+          : raw || 'Não foi possível criar a meta.',
+      );
     } finally {
       setSaving(false);
     }
@@ -1058,10 +1068,10 @@ function WaterTab({ patientId, activeGoal }: { patientId: string; activeGoal: an
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <Label required>Meta diária (ml)</Label>
+              <Label required>Meta diária (ml) — ex.: 2000 para 2 litros</Label>
               <input
                 type="number"
-                min="0"
+                min={100}
                 className={inputCls}
                 placeholder="2000"
                 value={targetMl}
