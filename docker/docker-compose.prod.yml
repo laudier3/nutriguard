@@ -95,6 +95,8 @@ services:
       # Google OAuth (login social)
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      # URL de callback exata registrada no Google Console (alias sem /v1 no nginx)
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://nutriguards.com.br/api/auth/google/callback}
       # Stripe — pk_ é pública (checkout embutido no frontend); sk_ nunca sai daqui
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
     depends_on:
