@@ -3,7 +3,10 @@ import { PatientsController, PatientsPortalController } from './patients.control
 import { PatientsService } from './patients.service';
 
 @Module({
-  controllers: [PatientsController, PatientsPortalController],
+  // PatientsPortalController PRIMEIRO: as rotas literais /patients/portal/*
+  // precisam vencer os curingas /patients/:id/* (ex.: POST /patients/:id/weights
+  // casaria com /patients/portal/weights e bloquearia o CLIENT no PermissionsGuard).
+  controllers: [PatientsPortalController, PatientsController],
   providers: [PatientsService],
   exports: [PatientsService],
 })

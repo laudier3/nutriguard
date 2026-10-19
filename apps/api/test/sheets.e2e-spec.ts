@@ -14,6 +14,7 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
+import { hashToken } from '../src/common/utils/token-hash.util';
 
 const prisma = new PrismaClient();
 const RUN = `e2e-${Date.now()}`;
@@ -43,7 +44,8 @@ async function createUser(role: string, companyId: string | null, emailLocal: st
   await prisma.session.create({
     data: {
       userId: user.id,
-      token,
+      // Sessões em repouso são SHA-256 do token (fase 1 da auditoria)
+      token: hashToken(token),
       expiresAt: new Date(Date.now() + 3600 * 1000),
     },
   });
@@ -124,12 +126,12 @@ describe('Planilhas Inteligentes — E2E (banco nutriguard_test)', () => {
   // ─────────────────────────────────────────────────────────────────
 
   describe('catálogo e geração', () => {
-    it('catálogo expõe os 26 modelos', async () => {
+    it('catálogo expõe os 28 modelos', async () => {
       const res = await request(server())
         .get('/api/v1/sheets/templates')
         .set('Authorization', `Bearer ${adminA.token}`)
         .expect(200);
-      expect(res.body.templates).toHaveLength(26);
+      expect(res.body.templates).toHaveLength(28);
     });
 
     it('gera planilha SEM dados inventados (medições vazias, deriváveis preenchidos)', async () => {
