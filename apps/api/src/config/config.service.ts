@@ -39,6 +39,9 @@ export interface AppConfig {
   stripeSecretKey: string;
   stripePublishableKey: string;
   stripeWebhookSecret: string;
+  // Métodos de pagamento tentados no checkout transparente (card,pix,boleto).
+  // Métodos desativados na conta são removidos automaticamente em runtime.
+  stripePaymentMethods: string[];
 
   // DeepSeek (Assistente IA)
   deepSeekApiKey: string;
@@ -144,6 +147,10 @@ export class ConfigService {
       stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
       stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '',
       stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
+      stripePaymentMethods: (process.env.STRIPE_PAYMENT_METHODS || 'card,pix,boleto')
+        .split(',')
+        .map((m) => m.trim())
+        .filter(Boolean),
 
       deepSeekApiKey: process.env.DEEPSEEK_API_KEY || '',
       deepSeekModel: process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash',

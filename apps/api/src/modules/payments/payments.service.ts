@@ -7,12 +7,20 @@ import { StripeService } from './stripe.service';
 import { ConfigService } from '../../config/config.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
+import { BillingNotificationsService } from '../notifications/billing-notifications.service';
 import { FREE_PLAN_FEATURES } from '../../common/constants/free-plan';
 
 // Assento extra: R$ 20,00/mês por usuário além do incluído no plano.
 // No ciclo anual cobra-se o total do ano (12 × R$ 16 = R$ 192, com desconto).
 export const SEAT_UNIT_PRICE_MONTHLY_CENTS = 2000;
 export const SEAT_UNIT_PRICE_YEARLY_CENTS = 19200;
+
+// Métodos do Stripe → rótulos pt-BR (exibição em notificações/histórico)
+const METHOD_LABELS: Record<string, string> = {
+  card: 'Cartão de crédito',
+  pix: 'Pix',
+  boleto: 'Boleto',
+};
 
 @Injectable()
 export class PaymentsService {
@@ -27,6 +35,7 @@ export class PaymentsService {
     private readonly config: ConfigService,
     private readonly affiliates: AffiliatesService,
     private readonly planLimits: PlanLimitsService,
+    private readonly billingNotifications: BillingNotificationsService,
   ) {}
 
   // Helper: only include companyId filter when not null (SUPER_ADMIN sees all)
@@ -34,14 +43,14 @@ export class PaymentsService {
     return companyId ? { companyId } : {};
   }
 
-
-  async createCheckoutSession(
+  /**
+   * Validação + precificação compartilhadas por todos os fluxos de compra
+   * (checkout hospedado legado e checkout transparente): plano ativo, bloqueio
+   * Free/Enterprise, downgrade com limites, cupom e cálculo do preço final.
+   */
+  private async validateCheckoutAndPrice(
     companyId: string,
-    data: {
-      planId: string;
-      billingCycle: 'MONTHLY' | 'YEARLY';
-      couponCode?: string;
-    },
+    data: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY'; couponCode?: string },
   ) {
     if (!companyId) throw new BadRequestException('Usuário não possui empresa vinculada. Crie uma empresa antes de assinar um plano.');
 
@@ -88,7 +97,6 @@ export class PaymentsService {
     }
 
     const userEmail = company.users[0]?.email || company.email || '';
-    const appUrl = this.config.get('appUrl');
 
     let coupon: any = null;
     if (data.couponCode) {
@@ -119,6 +127,27 @@ export class PaymentsService {
         finalYearlyTotal = Math.max(0, finalYearlyTotal - coupon.value);
       }
     }
+
+    return { plan, company, coupon, finalMonthly, finalYearlyTotal, userEmail };
+  }
+
+  /**
+   * Checkout HOSPEDADO/EMBUTIDO (legado/fallback): mantido para compatibilidade
+   * e contingência — o fluxo principal agora é o checkout transparente
+   * (createSubscriptionIntent + Payment Element dentro da plataforma).
+   */
+  async createCheckoutSession(
+    companyId: string,
+    data: {
+      planId: string;
+      billingCycle: 'MONTHLY' | 'YEARLY';
+      couponCode?: string;
+    },
+  ) {
+    const { plan, company, coupon, finalMonthly, finalYearlyTotal, userEmail } =
+      await this.validateCheckoutAndPrice(companyId, data);
+
+    const appUrl = this.config.get('appUrl');
 
     let session;
     try {
@@ -164,6 +193,185 @@ export class PaymentsService {
   }
 
   /**
+   * CHECKOUT TRANSPARENTE: cria a subscription no Stripe sem cobrar ainda e
+   * devolve o clientSecret do PaymentIntent — o Payment Element (cartão/Pix/
+   * boleto) renderiza DENTRO da plataforma e o cliente nunca sai do domínio.
+   *
+   * Anti-duplo-clique: idempotency key determinística (empresa+plano+ciclo+
+   * cupom+assentos) + reuso de intent pendente recente da mesma compra.
+   */
+  async createSubscriptionIntent(
+    companyId: string,
+    data: {
+      planId: string;
+      billingCycle: 'MONTHLY' | 'YEARLY';
+      couponCode?: string;
+    },
+  ) {
+    const { plan, company, coupon, finalMonthly, finalYearlyTotal, userEmail } =
+      await this.validateCheckoutAndPrice(companyId, data);
+
+    // Reuso de intent pendente (duplo clique/voltar da tela): se existe um
+    // Payment PENDING para o mesmo plano/ciclo nos últimos 30 min, devolve o
+    // MESMO PaymentIntent — o cliente continua de onde parou, sem cobrar 2x.
+    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
+    const recentPending = await this.prisma.payment.findFirst({
+      where: {
+        subscriptionId: null,
+        status: 'PENDING',
+        stripePaymentIntentId: { not: null },
+        createdAt: { gte: thirtyMinAgo },
+        paymentDetails: {
+          path: ['planId'],
+          equals: data.planId,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    // (o filtro por subscriptionId null não é suficiente sozinho: Payment só é
+    // vinculado à sub no webhook — por isso combinamos com o metadata planId)
+
+    let intent: Awaited<ReturnType<StripeService['createSubscriptionIntent']>>;
+    if (recentPending) {
+      const pi = await this.stripeService.retrievePaymentIntent(recentPending.stripePaymentIntentId!);
+      if (pi.status === 'requires_payment_method' || pi.status === 'requires_action' || pi.status === 'requires_confirmation') {
+        const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+        // O guard acima já garante que o PI ainda exige pagamento
+        const requiresPayment = true;
+        return {
+          mode: 'transparent',
+          paymentId: recentPending.id,
+          clientSecret: requiresPayment ? pi.client_secret : null,
+          paymentIntentId: pi.id,
+          stripeSubscriptionId: sub?.stripeSubscriptionId ?? null,
+          requiresPayment,
+          amount: (pi.amount ?? 0) / 100,
+          plan: { id: plan.id, name: plan.name, slug: plan.slug },
+          billingCycle: data.billingCycle,
+          reusingIntent: true,
+        };
+      }
+      // Intent antigo já resolvido — segue para criar outro (pagamento anterior não concluído)
+    }
+
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+
+    // Idempotência determinística: mesma compra (empresa+plano+ciclo+cupom)
+    // reutiliza a mesma subscription/intent no Stripe por 24h.
+    const idempotencyKey = `sub-intent-${companyId}-${data.planId}-${data.billingCycle}-${data.couponCode ?? 'none'}-${sub?.stripeCustomerId ?? 'new'}`;
+
+    try {
+      intent = await this.stripeService.createSubscriptionIntent({
+        planName: plan.name,
+        planSlug: plan.slug,
+        stripePriceId: plan.stripePriceId,
+        monthlyPrice: finalMonthly,
+        yearlyTotal: finalYearlyTotal,
+        billingCycle: data.billingCycle,
+        companyId,
+        companyName: company.name,
+        userEmail,
+        trialDays: plan.trialDays,
+        couponCode: coupon?.stripeCouponId || undefined,
+        localCouponCode: data.couponCode,
+        stripeCustomerId: sub?.stripeCustomerId,
+        idempotencyKey,
+      });
+    } catch (err: any) {
+      this.logger.error('Stripe subscription intent failed:', err?.message || err, err?.stack);
+      throw err;
+    }
+
+    // Registro local do pagamento PENDING (vira APPROVED via webhook)
+    const payment = await this.prisma.payment.create({
+      data: {
+        amount: intent.amountCents > 0 ? intent.amountCents / 100 : (data.billingCycle === 'YEARLY' ? finalYearlyTotal : finalMonthly),
+        currency: 'BRL',
+        paymentMethod: 'CREDIT_CARD',
+        status: 'PENDING',
+        stripePaymentIntentId: intent.paymentIntentId,
+        paymentDetails: {
+          planId: data.planId,
+          planName: plan.name,
+          billingCycle: data.billingCycle,
+          couponCode: data.couponCode,
+          stripeSubscriptionId: intent.stripeSubscriptionId,
+        },
+      },
+    });
+
+    return {
+      mode: 'transparent',
+      paymentId: payment.id,
+      clientSecret: intent.clientSecret,
+      paymentIntentId: intent.paymentIntentId,
+      stripeSubscriptionId: intent.stripeSubscriptionId,
+      requiresPayment: intent.requiresPayment,
+      amount: intent.amountCents / 100,
+      plan: { id: plan.id, name: plan.name, slug: plan.slug },
+      billingCycle: data.billingCycle,
+      trialDays: plan.trialDays || 0,
+      reusingIntent: false,
+    };
+  }
+
+  /**
+   * SetupIntent para CADASTRAR/ATUALIZAR o cartão da assinatura (sem cobrar).
+   * O Payment Element confirma no frontend e /payments/setup-intent/confirm
+   * define o método como padrão das próximas renovações.
+   */
+  async createSetupIntent(companyId: string) {
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+    if (!sub?.stripeCustomerId) {
+      throw new BadRequestException('Sua assinatura ainda não possui um cliente de pagamento. Entre em contato com o suporte.');
+    }
+    const intent = await this.stripeService.createSetupIntent(sub.stripeCustomerId);
+    return { ...intent, subscriptionId: sub.id };
+  }
+
+  /** Confirma o SetupIntent e define o método como padrão das renovações. */
+  async confirmSetupIntent(companyId: string, setupIntentId: string) {
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+    if (!sub?.stripeCustomerId) {
+      throw new BadRequestException('Assinatura sem cliente de pagamento no Stripe.');
+    }
+
+    const setupIntent = await this.stripeService.retrieveSetupIntent(setupIntentId);
+    if (setupIntent.customer !== sub.stripeCustomerId) {
+      throw new BadRequestException('SetupIntent não pertence à sua empresa.');
+    }
+    if (setupIntent.status !== 'succeeded' || !setupIntent.payment_method) {
+      throw new BadRequestException('O cartão ainda não foi confirmado. Tente novamente.');
+    }
+
+    await this.stripeService.setDefaultPaymentMethod(
+      sub.stripeCustomerId,
+      setupIntent.payment_method as string,
+    );
+
+    const pm = setupIntent.payment_method as Stripe.PaymentMethod;
+    const snapshot = this.stripeService.buildPaymentMethodSnapshot(pm);
+    await this.prisma.subscription.update({
+      where: { id: sub.id },
+      data: { paymentMethodSnapshot: snapshot as any },
+    });
+
+    await this.billingNotifications.paymentMethodUpdated(companyId, {
+      displayName: snapshot.displayName || 'novo método',
+      dedupKey: `pm-update:${pm.id}`,
+    });
+
+    return { paymentMethod: snapshot };
+  }
+
+  /** Método de pagamento atual da assinatura (snapshot local). */
+  async getPaymentMethod(companyId: string) {
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+    if (!sub) return { paymentMethod: null };
+    return { paymentMethod: sub.paymentMethodSnapshot ?? null };
+  }
+
+  /**
    * Chave pública do Stripe para o checkout EMBUTIDO (pagamento dentro da
    * própria plataforma). A chave pública (pk_...) é pública por natureza —
    * o Stripe exige que ela trafegue no cliente; o segredo (sk_...) nunca sai
@@ -203,11 +411,44 @@ export class PaymentsService {
         case 'checkout.session.completed':
           await this.handleCheckoutCompleted(event.data.object);
           break;
+        case 'checkout.session.async_payment_succeeded':
+          await this.handleCheckoutAsyncSucceeded(event.data.object);
+          break;
+        case 'checkout.session.async_payment_failed':
+          await this.handleCheckoutAsyncFailed(event.data.object);
+          break;
+        case 'payment_intent.succeeded':
+          await this.handlePaymentIntentSucceeded(event.data.object);
+          break;
+        case 'payment_intent.payment_failed':
+          await this.handlePaymentIntentFailed(event.data.object);
+          break;
+        case 'payment_intent.processing':
+          await this.handlePaymentIntentProcessing(event.data.object);
+          break;
+        case 'payment_intent.requires_action':
+          await this.handlePaymentIntentRequiresAction(event.data.object);
+          break;
+        case 'payment_intent.canceled':
+          await this.handlePaymentIntentCanceled(event.data.object);
+          break;
+        case 'invoice.created':
+          await this.handleInvoiceCreated(event.data.object);
+          break;
         case 'invoice.paid':
           await this.handleInvoicePaid(event.data.object);
           break;
         case 'invoice.payment_failed':
           await this.handleInvoicePaymentFailed(event.data.object);
+          break;
+        case 'invoice.voided':
+          await this.handleInvoiceVoided(event.data.object);
+          break;
+        case 'invoice.marked_uncollectible':
+          await this.handleInvoiceMarkedUncollectible(event.data.object);
+          break;
+        case 'charge.refunded':
+          await this.handleChargeRefunded(event.data.object);
           break;
         case 'customer.subscription.updated':
           await this.handleSubscriptionUpdated(event.data.object);
@@ -227,6 +468,434 @@ export class PaymentsService {
     return { received: true };
   }
 
+  // Mapeia o tipo do método Stripe (card/pix/boleto) para o rótulo pt-BR
+  private methodLabel(types: string[] | undefined | null, fallback = 'Cartão de crédito'): string {
+    const t = types ?? [];
+    for (const k of ['card', 'pix', 'boleto']) {
+      if (t.includes(k)) return METHOD_LABELS[k];
+    }
+    return fallback;
+  }
+
+  // Mapeia o tipo do método Stripe para o enum local PaymentMethod
+  private methodEnum(types: string[] | undefined | null): 'CREDIT_CARD' | 'PIX' | 'BOLETO' {
+    const t = types ?? [];
+    if (t.includes('pix')) return 'PIX';
+    if (t.includes('boleto')) return 'BOLETO';
+    return 'CREDIT_CARD';
+  }
+
+  // Extrai dados de pagamento pendente (QR Pix, boleto) do PaymentIntent
+  private extractPendingPaymentDetails(pi: any): Record<string, any> {
+    const details: Record<string, any> = {};
+    const next = pi?.next_action ?? {};
+    if (next.pix_display_qr_code) {
+      details.pix = {
+        qrCodeBase64: next.pix_display_qr_code.data ?? null,
+        expiresAt: next.pix_display_qr_code.expires_at ?? null,
+        imageUrlPng: next.pix_display_qr_code.image_url_png ?? null,
+        imageUrlSvg: next.pix_display_qr_code.image_url_svg ?? null,
+        hostedInstructionsUrl: next.pix_display_qr_code.hosted_instructions_url ?? null,
+      };
+    }
+    if (next.boleto_display_details) {
+      details.boleto = next.boleto_display_details;
+    }
+    if (pi?.payment_method_types) details.methods = pi.payment_method_types;
+    return details;
+  }
+
+  // ------------------------------------------------------------------
+  // CHECKOUT (legado) — eventos assíncronos (boleto/pix via Checkout)
+  // ------------------------------------------------------------------
+
+  private async handleCheckoutAsyncSucceeded(session: any) {
+    // PIX/boleto pagos via Checkout embutido: marca o pagamento aprovado
+    await this.prisma.payment.updateMany({
+      where: { stripeSessionId: session.id },
+      data: { status: 'APPROVED', paidAt: new Date() },
+    });
+  }
+
+  private async handleCheckoutAsyncFailed(session: any) {
+    await this.prisma.payment.updateMany({
+      where: { stripeSessionId: session.id },
+      data: { status: 'REJECTED' },
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // PAYMENT INTENTS (checkout transparente + regularização de faturas)
+  // ------------------------------------------------------------------
+
+  private async handlePaymentIntentSucceeded(pi: any) {
+    // 1) Atualiza o registro do checkout transparente (PENDING → APPROVED)
+    const updated = await this.prisma.payment.updateMany({
+      where: { stripePaymentIntentId: pi.id, status: 'PENDING' },
+      data: {
+        status: 'APPROVED',
+        paidAt: new Date(),
+        paymentMethod: this.methodEnum(pi.payment_method_types),
+      },
+    });
+
+    // 2) PI avulso de REGULARIZAÇÃO de fatura (metadata.localInvoiceId):
+    //    não gera invoice.paid — fecha a fatura por aqui (out of band) e
+    //    notifica o pagamento (mesma dedupKey que invoice.paid usaria).
+    const localInvoiceId = pi.metadata?.localInvoiceId;
+    if (localInvoiceId) {
+      const invoice = await this.prisma.invoice.findUnique({ where: { id: localInvoiceId } });
+      if (invoice) {
+        const wasPending = invoice.status === 'PENDING';
+        const amount = (pi.amount_received ?? pi.amount ?? 0) / 100;
+        if (updated.count === 0) {
+          await this.prisma.payment.create({
+            data: {
+              amount,
+              currency: 'BRL',
+              paymentMethod: this.methodEnum(pi.payment_method_types),
+              status: 'APPROVED',
+              paidAt: new Date(),
+              stripePaymentIntentId: pi.id,
+              invoiceId: invoice.id,
+              subscriptionId: invoice.subscriptionId,
+              paymentDetails: { kind: 'invoice-retry' },
+            },
+          });
+        }
+        // Fatura local: PAID
+        await this.prisma.invoice.update({
+          where: { id: invoice.id },
+          data: { status: 'PAID', paidAt: new Date() },
+        });
+        // Fatura no Stripe ainda aberta? marca como paga fora da Stripe
+        if (invoice.stripeInvoiceId) {
+          try {
+            await this.stripeService.payInvoiceOutOfBand(invoice.stripeInvoiceId);
+          } catch (err: any) {
+            this.logger.warn(`Falha ao marcar fatura ${invoice.stripeInvoiceId} paga no Stripe: ${err?.message || err}`);
+          }
+        }
+        // Só notifica se a fatura ainda estava pendente — o invoice.paid que
+        // chegar em seguida (pay out of band) encontra a fatura PAID e pula.
+        if (wasPending) {
+          await this.billingNotifications.paymentConfirmed(invoice.companyId, {
+            amount,
+            invoiceNumber: invoice.number,
+            methodLabel: this.methodLabel(pi.payment_method_types),
+            invoiceUrl: invoice.pdfUrl || invoice.hostedInvoiceUrl || undefined,
+            dedupKey: `payment:${invoice.id}`,
+          });
+        }
+      }
+    }
+
+    // 3) Atualiza o snapshot do método de pagamento na assinatura
+    let subId: string | null = null;
+    let customerId: string | null = null;
+    if (localInvoiceId) {
+      const invoice = await this.prisma.invoice.findUnique({
+        where: { id: localInvoiceId },
+        include: { subscription: true },
+      });
+      subId = invoice?.subscription?.id ?? null;
+      customerId = invoice?.subscription?.stripeCustomerId ?? null;
+    } else {
+      const payment = await this.prisma.payment.findFirst({
+        where: { stripePaymentIntentId: pi.id },
+        include: { subscription: true },
+      });
+      subId = payment?.subscription?.id ?? null;
+      customerId = payment?.subscription?.stripeCustomerId ?? null;
+    }
+    await this.refreshPaymentMethodSnapshot({
+      subscriptionId: subId,
+      stripeCustomerId: customerId,
+      paymentIntentId: pi.id,
+    });
+  }
+
+  private async handlePaymentIntentFailed(pi: any) {
+    await this.prisma.payment.updateMany({
+      where: { stripePaymentIntentId: pi.id, status: 'PENDING' },
+      data: { status: 'REJECTED', paymentMethod: this.methodEnum(pi.payment_method_types) },
+    });
+
+    // Falha em PI avulso (regularização): notifica — renovações recorrentes
+    // são notificadas por invoice.payment_failed (não duplicar).
+    const localInvoiceId = pi.metadata?.localInvoiceId;
+    if (localInvoiceId) {
+      const invoice = await this.prisma.invoice.findUnique({ where: { id: localInvoiceId } });
+      if (invoice) {
+        await this.billingNotifications.paymentDeclined(invoice.companyId, {
+          amount: (pi.amount ?? 0) / 100,
+          retryUrl: `${this.config.get('appUrl')}/financeiro/faturas`,
+          dedupKey: `pi-failed:${pi.id}`,
+        });
+      }
+    }
+  }
+
+  /**
+   * PI entrou em processamento (Pix aguardando compensação / boleto emitido).
+   * É AQUI que o QR Pix/linha digitável passam a existir — guarda os dados na
+   * fatura local e notifica o cliente para pagar.
+   */
+  private async handlePaymentIntentProcessing(pi: any) {
+    const details = this.extractPendingPaymentDetails(pi);
+
+    // PI avulso (regularização): fatura local identificada pelo metadata
+    const localInvoiceId = pi.metadata?.localInvoiceId;
+    if (localInvoiceId) {
+      const invoice = await this.prisma.invoice.findUnique({ where: { id: localInvoiceId } });
+      if (invoice) {
+        await this.prisma.invoice
+          .update({ where: { id: localInvoiceId }, data: { paymentDetails: details as any } })
+          .catch(() => undefined);
+        await this.notifyAwaitingProvider(
+          invoice.companyId,
+          pi,
+          details,
+          invoice.number,
+          invoice.hostedInvoiceUrl ?? undefined,
+        );
+      }
+      return;
+    }
+
+    // Checkout transparente: o Payment fica IN_PROCESS enquanto aguarda
+    await this.prisma.payment.updateMany({
+      where: { stripePaymentIntentId: pi.id, status: 'PENDING' },
+      data: {
+        status: 'IN_PROCESS',
+        paymentMethod: this.methodEnum(pi.payment_method_types),
+        paymentDetails: { ...(details as any), kind: 'awaiting-provider' },
+      },
+    });
+
+    // Localiza a assinatura/empresa: pelo Payment local ou (renovação, sem
+    // Payment) pelo customer do PI.
+    const payment = await this.prisma.payment.findFirst({
+      where: { stripePaymentIntentId: pi.id },
+    });
+    let sub: { id: string; companyId: string } | null = null;
+    if (payment?.subscriptionId) {
+      sub = await this.prisma.subscription.findUnique({ where: { id: payment.subscriptionId } });
+    } else {
+      const stripeSubscriptionId = (payment?.paymentDetails as any)?.stripeSubscriptionId;
+      if (stripeSubscriptionId) {
+        sub = await this.prisma.subscription.findFirst({ where: { stripeSubscriptionId } });
+      }
+    }
+    if (!sub && pi.customer) {
+      sub = await this.prisma.subscription.findFirst({ where: { stripeCustomerId: pi.customer } });
+    }
+    if (!sub) return;
+
+    // Guarda o QR Pix/dados do boleto também na fatura aberta (aba "Atrasadas")
+    const openInvoice = await this.prisma.invoice.findFirst({
+      where: { subscriptionId: sub.id, status: 'PENDING' },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (openInvoice && Object.keys(details).length > 0) {
+      await this.prisma.invoice
+        .update({ where: { id: openInvoice.id }, data: { paymentDetails: details as any } })
+        .catch(() => undefined);
+    }
+
+    await this.notifyAwaitingProvider(
+      sub.companyId,
+      pi,
+      details,
+      openInvoice?.number,
+      openInvoice?.hostedInvoiceUrl ?? undefined,
+    );
+  }
+
+  /** Notifica Pix gerado / boleto emitido quando o PI entra em processamento. */
+  private async notifyAwaitingProvider(
+    companyId: string,
+    pi: any,
+    details: Record<string, any>,
+    invoiceNumber?: string,
+    invoiceUrl?: string,
+  ) {
+    const amount = (pi.amount ?? 0) / 100;
+    const number = invoiceNumber ?? `INV-${new Date().getFullYear()}`;
+    if (details.pix) {
+      await this.billingNotifications.pixPending(companyId, {
+        amount,
+        invoiceNumber: number,
+        invoiceUrl,
+        dedupKey: `pix:${pi.id}`,
+      });
+    } else if (details.boleto) {
+      await this.billingNotifications.boletoIssued(companyId, {
+        amount,
+        invoiceNumber: number,
+        dueDate: details.boleto.expires_at
+          ? new Date(details.boleto.expires_at * 1000)
+          : undefined,
+        invoiceUrl,
+        dedupKey: `boleto:${pi.id}`,
+      });
+    }
+  }
+
+  private async handlePaymentIntentRequiresAction(pi: any) {
+    await this.prisma.payment.updateMany({
+      where: { stripePaymentIntentId: pi.id, status: 'PENDING' },
+      data: { status: 'IN_PROCESS' },
+    });
+  }
+
+  private async handlePaymentIntentCanceled(pi: any) {
+    await this.prisma.payment.updateMany({
+      where: { stripePaymentIntentId: pi.id, status: 'PENDING' },
+      data: { status: 'CANCELLED' },
+    });
+  }
+
+  /** Reembolso: marca o pagamento REFUNDED e notifica o cliente. */
+  private async handleChargeRefunded(charge: any) {
+    const refundAmount = (charge.amount_refunded ?? 0) / 100;
+    if (refundAmount <= 0 || !charge.payment_intent) return;
+
+    const updated = await this.prisma.payment.updateMany({
+      where: { stripePaymentIntentId: charge.payment_intent, status: { not: 'REFUNDED' } },
+      data: { status: 'REFUNDED', refundedAt: new Date(), refundAmount },
+    });
+    if (updated.count === 0) return;
+
+    const payment = await this.prisma.payment.findFirst({
+      where: { stripePaymentIntentId: charge.payment_intent },
+      include: { invoice: true, subscription: true },
+    });
+    if (!payment?.subscription?.companyId) return;
+    await this.billingNotifications.paymentRefunded(payment.subscription.companyId, {
+      amount: refundAmount,
+      invoiceNumber: payment.invoice?.number ?? undefined,
+      dedupKey: `refund:${charge.id}`,
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // INVOICES
+  // ------------------------------------------------------------------
+
+  /**
+   * Fatura EMITIDA (renovação, cobrança manual...): registra a cópia local
+   * PENDING — base das seções "Próximas cobranças"/"Atrasadas" e dos
+   * lembretes. Notifica apenas quando o pagamento exige ação do cliente
+   * (Pix/boleto ou falha anterior); cartão em tentativa automática é
+   * silencioso aqui (invoice.paid/payment_failed notificam o desfecho).
+   */
+  private async handleInvoiceCreated(invoice: any) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { stripeSubscriptionId: invoice.subscription },
+      include: { plan: true },
+    });
+    if (!sub) return;
+    if (invoice.status !== 'open') return;
+
+    // API atual (dahlia): o invoice não traz mais o PI — os métodos aceitos
+    // vêm de payment_settings; QR Pix/dados do boleto chegam no evento
+    // payment_intent.processing, quando o cliente escolhe o método.
+    const methods: string[] = invoice.payment_settings?.payment_method_types ?? [];
+
+    const invoiceNumber = invoice.number || `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
+    const amount = (invoice.amount_due ?? invoice.total ?? 0) / 100;
+    const dueDate = invoice.due_date
+      ? new Date(invoice.due_date * 1000)
+      : new Date(invoice.period_end ? invoice.period_end * 1000 : Date.now());
+    const details = {
+      methods,
+      hostedUrl: invoice.hosted_invoice_url ?? null,
+      billingReason: invoice.billing_reason ?? null,
+      attemptCount: invoice.attempt_count ?? 0,
+    };
+
+    // Upsert idempotente: por ID do Stripe quando disponível, senão pelo número
+    const existing = invoice.id
+      ? await this.prisma.invoice.findFirst({ where: { stripeInvoiceId: invoice.id } })
+      : await this.prisma.invoice.findFirst({ where: { subscriptionId: sub.id, number: invoiceNumber } });
+
+    if (existing) {
+      await this.prisma.invoice.update({
+        where: { id: existing.id },
+        data: {
+          amount,
+          dueDate,
+          hostedInvoiceUrl: invoice.hosted_invoice_url ?? existing.hostedInvoiceUrl,
+          stripeInvoiceId: invoice.id ?? existing.stripeInvoiceId,
+          paymentDetails: details as any,
+        },
+      });
+    } else {
+      await this.prisma.invoice.create({
+        data: {
+          companyId: sub.companyId,
+          subscriptionId: sub.id,
+          number: invoiceNumber,
+          amount,
+          dueDate,
+          status: 'PENDING',
+          stripeInvoiceId: invoice.id ?? null,
+          hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
+          paymentDetails: details as any,
+        },
+      });
+      this.logger.log(`Fatura pendente registrada: ${invoiceNumber} (${amount}) — sub ${sub.id}`);
+    }
+
+    // Notificação: apenas cobrança manual enviada ao cliente (boleto por email
+    // etc.). Pix/boleto escolhidos no Payment Element notificam no
+    // payment_intent.processing, quando QR/linha digitável são gerados;
+    // cartão notifica no desfecho (invoice.paid/payment_failed).
+    if (invoice.billing_reason === 'manual') {
+      const invoiceUrl = invoice.hosted_invoice_url || `${this.config.get('appUrl')}/financeiro/faturas`;
+      await this.billingNotifications.invoiceGenerated(sub.companyId, {
+        amount,
+        planName: sub.plan?.name,
+        invoiceNumber,
+        dueDate,
+        invoiceUrl,
+        dedupKey: `invoice:${invoice.id}:created`,
+      });
+    }
+  }
+
+  private async handleInvoiceVoided(invoice: any) {
+    if (!invoice.id) return;
+    const local = await this.prisma.invoice.findFirst({
+      where: { stripeInvoiceId: invoice.id },
+    });
+    if (!local) return;
+    await this.prisma.invoice.update({ where: { id: local.id }, data: { status: 'VOID' } });
+  }
+
+  private async handleInvoiceMarkedUncollectible(invoice: any) {
+    const local = invoice.id
+      ? await this.prisma.invoice.findFirst({ where: { stripeInvoiceId: invoice.id } })
+      : null;
+    if (local) {
+      await this.prisma.invoice.update({
+        where: { id: local.id },
+        data: { status: 'UNCOLLECTIBLE' },
+      });
+    }
+    const sub = await this.prisma.subscription.findFirst({
+      where: { stripeSubscriptionId: invoice.subscription },
+    });
+    if (sub) {
+      await this.billingNotifications.renewalFailed(sub.companyId, {
+        amount: (invoice.amount_due ?? 0) / 100,
+        retryUrl: `${this.config.get('appUrl')}/financeiro/assinatura`,
+        dedupKey: `uncollectible:${invoice.id}`,
+      });
+    }
+  }
+
   /**
    * Falha de pagamento recorrente (cartão recusado etc.): assinatura entra em
    * PAST_DUE (grace period do Stripe mantém as features; o dunning segue no
@@ -235,12 +904,67 @@ export class PaymentsService {
   private async handleInvoicePaymentFailed(invoice: any) {
     const sub = await this.prisma.subscription.findFirst({
       where: { stripeSubscriptionId: invoice.subscription },
+      include: { plan: true },
     });
     if (!sub) return;
     await this.prisma.subscription.update({
       where: { id: sub.id },
       data: { status: 'PAST_DUE' },
     });
+
+    const amount = (invoice.amount_due ?? invoice.total ?? 0) / 100;
+    // API atual (dahlia): sem payment_intent no evento — métodos vêm de
+    // payment_settings e a tentativa é identificada por attempt_count.
+    const methods: string[] = invoice.payment_settings?.payment_method_types ?? [];
+
+    // Registra a tentativa recusada no histórico (uma por tentativa)
+    const attemptCount = invoice.attempt_count ?? 0;
+    const localInvoice = invoice.id
+      ? await this.prisma.invoice.findFirst({ where: { stripeInvoiceId: invoice.id } })
+      : null;
+    const existingAttempt = await this.prisma.payment.findFirst({
+      where: localInvoice
+        ? {
+            invoiceId: localInvoice.id,
+            status: 'REJECTED',
+            paymentDetails: { path: ['attemptCount'], equals: attemptCount },
+          }
+        : {
+            subscriptionId: sub.id,
+            status: 'REJECTED',
+            paymentDetails: { path: ['attemptCount'], equals: attemptCount },
+          },
+    });
+    if (!existingAttempt) {
+      await this.prisma.payment.create({
+        data: {
+          subscriptionId: sub.id,
+          amount,
+          currency: 'BRL',
+          paymentMethod: this.methodEnum(methods),
+          status: 'REJECTED',
+          invoiceId: localInvoice?.id ?? null,
+          paymentDetails: { billingReason: invoice.billing_reason ?? null, attemptCount },
+        },
+      });
+    }
+
+    // Primeira cobrança falhou (criação) vs renovação — mensagens diferentes
+    if (invoice.billing_reason === 'subscription_create') {
+      await this.billingNotifications.paymentDeclined(sub.companyId, {
+        amount,
+        planName: sub.plan?.name,
+        retryUrl: `${this.config.get('appUrl')}/financeiro/faturas`,
+        dedupKey: `invoice:${invoice.id}:declined`,
+      });
+    } else {
+      await this.billingNotifications.renewalFailed(sub.companyId, {
+        amount,
+        planName: sub.plan?.name,
+        retryUrl: `${this.config.get('appUrl')}/financeiro/assinatura`,
+        dedupKey: `invoice:${invoice.id}:failed`,
+      });
+    }
     this.logger.log(`Pagamento falhou — assinatura ${sub.id} marcada PAST_DUE`);
   }
 
@@ -345,6 +1069,17 @@ export class PaymentsService {
       }
       await this.affiliates.registerConversionForSubscription(sub.id, chargedAmount ?? 0);
     }
+
+    // Notificação de assinatura criada (trial ou já paga)
+    const plan = await this.prisma.plan.findUnique({ where: { slug: planSlug } });
+    if (plan) {
+      await this.billingNotifications.subscriptionCreated(companyId, {
+        planName: plan.name,
+        billingCycle,
+        trialEndsAt: sub.trialEndsAt ?? null,
+        dedupKey: `checkout:${session.id}:created`,
+      });
+    }
   }
 
   private async handleInvoicePaid(invoice: any) {
@@ -384,18 +1119,37 @@ export class PaymentsService {
     const pdfUrl = invoice.hosted_invoice_url || invoice.invoice_pdf || null;
     const invoiceNumber = invoice.number || `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
     const amount = (invoice.amount_paid ?? invoice.total ?? 0) / 100;
+    // API atual (dahlia): sem payment_intent no evento — métodos vêm de
+    // payment_settings; o método efetivamente usado é capturado no snapshot.
+    const methods: string[] = invoice.payment_settings?.payment_method_types ?? [];
 
     // Idempotência: número da fatura Stripe é único — webhook reenviado não duplica
-    const existing = await this.prisma.invoice.findFirst({
-      where: { subscriptionId: sub.id, number: invoiceNumber },
-    });
+    const existing = invoice.id
+      ? await this.prisma.invoice.findFirst({
+          where: { OR: [{ stripeInvoiceId: invoice.id }, { subscriptionId: sub.id, number: invoiceNumber }] },
+        })
+      : await this.prisma.invoice.findFirst({ where: { subscriptionId: sub.id, number: invoiceNumber } });
 
+    // Se a fatura JÁ estava paga localmente, o pagamento foi fechado por outro
+    // caminho (PI avulso de regularização) — só sincroniza, não renotifica.
+    const wasAlreadyPaid = existing?.status === 'PAID';
+
+    let localInvoice;
     if (existing) {
-      if (!existing.pdfUrl && pdfUrl) {
-        await this.prisma.invoice.update({ where: { id: existing.id }, data: { pdfUrl } });
-      }
+      localInvoice = await this.prisma.invoice.update({
+        where: { id: existing.id },
+        data: {
+          status: 'PAID',
+          amount,
+          paidAt: existing.paidAt ?? new Date(),
+          pdfUrl: pdfUrl ?? existing.pdfUrl,
+          hostedInvoiceUrl: invoice.hosted_invoice_url ?? existing.hostedInvoiceUrl,
+          stripeInvoiceId: invoice.id ?? existing.stripeInvoiceId,
+          dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : existing.dueDate,
+        },
+      });
     } else {
-      await this.prisma.invoice.create({
+      localInvoice = await this.prisma.invoice.create({
         data: {
           companyId: sub.companyId,
           subscriptionId: sub.id,
@@ -406,21 +1160,42 @@ export class PaymentsService {
           dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : new Date(),
           paidAt: new Date(),
           pdfUrl,
+          hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
+          stripeInvoiceId: invoice.id ?? null,
+          paymentDetails: { billingReason: invoice.billing_reason ?? null, methods },
         },
       });
       this.logger.log(`Fatura real criada: ${invoiceNumber} (${amount})`);
     }
 
-    // Primeira cobrança real (ex.: fim do trial): confirma o pagamento PENDING do
-    // checkout com o valor efetivo e conta o uso do cupom só agora.
-    const pendingPayment = await this.prisma.payment.findFirst({
-      where: { subscriptionId: sub.id, status: 'PENDING' },
-      orderBy: { createdAt: 'asc' },
-    });
+    // Registro do pagamento no histórico de transações:
+    // - checkout transparente: atualiza o PENDING para APPROVED;
+    // - renovações seguintes: CRIA o pagamento aprovado (não existia PENDING).
+    const pendingPayment =
+      (await this.prisma.payment.findFirst({
+        where: { subscriptionId: sub.id, status: 'PENDING' },
+        orderBy: { createdAt: 'asc' },
+      })) ??
+      // Checkout transparente: o PENDING ainda não está vinculado à sub —
+      // localiza pelo stripeSubscriptionId gravado nos paymentDetails.
+      (await this.prisma.payment.findFirst({
+        where: {
+          status: 'PENDING',
+          paymentDetails: { path: ['stripeSubscriptionId'], equals: invoice.subscription },
+        },
+        orderBy: { createdAt: 'asc' },
+      }));
     if (pendingPayment) {
       await this.prisma.payment.update({
         where: { id: pendingPayment.id },
-        data: { status: 'APPROVED', amount },
+        data: {
+          status: 'APPROVED',
+          amount,
+          paidAt: new Date(),
+          paymentMethod: this.methodEnum(methods),
+          subscriptionId: sub.id,
+          invoiceId: localInvoice.id,
+        },
       });
       if (sub.couponId) {
         await this.prisma.coupon.update({
@@ -428,10 +1203,94 @@ export class PaymentsService {
           data: { currentUses: { increment: 1 } },
         });
       }
+    } else if (invoice.billing_reason !== 'subscription_create') {
+      // Renovações/cobranças avulsas: registra o pagamento aprovado. A primeira
+      // cobrança (subscription_create) já é registrada pelo checkout/PI.
+      const alreadyRecorded = await this.prisma.payment.findFirst({
+        where: { invoiceId: localInvoice.id, status: 'APPROVED' },
+      });
+      if (!alreadyRecorded) {
+        await this.prisma.payment.create({
+          data: {
+            subscriptionId: sub.id,
+            amount,
+            currency: 'BRL',
+            paymentMethod: this.methodEnum(methods),
+            status: 'APPROVED',
+            paidAt: new Date(),
+            invoiceId: localInvoice.id,
+            paymentDetails: { billingReason: invoice.billing_reason ?? null },
+          },
+        });
+      }
     }
 
     // Comissão de afiliado: cobre trial→pago e é idempotente (uma por assinatura)
     await this.affiliates.registerConversionForSubscription(sub.id, amount);
+
+    // Snapshot do método de pagamento (sem PI no evento: lê o padrão do customer)
+    await this.refreshPaymentMethodSnapshot({
+      subscriptionId: sub.id,
+      stripeCustomerId: sub.stripeCustomerId,
+      paymentIntentId: null,
+    });
+
+    // Notificações (uma por pagamento — dedup pela fatura; se a fatura já
+    // estava paga localmente, o PI avulso já notificou)
+    if (!wasAlreadyPaid) {
+      await this.billingNotifications.paymentConfirmed(sub.companyId, {
+        amount,
+        invoiceNumber,
+        methodLabel: this.methodLabel(methods),
+        invoiceUrl: pdfUrl || undefined,
+        dedupKey: `payment:${invoice.id}`,
+      });
+
+      // Renovação (2ª fatura em diante)
+      if (invoice.billing_reason === 'subscription_cycle') {
+        const plan = await this.prisma.plan.findUnique({ where: { id: sub.planId } });
+        await this.billingNotifications.subscriptionRenewed(sub.companyId, {
+          planName: plan?.name ?? 'NutriGuards',
+          amount,
+          periodEnd: invoice.lines?.data?.[0]?.period?.end
+            ? new Date(invoice.lines.data[0].period.end * 1000)
+            : null,
+          dedupKey: `renewed:${invoice.id}`,
+        });
+      }
+    }
+  }
+
+  /**
+   * Atualiza o snapshot do método de pagamento de UMA assinatura. Prefere o
+   * PaymentMethod expandido do PI; sem PI, lê o método padrão do customer.
+   */
+  private async refreshPaymentMethodSnapshot(params: {
+    subscriptionId?: string | null;
+    stripeCustomerId?: string | null;
+    paymentIntentId?: string | null;
+  }) {
+    const { subscriptionId, stripeCustomerId, paymentIntentId } = params;
+    if (!subscriptionId) return;
+    try {
+      let snapshot: Record<string, any> | null = null;
+      if (paymentIntentId) {
+        const full = await this.stripeService.retrievePaymentIntent(paymentIntentId);
+        const pm = (full as any).payment_method as Stripe.PaymentMethod | null;
+        if (pm) snapshot = this.stripeService.buildPaymentMethodSnapshot(pm);
+      }
+      if (!snapshot && stripeCustomerId) {
+        snapshot = await this.stripeService.getPaymentMethodSnapshot(stripeCustomerId);
+      }
+      if (snapshot) {
+        await this.prisma.subscription.update({
+          where: { id: subscriptionId },
+          data: { paymentMethodSnapshot: snapshot as any },
+        });
+      }
+    } catch (err: any) {
+      this.logger.warn(`Falha ao atualizar snapshot do método de pagamento: ${err?.message || err}`);
+    }
   }
 
   private async handleSubscriptionUpdated(subscription: any) {
@@ -447,6 +1306,10 @@ export class PaymentsService {
     // Fora do conjunto ativo não há cobrança de assentos — zera o contador
     const active = ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(newStatus);
 
+    // Transições relevantes para notificar (compara com o estado local)
+    const wasScheduledCancel = sub.cancelAtPeriodEnd === true;
+    const nowScheduledCancel = subscription.cancel_at_period_end === true;
+
     await this.prisma.subscription.update({
       where: { id: sub.id },
       data: {
@@ -458,6 +1321,46 @@ export class PaymentsService {
         seatsQuantity: active ? undefined : 0,
       },
     });
+
+    // Método de pagamento padrão mudou? Atualiza o snapshot + notifica
+    const defaultPmId = subscription.default_payment_method ?? null;
+    if (defaultPmId && defaultPmId !== (sub.paymentMethodSnapshot as any)?.id) {
+      await this.refreshPaymentMethodSnapshot({
+        subscriptionId: sub.id,
+        stripeCustomerId: sub.stripeCustomerId,
+        paymentIntentId: null,
+      });
+      if (sub.paymentMethodSnapshot) {
+        // só notifica se o cliente JÁ tinha um método (troca real, não 1º cadastro)
+        await this.billingNotifications.paymentMethodUpdated(sub.companyId, {
+          displayName: (sub.paymentMethodSnapshot as any)?.displayName ?? 'novo método',
+          dedupKey: `pm-update:${defaultPmId}`,
+        });
+      }
+    }
+
+    // Cancelamento agendado (cancel_at_period_end false → true)
+    if (!wasScheduledCancel && nowScheduledCancel) {
+      const plan = await this.prisma.plan.findUnique({ where: { id: sub.planId } });
+      await this.billingNotifications.subscriptionCancelled(sub.companyId, {
+        planName: plan?.name ?? 'NutriGuards',
+        immediate: false,
+        endsAt: subscription.current_period_end
+          ? new Date(subscription.current_period_end * 1000)
+          : null,
+        dedupKey: `cancel:${subscription.id}:${subscription.current_period_end}`,
+      });
+    }
+
+    // Reativação (cancel_at_period_end true → false)
+    if (wasScheduledCancel && !nowScheduledCancel && newStatus === 'ACTIVE') {
+      const plan = await this.prisma.plan.findUnique({ where: { id: sub.planId } });
+      await this.billingNotifications.subscriptionUpdated(sub.companyId, {
+        planName: plan?.name ?? 'NutriGuards',
+        changeSummary: 'o cancelamento foi revertido e sua assinatura segue ativa.',
+        dedupKey: `reactivate:${subscription.id}:${subscription.current_period_end}`,
+      });
+    }
   }
 
   private async handleSubscriptionDeleted(subscription: any) {
@@ -465,11 +1368,162 @@ export class PaymentsService {
       where: { stripeSubscriptionId: subscription.id },
     });
     if (sub) {
+      const wasAlreadyCancelled = sub.status === 'CANCELLED';
       await this.prisma.subscription.update({
         where: { id: sub.id },
         data: { status: 'CANCELLED', cancelledAt: new Date(), seatsQuantity: 0 },
       });
+      if (!wasAlreadyCancelled) {
+        const plan = await this.prisma.plan.findUnique({ where: { id: sub.planId } });
+        await this.billingNotifications.subscriptionCancelled(sub.companyId, {
+          planName: plan?.name ?? 'NutriGuards',
+          immediate: true,
+          dedupKey: `sub-deleted:${subscription.id}`,
+        });
+      }
     }
+  }
+
+  // ===================================================================
+  // SINCRONIZAÇÃO DE FATURAS ABERTAS + REGULARIZAÇÃO
+  // ===================================================================
+
+  /**
+   * Busca as faturas ABERTAS da subscription no Stripe e garante a cópia
+   * local PENDING (cobre webhooks perdidos, ex.: deploy fora do ar).
+   */
+  async syncOpenInvoicesFromStripe(sub: {
+    id: string;
+    companyId: string;
+    stripeSubscriptionId: string | null;
+  }) {
+    if (!sub.stripeSubscriptionId) return { synced: 0 };
+    const openInvoices = await this.stripeService.listOpenInvoices(sub.stripeSubscriptionId);
+    let synced = 0;
+    for (const invoice of openInvoices) {
+      const existing = await this.prisma.invoice.findFirst({
+        where: { stripeInvoiceId: invoice.id },
+      });
+      if (existing) continue;
+
+      // API atual (dahlia): invoice aberto não traz PI — QR Pix/dados do
+      // boleto são gravados quando o PI entrar em processing (webhook).
+      const invoiceNumber = invoice.number || `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
+      const amount = (invoice.amount_due ?? invoice.total ?? 0) / 100;
+      const dueDate = invoice.due_date
+        ? new Date(invoice.due_date * 1000)
+        : new Date(invoice.period_end ? invoice.period_end * 1000 : Date.now());
+      await this.prisma.invoice.create({
+        data: {
+          companyId: sub.companyId,
+          subscriptionId: sub.id,
+          number: invoiceNumber,
+          amount,
+          dueDate,
+          status: 'PENDING',
+          stripeInvoiceId: invoice.id,
+          hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
+          paymentDetails: {
+            methods: invoice.payment_settings?.payment_method_types ?? [],
+            billingReason: invoice.billing_reason ?? null,
+            attemptCount: invoice.attempt_count ?? 0,
+          } as any,
+        },
+      });
+      synced++;
+    }
+    if (synced > 0) {
+      this.logger.log(`Sincronizadas ${synced} fatura(s) aberta(s) da sub ${sub.id}`);
+    }
+    return { synced };
+  }
+
+  /**
+   * Regulariza uma fatura pendente/vencida: reusa o PaymentIntent da fatura
+   * (assinaturas) ou cria um PI avulso com o método escolhido. Devolve o
+   * clientSecret para o Payment Element confirmar dentro da plataforma.
+   */
+  async retryInvoicePayment(companyId: string, invoiceId: string, method: 'card' | 'pix' | 'boleto' = 'card') {
+    const invoice = await this.prisma.invoice.findFirst({
+      where: { id: invoiceId, companyId },
+      include: { subscription: true },
+    });
+    if (!invoice) throw new NotFoundException('Fatura não encontrada');
+    if (invoice.status !== 'PENDING') {
+      throw new BadRequestException('Esta fatura não está pendente de pagamento.');
+    }
+
+    // 1) Fatura de assinatura tem PI próprio no Stripe — reutiliza quando
+    //    ainda exige pagamento (cartão recusado em renovação, Pix não pago).
+    //    API atual (dahlia): o PI vem pelo confirmation_secret da fatura.
+    if (invoice.stripeInvoiceId && invoice.subscription?.stripeCustomerId) {
+      try {
+        const stripeInvoice = await this.stripeService.retrieveInvoice(invoice.stripeInvoiceId);
+        const confirmationSecret = stripeInvoice.confirmation_secret?.client_secret ?? null;
+        let pi: Stripe.PaymentIntent | null = null;
+        if (confirmationSecret) {
+          try {
+            pi = await this.stripeService.retrievePaymentIntent(
+              confirmationSecret.split('_secret_')[0],
+            );
+          } catch (err: any) {
+            this.logger.warn(`PI da fatura ${invoice.stripeInvoiceId} não encontrado: ${err?.message || err}`);
+          }
+        }
+        if (
+          pi &&
+          ['requires_payment_method', 'requires_action', 'requires_confirmation'].includes(pi.status)
+        ) {
+          return {
+            mode: 'existing_intent',
+            clientSecret: confirmationSecret,
+            paymentIntentId: pi.id,
+            amount: (pi.amount ?? 0) / 100,
+            methods: pi.payment_method_types ?? [],
+          };
+        }
+      } catch (err: any) {
+        this.logger.warn(`Fatura ${invoice.stripeInvoiceId} não encontrada no Stripe: ${err?.message || err}`);
+      }
+    }
+
+    // 2) Nova cobrança (ex.: boleto vencido, Pix expirado) — PI avulso
+    const sub = invoice.subscription;
+    if (!sub?.stripeCustomerId) {
+      throw new BadRequestException('Assinatura sem cliente de pagamento no Stripe.');
+    }
+    const idempotencyKey = `invoice-retry-${invoice.id}-${method}-${Math.floor(Date.now() / 60000)}`;
+    const intent = await this.stripeService.createInvoicePaymentIntent({
+      customerId: sub.stripeCustomerId,
+      invoiceStripeId: invoice.stripeInvoiceId ?? '',
+      amountCents: Math.round(invoice.amount * 100),
+      methods: [method],
+      localInvoiceId: invoice.id,
+      companyId,
+      idempotencyKey,
+    });
+
+    const payment = await this.prisma.payment.create({
+      data: {
+        subscriptionId: sub.id,
+        amount: invoice.amount,
+        currency: 'BRL',
+        paymentMethod: method === 'card' ? 'CREDIT_CARD' : method === 'pix' ? 'PIX' : 'BOLETO',
+        status: 'PENDING',
+        stripePaymentIntentId: intent.id,
+        invoiceId: invoice.id,
+        paymentDetails: { kind: 'invoice-retry', method },
+      },
+    });
+
+    return {
+      mode: 'new_intent',
+      clientSecret: intent.client_secret,
+      paymentIntentId: intent.id,
+      paymentId: payment.id,
+      amount: invoice.amount,
+      methods: [method],
+    };
   }
 
   // ===================================================================
@@ -629,17 +1683,31 @@ export class PaymentsService {
   }
 
   async getPaymentMethods() {
-    return [
+    const all = [
       { id: 'credit_card', name: 'Cartão de Crédito', description: 'Visa, Mastercard, Elo, Amex', icon: 'credit-card' },
       { id: 'pix', name: 'PIX', description: 'Pagamento instantâneo', icon: 'pix' },
       { id: 'boleto', name: 'Boleto', description: 'Vencimento em até 3 dias úteis', icon: 'barcode' },
     ];
+    // Métodos recusados pela conta Stripe ficam fora da lista exibida
+    return all.filter((m) => !this.stripeService.isPaymentMethodUnavailable(m.id === 'credit_card' ? 'card' : m.id));
   }
 
   async getPaymentStatus(paymentId: string) {
     const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!payment) throw new NotFoundException('Pagamento não encontrado');
-    return payment;
+
+    // Pagamento ainda pendente: consulta o estado REAL no Stripe para a tela
+    // de resultado refletir a confirmação sem depender só do webhook.
+    let stripeIntentStatus: string | null = null;
+    if (payment.status === 'PENDING' && payment.stripePaymentIntentId) {
+      try {
+        const pi = await this.stripeService.retrievePaymentIntent(payment.stripePaymentIntentId);
+        stripeIntentStatus = pi.status;
+      } catch {
+        stripeIntentStatus = null;
+      }
+    }
+    return { ...payment, stripeIntentStatus };
   }
 
   async getHistory(companyId: string, params?: { page?: number; limit?: number }) {

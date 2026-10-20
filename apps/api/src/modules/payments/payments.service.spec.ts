@@ -5,6 +5,7 @@ import { StripeService } from './stripe.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { PaymentsService } from './payments.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
+import { BillingNotificationsService } from '../notifications/billing-notifications.service';
 
 // ===================================================================
 // Testes do PaymentsService — checkout/webhook: só pagamento REAL gera
@@ -134,6 +135,27 @@ describe('PaymentsService — webhooks', () => {
         {
           provide: AffiliatesService,
           useValue: { registerConversionForSubscription: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
+          provide: BillingNotificationsService,
+          useValue: {
+            notifyCompany: jest.fn().mockResolvedValue(undefined),
+            subscriptionCreated: jest.fn().mockResolvedValue(undefined),
+            paymentConfirmed: jest.fn().mockResolvedValue(undefined),
+            paymentDeclined: jest.fn().mockResolvedValue(undefined),
+            invoiceGenerated: jest.fn().mockResolvedValue(undefined),
+            pixPending: jest.fn().mockResolvedValue(undefined),
+            boletoIssued: jest.fn().mockResolvedValue(undefined),
+            upcomingDue: jest.fn().mockResolvedValue(undefined),
+            overdue: jest.fn().mockResolvedValue(undefined),
+            renewalFailed: jest.fn().mockResolvedValue(undefined),
+            paymentRetry: jest.fn().mockResolvedValue(undefined),
+            subscriptionCancelled: jest.fn().mockResolvedValue(undefined),
+            subscriptionRenewed: jest.fn().mockResolvedValue(undefined),
+            subscriptionUpdated: jest.fn().mockResolvedValue(undefined),
+            paymentMethodUpdated: jest.fn().mockResolvedValue(undefined),
+            paymentRefunded: jest.fn().mockResolvedValue(undefined),
+          },
         },
       ],
     }).compile();
@@ -327,7 +349,14 @@ describe('PaymentsService — webhooks', () => {
 
       expect(prisma.payment.update).toHaveBeenCalledWith({
         where: { id: 'pay-1' },
-        data: { status: 'APPROVED', amount: 129 },
+        data: {
+          status: 'APPROVED',
+          amount: 129,
+          paidAt: expect.any(Date),
+          paymentMethod: 'CREDIT_CARD',
+          subscriptionId: 'sub-1',
+          invoiceId: 'inv-1',
+        },
       });
       expect(prisma.coupon.update).toHaveBeenCalledWith({
         where: { id: 'coupon-1' },

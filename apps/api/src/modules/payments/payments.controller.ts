@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Param, Headers, Query, Req, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { PaymentsService } from './payments.service';
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
@@ -78,6 +79,60 @@ export class PaymentsController {
     });
   }
 
+  // ===================================================================
+  // CHECKOUT TRANSPARENTE (Payment Element dentro da plataforma)
+  // ===================================================================
+
+  @Post('subscription-intent')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Criar intenção de assinatura para o checkout transparente (Payment Element)' })
+  async createSubscriptionIntent(
+    @CurrentCompanyId() companyId: string,
+    @Body() body: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY'; couponCode?: string },
+  ) {
+    return this.svc.createSubscriptionIntent(companyId, body);
+  }
+
+  @Post('setup-intent')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'SetupIntent para cadastrar/atualizar o cartão da assinatura (sem cobrar)' })
+  async createSetupIntent(@CurrentCompanyId() companyId: string) {
+    return this.svc.createSetupIntent(companyId);
+  }
+
+  @Post('setup-intent/confirm')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Confirmar SetupIntent e definir o método padrão das renovações' })
+  async confirmSetupIntent(
+    @CurrentCompanyId() companyId: string,
+    @Body() body: { setupIntentId: string },
+  ) {
+    return this.svc.confirmSetupIntent(companyId, body.setupIntentId);
+  }
+
+  @Get('payment-method')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Método de pagamento atual da assinatura' })
+  async getPaymentMethod(@CurrentCompanyId() companyId: string) {
+    return this.svc.getPaymentMethod(companyId);
+  }
+
+  @Post('invoices/:id/retry')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Regularizar fatura pendente (nova tentativa de pagamento)' })
+  async retryInvoice(
+    @CurrentCompanyId() companyId: string,
+    @Param('id') invoiceId: string,
+    @Body() body: { method?: 'card' | 'pix' | 'boleto' },
+  ) {
+    return this.svc.retryInvoicePayment(companyId, invoiceId, body?.method ?? 'card');
+  }
+
   @Get('status/:paymentId')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
@@ -92,6 +147,9 @@ export class PaymentsController {
 
   @Post('webhook')
   @Public()
+  // Stripe envia rajadas (retries/eventos em lote): throttling aqui faria o
+  // Stripe repetir ainda mais eventos — a assinatura + dedup já protegem.
+  @SkipThrottle()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Webhook Stripe' })
   async webhook(
