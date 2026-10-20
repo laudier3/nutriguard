@@ -223,7 +223,10 @@ export class PaymentsService {
         createdAt: { gte: thirtyMinAgo },
         paymentDetails: {
           path: ['planId'],
-          equals: data.planId,
+          // `equals` em campo Json exige scalar filter — igualdade exata via
+          // starts_with+ends_with no mesmo path (AND).
+          string_starts_with: data.planId,
+          string_ends_with: data.planId,
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -784,6 +787,21 @@ export class PaymentsService {
   // ------------------------------------------------------------------
 
   /**
+   * API dahlia+: o id da assinatura não vem mais em `subscription` no topo do
+   * evento — está em `parent.subscription_details.subscription`. Sem essa
+   * leitura o where fica `undefined` e o Prisma OMITE o filtro, casando com
+   * uma assinatura arbitrária do banco (dados de outra empresa).
+   */
+  private eventSubscriptionId(obj: any): string | null {
+    return (
+      obj?.subscription ??
+      obj?.parent?.subscription_details?.subscription ??
+      obj?.subscription_details?.subscription ??
+      null
+    );
+  }
+
+  /**
    * Fatura EMITIDA (renovação, cobrança manual...): registra a cópia local
    * PENDING — base das seções "Próximas cobranças"/"Atrasadas" e dos
    * lembretes. Notifica apenas quando o pagamento exige ação do cliente
@@ -792,7 +810,7 @@ export class PaymentsService {
    */
   private async handleInvoiceCreated(invoice: any) {
     const sub = await this.prisma.subscription.findFirst({
-      where: { stripeSubscriptionId: invoice.subscription },
+      where: { stripeSubscriptionId: this.eventSubscriptionId(invoice) },
       include: { plan: true },
     });
     if (!sub) return;
@@ -885,7 +903,7 @@ export class PaymentsService {
       });
     }
     const sub = await this.prisma.subscription.findFirst({
-      where: { stripeSubscriptionId: invoice.subscription },
+      where: { stripeSubscriptionId: this.eventSubscriptionId(invoice) },
     });
     if (sub) {
       await this.billingNotifications.renewalFailed(sub.companyId, {
@@ -903,7 +921,7 @@ export class PaymentsService {
    */
   private async handleInvoicePaymentFailed(invoice: any) {
     const sub = await this.prisma.subscription.findFirst({
-      where: { stripeSubscriptionId: invoice.subscription },
+      where: { stripeSubscriptionId: this.eventSubscriptionId(invoice) },
       include: { plan: true },
     });
     if (!sub) return;
@@ -927,12 +945,13 @@ export class PaymentsService {
         ? {
             invoiceId: localInvoice.id,
             status: 'REJECTED',
-            paymentDetails: { path: ['attemptCount'], equals: attemptCount },
+            // attemptCount é número no JSON — filtro escalar por intervalo
+            paymentDetails: { path: ['attemptCount'], gte: attemptCount, lte: attemptCount },
           }
         : {
             subscriptionId: sub.id,
             status: 'REJECTED',
-            paymentDetails: { path: ['attemptCount'], equals: attemptCount },
+            paymentDetails: { path: ['attemptCount'], gte: attemptCount, lte: attemptCount },
           },
     });
     if (!existingAttempt) {
@@ -1037,7 +1056,7 @@ export class PaymentsService {
       companyId,
       planSlug,
       billingCycle,
-      stripeSubscriptionId: session.subscription,
+      stripeSubscriptionId: this.eventSubscriptionId(session) ?? undefined,
       stripeCustomerId: session.customer,
       couponId: localCoupon?.id,
     });
@@ -1083,22 +1102,27 @@ export class PaymentsService {
   }
 
   private async handleInvoicePaid(invoice: any) {
+    const stripeSubscriptionId = this.eventSubscriptionId(invoice);
+    if (!stripeSubscriptionId) {
+      this.logger.warn(`invoice.paid ignorado: subscription ausente no evento (${invoice.id})`);
+      return;
+    }
     let sub = await this.prisma.subscription.findFirst({
-      where: { stripeSubscriptionId: invoice.subscription },
+      where: { stripeSubscriptionId },
     });
 
     // Corrida: invoice.paid pode chegar ANTES de checkout.session.completed criar
     // a subscription local. Nesse caso, busca a sub no Stripe pelo metadata.
-    if (!sub && invoice.subscription && this.stripeService) {
+    if (!sub && this.stripeService) {
       try {
-        const stripeSub = await this.stripeService.retrieveSubscription(invoice.subscription);
+        const stripeSub = await this.stripeService.retrieveSubscription(stripeSubscriptionId);
         const meta = (stripeSub as any)?.metadata || {};
         if (meta.companyId && meta.planSlug) {
           sub = await this.upsertLocalSubscription({
             companyId: meta.companyId,
             planSlug: meta.planSlug,
             billingCycle: meta.billingCycle || 'MONTHLY',
-            stripeSubscriptionId: invoice.subscription,
+            stripeSubscriptionId,
           });
           if (sub) {
             this.logger.warn(`invoice.paid chegou antes do checkout — subscription criada via fallback (${sub.id})`);
@@ -1109,11 +1133,15 @@ export class PaymentsService {
       }
     }
     if (!sub) {
-      this.logger.warn(`invoice.paid ignorado: subscription ${invoice.subscription} não encontrada`);
+      this.logger.warn(`invoice.paid ignorado: subscription ${stripeSubscriptionId} não encontrada`);
       return;
     }
 
-    await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'ACTIVE' } });
+    // Fatura de R$0 (início de trial) NÃO ativa a assinatura — ela segue
+    // TRIALING até a primeira cobrança real (renovação pós-trial).
+    if ((invoice.amount_paid ?? 0) > 0) {
+      await this.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'ACTIVE' } });
+    }
 
     // Fatura SEMPRE com os dados reais do Stripe (valor realmente cobrado, em centavos)
     const pdfUrl = invoice.hosted_invoice_url || invoice.invoice_pdf || null;
@@ -1181,7 +1209,12 @@ export class PaymentsService {
       (await this.prisma.payment.findFirst({
         where: {
           status: 'PENDING',
-          paymentDetails: { path: ['stripeSubscriptionId'], equals: invoice.subscription },
+          paymentDetails: {
+            path: ['stripeSubscriptionId'],
+            // Igualdade exata sobre o path Json (equals exigiria scalar filter).
+            string_starts_with: stripeSubscriptionId,
+            string_ends_with: stripeSubscriptionId,
+          },
         },
         orderBy: { createdAt: 'asc' },
       }));

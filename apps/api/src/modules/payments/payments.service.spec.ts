@@ -393,6 +393,28 @@ describe('PaymentsService — webhooks', () => {
       });
       expect(prisma.invoice.create).toHaveBeenCalled();
     });
+
+    it('API dahlia: assinatura vem de parent.subscription_details.subscription', async () => {
+      prisma.subscription.findFirst.mockResolvedValue(subLocal);
+
+      await (service as any).handleInvoicePaid({
+        ...stripeInvoice,
+        subscription: null,
+        parent: { subscription_details: { subscription: 'sub_dahlia_1' } },
+      });
+
+      expect(prisma.subscription.findFirst).toHaveBeenCalledWith({
+        where: { stripeSubscriptionId: 'sub_dahlia_1' },
+      });
+    });
+
+    it('evento sem subscription em lugar nenhum → ignora sem casar com sub arbitrária', async () => {
+      await (service as any).handleInvoicePaid({ ...stripeInvoice, subscription: undefined });
+
+      expect(prisma.subscription.findFirst).not.toHaveBeenCalled();
+      expect(prisma.invoice.create).not.toHaveBeenCalled();
+      expect(prisma.subscription.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('createCheckoutSession (esteira nova)', () => {
