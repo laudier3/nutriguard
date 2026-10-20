@@ -260,6 +260,44 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Notificações transacionais de cobrança (pagamentos, faturas,
+  // vencimentos, atrasos). Um único template flexível mantém a
+  // identidade da marca para todos os eventos de billing.
+  // ---------------------------------------------------------------
+  async sendBillingNotification(params: {
+    to: string;
+    name?: string | null;
+    subject: string;
+    heroTitle: string;
+    paragraphs: string[];
+    rows?: [string, string][];
+    alertText?: string;
+    alertDanger?: string;
+    buttonUrl?: string;
+    buttonLabel?: string;
+  }): Promise<{ sent: boolean }> {
+    const { to, name, subject, heroTitle, paragraphs, rows, alertText, alertDanger, buttonUrl, buttonLabel } = params;
+    const safeName = this.escapeHtml(name || 'usuário');
+    const content = `
+      ${this.greeting(safeName)}
+      ${alertText ? this.infoBox(alertText) : ''}
+      ${alertDanger ? this.dangerBox(alertDanger) : ''}
+      ${paragraphs.map((p) => `<p style="margin:0 0 16px">${p}</p>`).join('')}
+      ${rows?.length ? this.summaryBox(rows) : ''}
+      ${buttonUrl && buttonLabel ? this.button(buttonUrl, this.escapeHtml(buttonLabel)) : ''}`;
+    return this.send(
+      to,
+      subject,
+      this.layout(heroTitle, content),
+      `Email transacional "${subject}" para ${to}`,
+    );
+  }
+
+  private dangerBox(text: string): string {
+    return `<div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:8px;padding:12px 16px;margin:0 0 16px;font-size:13px;color:${BRAND.text}">${text}</div>`;
+  }
+
+  // ---------------------------------------------------------------
   // Layout compartilhado (tema NutriGuards)
   // ---------------------------------------------------------------
   private layout(heroTitle: string, content: string): string {

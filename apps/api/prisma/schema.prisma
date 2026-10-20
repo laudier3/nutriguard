@@ -218,6 +218,16 @@ enum PaymentStatus {
   CHARGED_BACK
 }
 
+// Estado real de uma fatura. PENDING = emitida e aguardando pagamento;
+// VOID = anulada no Stripe; UNCOLLECTIBLE = considerada incobrável.
+// Nunca marcar PAID sem confirmação do provedor (webhook).
+enum InvoiceStatus {
+  PENDING
+  PAID
+  VOID
+  UNCOLLECTIBLE
+}
+
 enum CouponType {
   PERCENTAGE
   FIXED
@@ -1503,6 +1513,11 @@ model Subscription {
   stripeSeatPriceMonthly String?
   stripeSeatPriceYearly  String?
 
+  // Snapshot do método de pagamento padrão da assinatura (tipo, bandeira,
+  // final do cartão, validade...) atualizado pelos webhooks — evita chamada
+  // extra à Stripe a cada leitura e permite exibir o método mesmo off-line.
+  paymentMethodSnapshot Json?
+
   // Coupon
   couponId          String?
   coupon            Coupon?            @relation(fields: [couponId], references: [id])
@@ -1599,10 +1614,17 @@ model Invoice {
   dueDate           DateTime
   paidAt            DateTime?
 
-  status            String        @default("pending")
+  status            InvoiceStatus @default(PENDING)
 
   pdfUrl            String?
   xmlUrl            String?
+  // Link de pagamento/hosted invoice do Stripe (abrir no navegador)
+  hostedInvoiceUrl  String?
+  // ID da fatura no Stripe (para regularização/retentativa)
+  stripeInvoiceId   String?       @unique
+  // Dados do meio de pagamento pendente (QR code PIX, linha digitável, link
+  // do boleto...) preenchidos no invoice.created e renovados a cada tentativa
+  paymentDetails    Json?
 
   // Tax
   taxAmount         Float?
@@ -1777,11 +1799,34 @@ model Notification {
   metadata    Json?
   actionUrl   String?
 
+  // Chave de idempotência por evento (ex.: "invoice.paid:in_123") — garante
+  // que um mesmo acontecimento (reenvio de webhook, corrida) gere apenas UMA
+  // notificação. NULL quando a notificação não é deduplicável.
+  dedupKey    String?   @unique
+
   createdAt   DateTime  @default(now())
 
   @@index([userId])
   @@index([read])
   @@index([createdAt])
+}
+
+// Regras de lembrete de vencimento configuráveis pelo administrador.
+// daysOffset é relativo ao vencimento: -3 = 3 dias antes, 0 = no dia,
+// +7 = 7 dias após. Cada regra liga/desliga os canais de envio.
+model BillingReminderRule {
+  id               String   @id @default(uuid())
+  eventType        String   @unique
+  label            String
+  daysOffset       Int
+  emailEnabled     Boolean  @default(true)
+  pushEnabled      Boolean  @default(false)
+  whatsappEnabled  Boolean  @default(false)
+  isActive         Boolean  @default(true)
+
+  updatedAt        DateTime @updatedAt
+
+  @@index([isActive])
 }
 
 model EmailTemplate {
