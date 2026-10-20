@@ -10,7 +10,8 @@ import {
   Tag, Truck, Package, DollarSign,
   LineChart, FileSignature, GraduationCap, CreditCard,
   Bell, Settings, ChevronLeft, ChevronRight,
-  Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse, type LucideIcon
+  Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse,
+  Wallet, type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
@@ -53,6 +54,7 @@ const toolsNavItems: NavItem[] = [
   { label: 'CRM', href: '/crm', icon: LineChart, feature: 'crm' },
   { label: 'Contratos', href: '/contracts', icon: FileSignature, feature: 'contracts' },
   { label: 'Treinamentos', href: '/training', icon: GraduationCap, feature: 'training' },
+  { label: 'Meu Financeiro', href: '/financeiro', icon: Wallet },
   { label: 'Assinatura', href: '/subscriptions/plans', icon: CreditCard },
   { label: 'Afiliados', href: '/affiliates', icon: Users2 },
 ];

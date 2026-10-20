@@ -458,11 +458,30 @@ export const subscriptionsApi = {
   getChangePlanPreview: (planId: string) =>
     api.get(`/subscriptions/change-plan/${planId}/preview`),
 
+  changePlan: (planId: string) =>
+    api.post('/subscriptions/change-plan', { planId }),
+
   getInvoices: (params?: any) => api.get('/subscriptions/invoices', { params }),
 
   getInvoiceById: (id: string) => api.get(`/subscriptions/invoices/${id}`),
 
   getUsage: () => api.get('/subscriptions/usage'),
+
+  // -------------------------------------------------------------------------
+  // Meu Financeiro — dados reais de cobrança da empresa
+  // -------------------------------------------------------------------------
+  getFinanceSummary: () => api.get('/subscriptions/finance/summary'),
+
+  getFinanceTransactions: (params?: any) =>
+    api.get('/subscriptions/finance/transactions', { params }),
+
+  getPaidInvoices: () => api.get('/subscriptions/finance/invoices/paid'),
+
+  getOpenInvoices: () => api.get('/subscriptions/finance/invoices/open'),
+
+  getOverdueInvoices: () => api.get('/subscriptions/finance/invoices/overdue'),
+
+  getFinanceDetails: () => api.get('/subscriptions/finance/details'),
 };
 
 // ---------------------------------------------------------------------------
@@ -478,6 +497,24 @@ export const paymentsApi = {
   // Chave PÚBLICA do Stripe (pk_) para o checkout embutido — o segredo sk_
   // nunca sai do servidor
   getStripePublicKey: () => api.get('/payments/stripe-public-key'),
+
+  // Checkout transparente (Payment Element dentro da plataforma):
+  // cria a assinatura com payment_behavior default_incomplete e devolve o
+  // client_secret do PaymentIntent (ou null quando o trial dispensa cobrança)
+  createSubscriptionIntent: (data: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY'; couponCode?: string }) =>
+    api.post('/payments/subscription-intent', data),
+
+  // SetupIntent para cadastrar/atualizar o cartão da assinatura (sem cobrar)
+  createSetupIntent: () => api.post('/payments/setup-intent'),
+
+  confirmSetupIntent: (setupIntentId: string) =>
+    api.post('/payments/setup-intent/confirm', { setupIntentId }),
+
+  getPaymentMethod: () => api.get('/payments/payment-method'),
+
+  // Regularizar fatura pendente (nova tentativa com cartão, pix ou boleto)
+  retryInvoice: (invoiceId: string, method: 'card' | 'pix' | 'boleto') =>
+    api.post(`/payments/invoices/${invoiceId}/retry`, { method }),
 
   createPreference: (data: any) => api.post('/payments/create-preference', data),
 

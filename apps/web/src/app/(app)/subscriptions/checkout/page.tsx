@@ -3,55 +3,121 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { ArrowLeft, CreditCard, Shield, Loader2, AlertCircle, Tag, Sparkles, XCircle } from 'lucide-react';
+import {
+  ArrowLeft, CreditCard, Shield, Loader2, AlertCircle, Tag, Sparkles,
+  CheckCircle2, Timer,
+} from 'lucide-react';
+import { PaymentElement } from '@stripe/react-stripe-js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { paymentsApi, subscriptionsApi } from '@/lib/api-services';
 import { formatCurrency } from '@/lib/utils';
+import { StripeElements } from '@/components/payments/stripe-elements';
+import { PayButton } from '@/components/payments/pay-button';
 
 // ===================================================================
-// Stripe EMBEDDED CHECKOUT — pagamento dentro da própria plataforma.
-// A API devolve {mode:'embedded', clientSecret} quando a chave pública
-// está configurada; sem ela, cai no fallback hospedado (data.url).
+// CHECKOUT TRANSPARENTE — o pagamento roda DENTRO da plataforma.
+//
+// A API cria a assinatura no Stripe com payment_behavior
+// default_incomplete e devolve o client_secret (confirmation_secret do
+// invoice) — o Payment Element renderiza cartão, Pix e boleto no próprio
+// layout NutriGuards. NADA de número de cartão passa pelo nosso servidor:
+// os dados vão direto do navegador para o Stripe (elemento iframe).
+//
+// O resultado REAL vem do backend: /payments/status/:id consulta o
+// PaymentIntent no Stripe e o status do Payment local (webhook). A tela
+// de sucesso só aparece quando o provedor confirma.
 // ===================================================================
 
-const STRIPE_JS_SRC = 'https://js.stripe.com/v3/';
+type Phase = 'summary' | 'paying' | 'awaiting' | 'success' | 'error';
 
-// Tipagem mínima do Stripe.js (não há dependência @stripe/stripe-js no projeto)
-interface StripeEmbeddedCheckout {
-  mount: (selector: string) => void;
-  destroy: () => void;
-}
-interface StripeJs {
-  initEmbeddedCheckout: (opts: { clientSecret: string; onComplete: () => void }) => Promise<StripeEmbeddedCheckout>;
-}
-declare global {
-  interface Window {
-    Stripe?: (publishableKey: string) => StripeJs;
-  }
-}
+// ── Assistente de confirmação ───────────────────────────────────────────────
+// Polling do status real: o webhook atualiza o Payment local; o endpoint
+// também consulta o PaymentIntent no Stripe quando ainda PENDING.
+function usePaymentResult() {
+  const [phase, setPhase] = useState<Phase>('summary');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusLabel, setStatusLabel] = useState<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopRef = useRef(false);
 
-// Singleton no módulo: o <script> do Stripe é injetado UMA vez por página
-// (StrictMode monta/desmonta duas vezes; a promise dedup evita carga dupla).
-let stripeJsPromise: Promise<void> | null = null;
-function loadStripeJs(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.reject(new Error('ssr'));
-  if (stripeJsPromise) return stripeJsPromise;
-  stripeJsPromise = new Promise<void>((resolve, reject) => {
-    if (document.querySelector(`script[src="${STRIPE_JS_SRC}"]`)) {
-      resolve();
-      return;
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
-    const s = document.createElement('script');
-    s.src = STRIPE_JS_SRC;
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('stripe-js-load-failed'));
-    document.head.appendChild(s);
-  });
-  return stripeJsPromise;
+  }, []);
+
+  const poll = useCallback((paymentId: string, maxSeconds: number) => {
+    stopRef.current = false;
+    const started = Date.now();
+    const check = async () => {
+      if (stopRef.current) return;
+      try {
+        const { data } = await paymentsApi.getStatus(paymentId);
+        const status = data?.status as string | undefined;
+        const stripe = data?.stripeIntentStatus as string | undefined;
+
+        if (status === 'APPROVED') {
+          stopPolling();
+          setPhase('success');
+          return;
+        }
+        if (['REJECTED', 'CANCELLED', 'CHARGED_BACK'].includes(status ?? '')) {
+          stopPolling();
+          setPhase('error');
+          setErrorMessage('O pagamento não foi aprovado. Tente novamente ou escolha outro método.');
+          return;
+        }
+        if (status === 'REFUNDED') {
+          stopPolling();
+          setPhase('error');
+          setErrorMessage('Este pagamento foi estornado. Entre em contato com o suporte se isso foi um engano.');
+          return;
+        }
+        if (status === 'IN_PROCESS' || status === 'AUTHORIZED') {
+          // Pix/boleto gerados — aguardando compensação/registro bancário
+          setPhase('awaiting');
+          setStatusLabel(
+            data?.paymentMethod === 'PIX' || (data?.paymentDetails as any)?.pix
+              ? 'Aguardando o pagamento do Pix. A confirmação é automática.'
+              : 'Aguardando o pagamento do boleto. A confirmação pode levar até 2 dias úteis.',
+          );
+          // continua polinando (Pix compensa em minutos)
+        }
+        if (stripe === 'succeeded') {
+          // O provedor JÁ confirmou; o webhook local está a caminho —
+          // mantém o polling por mais alguns segundos.
+        }
+        if (Date.now() - started > maxSeconds * 1000) {
+          stopPolling();
+          if (status === 'IN_PROCESS' || status === 'AUTHORIZED') {
+            // Segue aguardando pagamento — sem timeout (Pix/boleto podem
+            // demorar dias). O badge informa e o usuário pode sair.
+            return;
+          }
+          setPhase('error');
+          setErrorMessage('A confirmação está demorando mais que o esperado. Verifique em Minha Assinatura em instantes — nada será cobrado em dobro.');
+          return;
+        }
+      } catch {
+        // falha de rede no polling: tenta de novo no próximo tick
+      }
+    };
+    check();
+    pollRef.current = setInterval(check, 2000);
+    return stopPolling;
+  }, [stopPolling]);
+
+  useEffect(() => () => { stopRef.current = true; stopPolling(); }, [stopPolling]);
+
+  return { phase, setPhase, errorMessage, setErrorMessage, statusLabel, poll, stopPolling };
 }
+
+// ── Botão de pagamento (dentro do <Elements>) ───────────────────────────────
+// PayButton compartilhado: confirmPayment com redirect 'if_required' +
+// anti-duplo-clique. O resultado REAL é acompanhado pelo polling do backend.
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -61,17 +127,19 @@ export default function CheckoutPage() {
 
   const [plan, setPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [couponCode, setCouponCode] = useState('');
   const [couponValid, setCouponValid] = useState<boolean | null>(null);
   const [coupon, setCoupon] = useState<{ type: string; value: number; discountAmount: number; message: string } | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
 
-  // Checkout embutido
-  const [embeddedActive, setEmbeddedActive] = useState(false);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const embeddedRef = useRef<StripeEmbeddedCheckout | null>(null);
+  // Intenção de assinatura (transparente)
+  const [intent, setIntent] = useState<any>(null);
+  const [creatingIntent, setCreatingIntent] = useState(false);
+
+  const result = usePaymentResult();
+  const { phase, setPhase, errorMessage, statusLabel, poll } = result;
+  const [orderTotal, setOrderTotal] = useState<number | null>(null);
 
   useEffect(() => {
     const fetchPlan = async () => {
@@ -92,29 +160,13 @@ export default function CheckoutPage() {
     fetchPlan();
   }, [planId]);
 
-  // Limpa a instância embutida se a página for desmontada
-  useEffect(() => {
-    return () => {
-      try {
-        embeddedRef.current?.destroy();
-      } catch {
-        // Stripe.js já descarregado
-      }
-    };
-  }, []);
-
   const handleValidateCoupon = async () => {
     if (!couponCode.trim() || !plan) return;
     setValidatingCoupon(true);
     try {
       const { data } = await subscriptionsApi.validateCoupon({ code: couponCode.trim(), planId: plan.id, billingCycle: cycle });
       setCouponValid(true);
-      setCoupon({
-        type: data.type,
-        value: data.value,
-        discountAmount: data.discountAmount || 0,
-        message: data.message,
-      });
+      setCoupon({ type: data.type, value: data.value, discountAmount: data.discountAmount || 0, message: data.message });
     } catch {
       setCouponValid(false);
       setCoupon(null);
@@ -123,78 +175,39 @@ export default function CheckoutPage() {
     }
   };
 
-  const mountEmbeddedCheckout = useCallback(
-    async (clientSecret: string) => {
-      try {
-        await loadStripeJs();
-        const pkRes = await paymentsApi.getStripePublicKey();
-        const pk = pkRes.data?.publishableKey;
-        if (!pk) {
-          throw new Error('Chave pública do Stripe não configurada no servidor');
-        }
-        if (!window.Stripe) {
-          throw new Error('Falha ao carregar o Stripe.js');
-        }
-        const stripe = window.Stripe(pk);
-        embeddedRef.current = await stripe.initEmbeddedCheckout({
-          clientSecret,
-          // Dispara quando o pagamento termina (sucesso ou falha).
-          // A assinatura é ativada pelo webhook no backend — ao voltar,
-          // a tela de assinaturas já reflete o estado real.
-          onComplete: () => router.replace('/subscriptions'),
-        });
-        embeddedRef.current.mount('#embedded-checkout');
-        setEmbeddedActive(true);
-      } catch (err: any) {
-        setCheckoutError(err?.response?.data?.message || err?.message || 'Não foi possível abrir o pagamento');
-      } finally {
-        setSubmitting(false);
-      }
-    },
-    [router],
-  );
-
-  const handleCheckout = async () => {
-    if (!plan) return;
-    setSubmitting(true);
-    setCheckoutError(null);
+  const handleContinue = async () => {
+    if (!plan || creatingIntent) return;
+    setCreatingIntent(true);
+    setError(null);
     try {
-      const { data } = await paymentsApi.createCheckout({
+      const { data } = await paymentsApi.createSubscriptionIntent({
         planId: plan.id,
         billingCycle: cycle,
         couponCode: couponValid ? couponCode : undefined,
       });
+      setIntent(data);
+      setOrderTotal(data.amount ?? null);
 
-      // Fallback: sessão HOSPEDADA no Stripe (chave pública não configurada
-      // no servidor) — mantém o redirect de antes.
-      if (data.url) {
-        window.location.href = data.url;
+      if (!data.clientSecret) {
+        // Trial (primeira fatura R$ 0): a assinatura já nasceu no Stripe e
+        // a confirmação vem pelo webhook — polling acompanha o registro real.
+        setPhase('awaiting');
+        poll(data.paymentId, 120);
         return;
       }
-
-      // Checkout EMBUTIDO: o pagamento roda dentro da plataforma.
-      if (data.mode === 'embedded' && data.clientSecret) {
-        await mountEmbeddedCheckout(data.clientSecret);
-        return;
-      }
-
-      throw new Error('Servidor não retornou uma sessão de pagamento válida');
+      setPhase('paying');
     } catch (err: any) {
-      setCheckoutError(err?.response?.data?.message || err?.message || 'Erro ao iniciar checkout');
-      setSubmitting(false);
+      setError(err?.response?.data?.message || err?.message || 'Erro ao iniciar o pagamento');
+    } finally {
+      setCreatingIntent(false);
     }
   };
 
-  const handleCancelEmbedded = () => {
-    try {
-      embeddedRef.current?.destroy();
-    } catch {
-      // instância já destruída
-    }
-    embeddedRef.current = null;
-    setEmbeddedActive(false);
-    setCheckoutError('Pagamento cancelado. Você pode tentar novamente.');
-  };
+  const handleResult = useCallback((paymentId: string) => {
+    // paymentId aqui pode ser o PI do Stripe; o id local vem do intent.
+    // O polling usa SEMPRE o Payment local (fonte da verdade do webhook).
+    poll(intent?.paymentId, 600); // até 10 min (Pix compensa em minutos)
+  }, [intent, poll]);
 
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
@@ -220,6 +233,7 @@ export default function CheckoutPage() {
   const finalPrice = Math.max(0, price - discountAmount);
   const finalYearlyTotal = cycle === 'YEARLY' ? finalPrice * 12 : 0;
   const annualSavings = cycle === 'YEARLY' ? Math.max(0, Math.round(plan.monthlyPrice * 12 - finalYearlyTotal)) : 0;
+  const total = cycle === 'YEARLY' ? finalYearlyTotal : finalPrice;
 
   // ENTERPRISE é contratado sob medida — sem checkout público
   if (plan.plan === 'ENTERPRISE') {
@@ -249,15 +263,75 @@ export default function CheckoutPage() {
     );
   }
 
+  // ── Tela de SUCESSO (provedor confirmou) ──────────────────────────────────
+  if (phase === 'success') {
+    const isTrial = !intent?.requiresPayment || (orderTotal ?? 0) === 0;
+    return (
+      <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="max-w-xl mx-auto py-10">
+        <Card className="border-success/30 bg-success/5">
+          <CardContent className="p-8 flex flex-col items-center text-center gap-4">
+            <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.1 }}>
+              <CheckCircle2 className="h-16 w-16 text-success" />
+            </motion.div>
+            <h1 className="text-2xl font-bold text-foreground">
+              {isTrial ? 'Teste grátis iniciado! 🎉' : 'Pagamento confirmado! 🎉'}
+            </h1>
+            <p className="text-sm text-muted-foreground max-w-md">
+              {isTrial
+                ? `Seu período de teste do plano ${plan.name} começou. A primeira cobrança acontece após ${plan.trialDays} dias — você pode cancelar antes sem custo algum.`
+                : `O pagamento de ${formatCurrency(total ?? 0)} do plano ${plan.name} foi aprovado. Sua assinatura está ativa e todos os recursos já estão liberados.`}
+            </p>
+            {!isTrial && (
+              <div className="text-xs text-muted-foreground bg-background rounded-lg px-3 py-2 border">
+                O comprovante e a fatura ficam disponíveis em <span className="font-medium">Meu Financeiro</span>.
+              </div>
+            )}
+            <div className="flex gap-3 mt-2">
+              <Button variant="gradient" onClick={() => router.push('/dashboard')}>Ir para o Dashboard</Button>
+              <Button variant="outline" onClick={() => router.push('/financeiro')}>Ver Meu Financeiro</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
         <div>
           <h1 className="text-2xl font-bold text-foreground">Finalizar Assinatura</h1>
-          <p className="text-muted-foreground mt-1">Pagamento seguro via Stripe</p>
+          <p className="text-muted-foreground mt-1">Pagamento seguro dentro da plataforma</p>
         </div>
       </div>
+
+      {phase === 'error' && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="p-4 flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+            <div className="space-y-2">
+              <p className="text-sm text-destructive font-medium">{errorMessage}</p>
+              <Button variant="outline" size="sm" onClick={() => { setPhase(intent?.clientSecret ? 'paying' : 'summary'); }}>
+                Tentar novamente
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {phase === 'awaiting' && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="p-4 flex items-start gap-3">
+            <Timer className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">Aguardando confirmação do pagamento</p>
+              <p className="text-xs text-muted-foreground">{statusLabel || 'Aguardando a confirmação do provedor de pagamento…'}</p>
+              <p className="text-xs text-muted-foreground">Você pode sair desta tela — a assinatura ativa automaticamente assim que o pagamento for confirmado. Acompanhe em Meu Financeiro.</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader><CardTitle className="text-base flex items-center gap-2"><Sparkles className="h-4 w-4" /> Resumo do Pedido</CardTitle></CardHeader>
@@ -298,17 +372,19 @@ export default function CheckoutPage() {
           <hr className="border-border" />
 
           {/* Coupon */}
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground flex items-center gap-1"><Tag className="h-3.5 w-3.5" /> Cupom de desconto</label>
-            <div className="flex gap-2">
-              <Input placeholder="Código do cupom" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); setCouponValid(null); setCoupon(null); }} disabled={couponValid === true} />
-              <Button variant="outline" size="sm" onClick={handleValidateCoupon} disabled={validatingCoupon || !couponCode.trim() || couponValid === true}>
-                {validatingCoupon ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aplicar'}
-              </Button>
+          {phase === 'summary' && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground flex items-center gap-1"><Tag className="h-3.5 w-3.5" /> Cupom de desconto</label>
+              <div className="flex gap-2">
+                <Input placeholder="Código do cupom" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); setCouponValid(null); setCoupon(null); }} disabled={couponValid === true} />
+                <Button variant="outline" size="sm" onClick={handleValidateCoupon} disabled={validatingCoupon || !couponCode.trim() || couponValid === true}>
+                  {validatingCoupon ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aplicar'}
+                </Button>
+              </div>
+              {couponValid === true && coupon && <p className="text-xs text-success">{coupon.message} aplicado!</p>}
+              {couponValid === false && <p className="text-xs text-destructive">Cupom inválido ou expirado.</p>}
             </div>
-            {couponValid === true && coupon && <p className="text-xs text-success">{coupon.message} aplicado!</p>}
-            {couponValid === false && <p className="text-xs text-destructive">Cupom inválido ou expirado.</p>}
-          </div>
+          )}
 
           <hr className="border-border" />
           {couponValid === true && coupon && coupon.discountAmount > 0 && (
@@ -334,29 +410,42 @@ export default function CheckoutPage() {
             </div>
           )}
 
-          {embeddedActive ? (
-            <div className="space-y-3">
-              {/* O Stripe injeta o formulário de pagamento aqui */}
-              <div id="embedded-checkout" className="min-h-[120px]" />
-              <Button variant="ghost" size="sm" className="w-full" onClick={handleCancelEmbedded}>
-                <XCircle className="h-4 w-4 mr-2" />
-                Cancelar pagamento
-              </Button>
-            </div>
-          ) : (
-            <Button variant="gradient" className="w-full" onClick={handleCheckout} disabled={submitting}>
-              {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
-              {submitting ? 'Abrindo pagamento…' : 'Finalizar Pagamento via Stripe'}
+          {/* ── Etapa de pagamento ───────────────────────────────────────── */}
+          {phase === 'summary' && (
+            <Button variant="gradient" className="w-full" onClick={handleContinue} disabled={creatingIntent}>
+              {creatingIntent ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
+              {creatingIntent ? 'Preparando pagamento…' : 'Continuar para o pagamento'}
             </Button>
           )}
-          {checkoutError && (
+
+          {intent?.clientSecret && (phase === 'paying' || phase === 'awaiting') && (
+            <StripeElements clientSecret={intent.clientSecret}>
+              <div className="space-y-4">
+                <PaymentElement
+                  options={{
+                    layout: 'tabs', // seleção de método (cartão/Pix/boleto) dentro da plataforma
+                    paymentMethodOrder: ['card', 'pix', 'boleto'],
+                    terms: { card: 'always' },
+                  }}
+                />
+                <PayButton
+                  label={`Pagar ${formatCurrency(total)}`}
+                  returnUrl={`${window.location.origin}/subscriptions/checkout/success?paymentId=${intent?.paymentId ?? ''}`}
+                  onError={(msg) => { result.setErrorMessage(msg); setPhase('error'); }}
+                  onResult={handleResult}
+                />
+                <p className="text-xs text-muted-foreground text-center flex items-center justify-center gap-1">
+                  <Shield className="h-3 w-3" /> Seus dados de pagamento vão direto para o Stripe — nunca passam pelos nossos servidores.
+                </p>
+              </div>
+            </StripeElements>
+          )}
+
+          {error && phase !== 'error' && (
             <p className="text-xs text-destructive text-center flex items-center justify-center gap-1">
-              <AlertCircle className="h-3 w-3" /> {checkoutError}
+              <AlertCircle className="h-3 w-3" /> {error}
             </p>
           )}
-          <p className="text-xs text-muted-foreground text-center flex items-center justify-center gap-1">
-            <Shield className="h-3 w-3" /> Pagamento seguro processado pelo Stripe
-          </p>
         </CardContent>
       </Card>
     </motion.div>

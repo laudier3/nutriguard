@@ -90,6 +90,9 @@ export const MODULE_ACCESS: Record<string, ModuleAccess> = {
   crm:             { feature: 'crm',           always: false },
   contracts:       { feature: 'contracts',     always: false },
   training:        { feature: 'training',      always: false },
+  // Meu Financeiro (cobrança própria) — todos os clientes têm acesso,
+  // independentemente do plano (dados reais da própria empresa).
+  financeiro:      { feature: null,            always: true },
   subscriptions:   { feature: null,            always: true },
 
   // Bottom
