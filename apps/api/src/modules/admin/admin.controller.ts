@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Delete, Query, Body, Param, UseGuards,
+  Controller, Get, Post, Patch, Delete, Put, Query, Body, Param, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
@@ -8,6 +8,7 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { CanManage } from '../../common/decorators/permissions.decorator';
 import { CreateCouponDto, UpdateCouponDto } from './dto/coupon.dto';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
+import { UpdateBillingReminderRulesDto } from './dto/billing-reminder-rule.dto';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('Admin')
@@ -143,6 +144,47 @@ export class AdminController {
     return this.adminService.getPayments({
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
+    });
+  }
+
+  // ===================================================================
+  // NOTIFICAÇÕES (regras de lembrete + histórico de envio)
+  // ===================================================================
+
+  @Get('billing-reminder-rules')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Regras de lembrete de cobrança (dias antes/no dia/após o vencimento)' })
+  async getBillingReminderRules() {
+    return this.adminService.getBillingReminderRules();
+  }
+
+  @Put('billing-reminder-rules')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Atualizar regras de lembrete em lote (canais, deslocamento, ativação)' })
+  async updateBillingReminderRules(@Body() dto: UpdateBillingReminderRulesDto) {
+    return this.adminService.updateBillingReminderRules(dto);
+  }
+
+  @Get('notifications')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Histórico de notificações enviadas (com dedupKey e canais)' })
+  async getNotifications(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('type') type?: string,
+    @Query('companyId') companyId?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('channel') channel?: string,
+  ) {
+    return this.adminService.getNotificationLog({
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      type,
+      companyId,
+      dateFrom,
+      dateTo,
+      channel,
     });
   }
 }

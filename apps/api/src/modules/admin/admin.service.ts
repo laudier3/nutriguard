@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaClient, Prisma, BillingReminderRule } from '@prisma/client';
 import { CreateCouponDto, UpdateCouponDto } from './dto/coupon.dto';
+import { UpdateBillingReminderRulesDto } from './dto/billing-reminder-rule.dto';
 
 @Injectable()
 export class AdminService {
@@ -405,6 +406,94 @@ export class AdminService {
 
     return {
       data: payments,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  // ===================================================================
+  // REGRAS DE LEMBRETE DE COBRANÇA (Admin → Notificações)
+  // ===================================================================
+
+  async getBillingReminderRules() {
+    const rules = await this.prisma.billingReminderRule.findMany({
+      orderBy: { daysOffset: 'asc' },
+    });
+    return { data: rules };
+  }
+
+  /**
+   * Atualiza as regras em lote por eventType (não cria eventos novos —
+   * o scheduler conhece apenas o conjunto do seed). dias negativos = antes
+   * do vencimento (previsão); 0 = no dia; positivos = atraso (fatura real).
+   */
+  async updateBillingReminderRules(dto: UpdateBillingReminderRulesDto) {
+    const updated: BillingReminderRule[] = [];
+    for (const rule of dto.rules) {
+      const data: Prisma.BillingReminderRuleUpdateInput = {};
+      if (rule.label !== undefined) data.label = rule.label;
+      if (rule.daysOffset !== undefined) data.daysOffset = rule.daysOffset;
+      if (rule.emailEnabled !== undefined) data.emailEnabled = rule.emailEnabled;
+      if (rule.pushEnabled !== undefined) data.pushEnabled = rule.pushEnabled;
+      if (rule.whatsappEnabled !== undefined) data.whatsappEnabled = rule.whatsappEnabled;
+      if (rule.isActive !== undefined) data.isActive = rule.isActive;
+
+      const saved = await this.prisma.billingReminderRule.update({
+        where: { eventType: rule.eventType },
+        data,
+      });
+      updated.push(saved);
+    }
+    return { data: updated };
+  }
+
+  // ===================================================================
+  // HISTÓRICO DE NOTIFICAÇÕES (Admin → Notificações)
+  // ===================================================================
+
+  async getNotificationLog(params: {
+    page?: number;
+    limit?: number;
+    type?: string;
+    companyId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    channel?: string;
+  }) {
+    const page = params.page || 1;
+    const limit = params.limit || 20;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.NotificationWhereInput = {};
+    if (params.type) where.type = params.type;
+    if (params.companyId) where.companyId = params.companyId;
+    if (params.channel) where.channel = params.channel as any;
+    if (params.dateFrom || params.dateTo) {
+      where.createdAt = {};
+      if (params.dateFrom) where.createdAt.gte = new Date(params.dateFrom);
+      if (params.dateTo) where.createdAt.lte = new Date(params.dateTo);
+    }
+
+    const [notifications, total] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          company: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.notification.count({ where }),
+    ]);
+
+    return {
+      data: notifications,
       meta: {
         page,
         limit,
