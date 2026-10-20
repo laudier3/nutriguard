@@ -2,9 +2,13 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { CreditCard, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { CreditCard, Loader2, AlertCircle, RefreshCw, Ban } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog';
 import { adminApi } from '@/lib/api-services';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 
@@ -26,6 +30,26 @@ export default function AdminSubscriptionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
+  const [cancelTarget, setCancelTarget] = useState<any>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [canceling, setCanceling] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const confirmCancel = async () => {
+    if (!cancelTarget) return;
+    setCanceling(true);
+    setActionError(null);
+    try {
+      await adminApi.cancelSubscription(cancelTarget.id, cancelReason.trim() || undefined);
+      setCancelTarget(null);
+      setCancelReason('');
+      fetchData();
+    } catch (err: any) {
+      setActionError(err?.response?.data?.message || err?.message || 'Erro ao cancelar');
+    } finally {
+      setCanceling(false);
+    }
+  };
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -88,6 +112,7 @@ export default function AdminSubscriptionsPage() {
                     <th className="text-left p-4 font-medium text-muted-foreground">Valor</th>
                     <th className="text-left p-4 font-medium text-muted-foreground">Status</th>
                     <th className="text-left p-4 font-medium text-muted-foreground">Criada em</th>
+                    <th className="text-right p-4 font-medium text-muted-foreground">Ações</th>
                   </tr></thead>
                   <tbody>
                     {data.data.map((sub: any) => (
@@ -97,6 +122,19 @@ export default function AdminSubscriptionsPage() {
                         <td className="p-4 text-muted-foreground">{formatCurrency(sub.plan?.monthlyPrice || sub.plan?.yearlyPrice || 0)}</td>
                         <td className="p-4"><span className={statusBadge(sub.status)}>{STATUS_LABELS[sub.status] || sub.status}</span></td>
                         <td className="p-4 text-muted-foreground">{formatDate(sub.createdAt)}</td>
+                        <td className="p-4 text-right">
+                          {['ACTIVE', 'TRIALING', 'PAST_DUE'].includes(sub.status) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-red-600 hover:text-red-600"
+                              onClick={() => { setCancelTarget(sub); setCancelReason(''); setActionError(null); }}
+                            >
+                              <Ban className="h-4 w-4 mr-1.5" />
+                              Cancelar
+                            </Button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -115,6 +153,41 @@ export default function AdminSubscriptionsPage() {
           )}
         </>
       )}
+
+      {/* Confirmação de cancelamento (Stripe primeiro, estado local depois, AuditLog) */}
+      <Dialog open={!!cancelTarget} onOpenChange={(open) => { if (!open && !canceling) setCancelTarget(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Cancelar assinatura</DialogTitle>
+            <DialogDescription>
+              Assinatura de <span className="font-medium text-foreground">{cancelTarget?.company?.name}</span> —
+              plano {cancelTarget?.plan?.name}. O cancelamento é sincronizado com o Stripe e fica
+              registrado na auditoria.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <label className="block">
+              <span className="text-sm text-muted-foreground">Motivo (opcional)</span>
+              <Input
+                className="mt-1"
+                placeholder="Ex.: solicitação do cliente"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+              />
+            </label>
+            {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelTarget(null)} disabled={canceling}>
+              Voltar
+            </Button>
+            <Button variant="destructive" onClick={confirmCancel} disabled={canceling}>
+              {canceling && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
+              Confirmar cancelamento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

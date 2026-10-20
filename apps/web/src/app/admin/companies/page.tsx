@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Building2, Loader2, AlertCircle, RefreshCw, Search } from 'lucide-react';
+import { Building2, Loader2, AlertCircle, RefreshCw, Search, Wallet } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { adminApi } from '@/lib/api-services';
 import { cn, formatDate } from '@/lib/utils';
+import { CompanyFinanceModal } from '@/components/admin/company-finance-modal';
 
 const STATUS_LABELS: Record<string, string> = {
   ACTIVE: 'Ativo', SUSPENDED: 'Suspenso', CANCELLED: 'Cancelado', TRIALING: 'Trial',
@@ -27,6 +28,7 @@ export default function AdminCompaniesPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [financeCompany, setFinanceCompany] = useState<{ id: string; name: string } | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -88,6 +90,7 @@ export default function AdminCompaniesPage() {
                     <th className="text-left p-4 font-medium text-muted-foreground">Status</th>
                     <th className="text-left p-4 font-medium text-muted-foreground">Usuários</th>
                     <th className="text-left p-4 font-medium text-muted-foreground">Criada em</th>
+                    <th className="text-right p-4 font-medium text-muted-foreground">Ações</th>
                   </tr></thead>
                   <tbody>
                     {data.data.map((company: any) => (
@@ -97,6 +100,16 @@ export default function AdminCompaniesPage() {
                         <td className="p-4"><span className={statusBadge(company.status)}>{STATUS_LABELS[company.status] || company.status}</span></td>
                         <td className="p-4 text-muted-foreground">{company._count?.users || 0}</td>
                         <td className="p-4 text-muted-foreground">{formatDate(company.createdAt)}</td>
+                        <td className="p-4 text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setFinanceCompany({ id: company.id, name: company.name })}
+                          >
+                            <Wallet className="h-4 w-4 mr-1.5" />
+                            Financeiro
+                          </Button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -115,6 +128,8 @@ export default function AdminCompaniesPage() {
           )}
         </>
       )}
+
+      <CompanyFinanceModal company={financeCompany} onClose={() => setFinanceCompany(null)} />
     </motion.div>
   );
 }

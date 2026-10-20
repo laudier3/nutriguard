@@ -19,6 +19,9 @@ import {
   ScrollText,
   Settings,
   Shield,
+  TrendingUp,
+  Receipt,
+  Bell,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth-store";
@@ -32,6 +35,9 @@ const adminNavItems = [
   { label: "Empresas", href: "/admin/companies", icon: Building2 },
   { label: "Assinaturas", href: "/admin/subscriptions", icon: CreditCard },
   { label: "Pagamentos", href: "/admin/payments", icon: DollarSign },
+  { label: "Financeiro", href: "/admin/billing", icon: TrendingUp },
+  { label: "Faturas", href: "/admin/invoices", icon: Receipt },
+  { label: "Notificações", href: "/admin/notifications", icon: Bell },
   { label: "Planos", href: "/admin/plans", icon: Tag },
   { label: "Cupons", href: "/admin/coupons", icon: Tag },
   { label: "Afiliados", href: "/admin/affiliates", icon: Users2 },

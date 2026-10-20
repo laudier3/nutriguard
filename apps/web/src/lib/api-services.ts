@@ -689,6 +689,22 @@ export const adminApi = {
 
   deleteCoupon: (id: string) => api.delete(`/admin/coupons/${id}`),
 
+  // Billing (fase de cobrança) — dados reais, somente leitura
+  getBillingDashboard: () => api.get('/admin/billing-dashboard'),
+
+  getInvoices: (params?: any) => api.get('/admin/invoices', { params }),
+
+  cancelSubscription: (id: string, reason?: string) =>
+    api.post(`/admin/subscriptions/${id}/cancel`, { reason }),
+
+  getCompanyFinance: (id: string) => api.get(`/admin/companies/${id}/finance`),
+
+  getBillingReminderRules: () => api.get('/admin/billing-reminder-rules'),
+
+  updateBillingReminderRules: (data: any) => api.put('/admin/billing-reminder-rules', data),
+
+  getNotifications: (params?: any) => api.get('/admin/notifications', { params }),
+
   sendPromotion: (data: {
     subject: string;
     title: string;

@@ -25,6 +25,50 @@ export class AdminController {
     return this.adminService.getDashboardStats();
   }
 
+  @Get('billing-dashboard')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Métricas financeiras reais: receita, MRR, inadimplência, métodos e séries' })
+  async getBillingDashboard() {
+    return this.adminService.getBillingDashboard();
+  }
+
+  @Get('invoices')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Faturas da plataforma (somente leitura — status vem do Stripe)' })
+  async getInvoices(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+    @Query('companyId') companyId?: string,
+  ) {
+    return this.adminService.getInvoices({
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      status,
+      search,
+      companyId,
+    });
+  }
+
+  @Post('subscriptions/:id/cancel')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Cancelar assinatura de uma empresa (Stripe + estado local + AuditLog)' })
+  async cancelSubscription(
+    @Param('id') id: string,
+    @Body('reason') reason: string | undefined,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.adminService.cancelSubscriptionByAdmin(id, reason, user?.sub);
+  }
+
+  @Get('companies/:id/finance')
+  @CanManage('admin')
+  @ApiOperation({ summary: 'Visão financeira de uma empresa (resumo, faturas e pagamentos)' })
+  async getCompanyFinance(@Param('id') id: string) {
+    return this.adminService.getCompanyFinance(id);
+  }
+
   @Get('users')
   @CanManage('admin')
   @ApiOperation({ summary: 'Listar todos os usuários da plataforma' })

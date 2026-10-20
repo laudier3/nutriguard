@@ -2,10 +2,15 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaClient, Prisma, BillingReminderRule } from '@prisma/client';
 import { CreateCouponDto, UpdateCouponDto } from './dto/coupon.dto';
 import { UpdateBillingReminderRulesDto } from './dto/billing-reminder-rule.dto';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { SEAT_UNIT_PRICE_MONTHLY_CENTS } from '../payments/payments.service';
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly subscriptions: SubscriptionsService,
+  ) {}
 
   async getDashboardStats() {
     const now = new Date();
@@ -82,6 +87,246 @@ export class AdminService {
       mrr,
       recentUsers,
       usersByRole,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // BILLING — dashboard financeiro com dados REAIS (receita, MRR,
+  // inadimplência, distribuição por método) + séries p/ gráficos
+  // ------------------------------------------------------------------
+
+  async getBillingDashboard() {
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    // Últimos 6 meses de calendário, incluindo o atual
+    const months: Date[] = [];
+    for (let i = 5; i >= 0; i--) {
+      months.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+    }
+    const sixMonthsAgo = months[0];
+
+    const [
+      monthRevenueAgg,
+      approvedThisMonth,
+      rejectedThisMonth,
+      newSubscriptionsThisMonth,
+      cancelledSubscriptionsThisMonth,
+      activeSubs,
+      openAgg,
+      openCount,
+      overdueAgg,
+      overdueCount,
+      methodDist,
+      recentPayments,
+    ] = await Promise.all([
+      this.prisma.payment.aggregate({
+        where: { status: 'APPROVED', createdAt: { gte: startOfMonth } },
+        _sum: { amount: true },
+      }),
+      this.prisma.payment.count({ where: { status: 'APPROVED', createdAt: { gte: startOfMonth } } }),
+      this.prisma.payment.count({ where: { status: 'REJECTED', createdAt: { gte: startOfMonth } } }),
+      this.prisma.subscription.count({ where: { createdAt: { gte: startOfMonth } } }),
+      this.prisma.subscription.count({ where: { cancelledAt: { gte: startOfMonth } } }),
+      this.prisma.subscription.findMany({
+        where: { status: 'ACTIVE' },
+        select: {
+          billingCycle: true,
+          seatsQuantity: true,
+          plan: { select: { monthlyPrice: true, yearlyPrice: true } },
+        },
+      }),
+      this.prisma.invoice.aggregate({
+        where: { status: 'PENDING', dueDate: { gte: now } },
+        _sum: { amount: true },
+      }),
+      this.prisma.invoice.count({ where: { status: 'PENDING', dueDate: { gte: now } } }),
+      this.prisma.invoice.aggregate({
+        where: { status: 'PENDING', dueDate: { lt: now } },
+        _sum: { amount: true },
+      }),
+      this.prisma.invoice.count({ where: { status: 'PENDING', dueDate: { lt: now } } }),
+      this.prisma.payment.groupBy({
+        by: ['paymentMethod'],
+        where: { status: 'APPROVED', createdAt: { gte: sixMonthsAgo } },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      this.prisma.payment.findMany({
+        where: { status: { in: ['APPROVED', 'REJECTED'] }, createdAt: { gte: sixMonthsAgo } },
+        select: { status: true, amount: true, createdAt: true },
+      }),
+    ]);
+
+    // MRR: equivalente mensal do plano das assinaturas ATIVAS + assentos
+    // extras cobrados (mesma constante de preço do checkout de assentos).
+    let mrr = 0;
+    for (const s of activeSubs) {
+      const base =
+        s.billingCycle === 'YEARLY'
+          ? (s.plan.yearlyPrice ?? (s.plan.monthlyPrice ?? 0) * 12) / 12
+          : (s.plan.monthlyPrice ?? 0);
+      mrr += base + (s.seatsQuantity ?? 0) * (SEAT_UNIT_PRICE_MONTHLY_CENTS / 100);
+    }
+
+    const overdueTotal = overdueAgg._sum?.amount ?? 0;
+
+    // Série mensal (6 meses) para os gráficos de receita e aprovação/recusa
+    const series = months.map((m) => {
+      const next = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+      const inMonth = recentPayments.filter((p) => p.createdAt >= m && p.createdAt < next);
+      return {
+        month: `${String(m.getMonth() + 1).padStart(2, '0')}/${String(m.getFullYear()).slice(2)}`,
+        revenue: inMonth.filter((p) => p.status === 'APPROVED').reduce((acc, p) => acc + p.amount, 0),
+        approved: inMonth.filter((p) => p.status === 'APPROVED').length,
+        rejected: inMonth.filter((p) => p.status === 'REJECTED').length,
+      };
+    });
+
+    const methodLabels: Record<string, string> = {
+      CREDIT_CARD: 'Cartão',
+      PIX: 'Pix',
+      BOLETO: 'Boleto',
+    };
+
+    return {
+      monthRevenue: monthRevenueAgg._sum?.amount ?? 0,
+      approvedThisMonth,
+      rejectedThisMonth,
+      activeSubscriptions: activeSubs.length,
+      newSubscriptionsThisMonth,
+      cancelledSubscriptionsThisMonth,
+      mrr,
+      openInvoices: { count: openCount, total: openAgg._sum?.amount ?? 0 },
+      overdue: { count: overdueCount, total: overdueTotal },
+      // Valor em atraso sobre a receita esperada do mês (MRR)
+      inadimplenciaRate: mrr > 0 ? overdueTotal / mrr : 0,
+      methods: methodDist.map((m) => ({
+        method: m.paymentMethod,
+        label: methodLabels[m.paymentMethod] ?? m.paymentMethod,
+        count: m._count._all,
+        total: m._sum.amount ?? 0,
+      })),
+      series,
+    };
+  }
+
+  /**
+   * Faturas da plataforma (gestão de cobranças do admin) — somente LEITURA:
+   * nenhum status é alterado por aqui (quem muda status é o Stripe/webhook).
+   */
+  async getInvoices(params: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+    companyId?: string;
+  }) {
+    const page = params.page || 1;
+    const limit = Math.min(params.limit || 10, 50);
+    const skip = (page - 1) * limit;
+
+    const where: any = {};
+    if (params.status) where.status = params.status;
+    if (params.companyId) where.companyId = params.companyId;
+    if (params.search) where.number = { contains: params.search, mode: 'insensitive' };
+
+    const [data, total] = await Promise.all([
+      this.prisma.invoice.findMany({
+        where,
+        include: {
+          company: { select: { id: true, name: true } },
+          subscription: {
+            select: { id: true, plan: { select: { name: true } } },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.invoice.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  /**
+   * Cancelamento de assinatura pelo admin — reusa o fluxo do cliente
+   * (Stripe primeiro, estado local depois, AuditLog com o motivo).
+   */
+  async cancelSubscriptionByAdmin(subscriptionId: string, reason: string | undefined, adminUserId?: string) {
+    const sub = await this.prisma.subscription.findUnique({ where: { id: subscriptionId } });
+    if (!sub) throw new NotFoundException('Assinatura não encontrada');
+    return this.subscriptions.cancelSubscription(sub.companyId, reason, adminUserId);
+  }
+
+  /**
+   * Visão financeira de UMA empresa (gestão de clientes) — dados reais,
+   * sem expor nada de outras empresas.
+   */
+  async getCompanyFinance(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, name: true, status: true },
+    });
+    if (!company) throw new NotFoundException('Empresa não encontrada');
+
+    const sub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+
+    const now = new Date();
+    const [paidAgg, openAgg, overdueAgg, openInvoices, overdueInvoices, paidInvoices, recentPayments] =
+      await Promise.all([
+        this.prisma.invoice.aggregate({
+          where: { companyId, status: 'PAID' },
+          _sum: { amount: true },
+        }),
+        this.prisma.invoice.aggregate({
+          where: { companyId, status: 'PENDING', dueDate: { gte: now } },
+          _sum: { amount: true },
+        }),
+        this.prisma.invoice.aggregate({
+          where: { companyId, status: 'PENDING', dueDate: { lt: now } },
+          _sum: { amount: true },
+        }),
+        this.prisma.invoice.findMany({
+          where: { companyId, status: 'PENDING', dueDate: { gte: now } },
+          orderBy: { dueDate: 'asc' },
+          take: 10,
+        }),
+        this.prisma.invoice.findMany({
+          where: { companyId, status: 'PENDING', dueDate: { lt: now } },
+          orderBy: { dueDate: 'asc' },
+          take: 10,
+        }),
+        this.prisma.invoice.findMany({
+          where: { companyId, status: 'PAID' },
+          orderBy: { paidAt: 'desc' },
+          take: 10,
+        }),
+        this.prisma.payment.findMany({
+          where: { subscription: { companyId } },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        }),
+      ]);
+
+    return {
+      company,
+      subscription: sub,
+      summary: {
+        totalPaid: paidAgg._sum?.amount ?? 0,
+        openTotal: openAgg._sum?.amount ?? 0,
+        overdueTotal: overdueAgg._sum?.amount ?? 0,
+      },
+      openInvoices,
+      overdueInvoices,
+      paidInvoices,
+      recentPayments,
     };
   }
 
