@@ -25,6 +25,12 @@ import { PayButton } from '@/components/payments/pay-button';
 // layout NutriGuards. NADA de número de cartão passa pelo nosso servidor:
 // os dados vão direto do navegador para o Stripe (elemento iframe).
 //
+// TRIAL (teste grátis): nada de assinatura antes do cartão. O cliente
+// cadastra o cartão (SetupIntent — o emissor APROVA ou RECUSA em tempo
+// real); só com o cartão validado o backend cria a subscription com trial
+// e deixa o cartão como padrão da cobrança futura. Sem cartão válido,
+// o plano NÃO ativa.
+//
 // O resultado REAL vem do backend: /payments/status/:id consulta o
 // PaymentIntent no Stripe e o status do Payment local (webhook). A tela
 // de sucesso só aparece quando o provedor confirma.
@@ -112,7 +118,7 @@ function usePaymentResult() {
 
   useEffect(() => () => { stopRef.current = true; stopPolling(); }, [stopPolling]);
 
-  return { phase, setPhase, errorMessage, setErrorMessage, statusLabel, poll, stopPolling };
+  return { phase, setPhase, errorMessage, setErrorMessage, statusLabel, setStatusLabel, poll, stopPolling };
 }
 
 // ── Botão de pagamento (dentro do <Elements>) ───────────────────────────────
@@ -138,7 +144,7 @@ export default function CheckoutPage() {
   const [creatingIntent, setCreatingIntent] = useState(false);
 
   const result = usePaymentResult();
-  const { phase, setPhase, errorMessage, statusLabel, poll } = result;
+  const { phase, setPhase, errorMessage, statusLabel, setStatusLabel, setErrorMessage, poll } = result;
   const [orderTotal, setOrderTotal] = useState<number | null>(null);
 
   useEffect(() => {
@@ -180,6 +186,19 @@ export default function CheckoutPage() {
     setCreatingIntent(true);
     setError(null);
     try {
+      // Sem chave pública do Stripe no servidor não dá para renderizar o
+      // Payment Element — cai para o Checkout hospedado do Stripe.
+      const { data: keyData } = await paymentsApi.getStripePublicKey();
+      if (!keyData?.publishableKey) {
+        const { data: hosted } = await paymentsApi.createCheckout({
+          planId: plan.id,
+          billingCycle: cycle,
+          couponCode: couponValid ? couponCode : undefined,
+        });
+        window.location.href = hosted.url;
+        return;
+      }
+
       const { data } = await paymentsApi.createSubscriptionIntent({
         planId: plan.id,
         billingCycle: cycle,
@@ -188,9 +207,14 @@ export default function CheckoutPage() {
       setIntent(data);
       setOrderTotal(data.amount ?? null);
 
+      if (data.setupIntentClientSecret) {
+        // Trial: a assinatura AINDA NÃO existe — o cartão precisa ser
+        // validado pelo emissor (SetupIntent) para o plano ativar.
+        setPhase('paying');
+        return;
+      }
       if (!data.clientSecret) {
-        // Trial (primeira fatura R$ 0): a assinatura já nasceu no Stripe e
-        // a confirmação vem pelo webhook — polling acompanha o registro real.
+        // (fallback de segurança — trial sem elemento de cartão)
         setPhase('awaiting');
         poll(data.paymentId, 120);
         return;
@@ -207,6 +231,26 @@ export default function CheckoutPage() {
     // paymentId aqui pode ser o PI do Stripe; o id local vem do intent.
     // O polling usa SEMPRE o Payment local (fonte da verdade do webhook).
     poll(intent?.paymentId, 600); // até 10 min (Pix compensa em minutos)
+  }, [intent, poll]);
+
+  // ── Trial: cartão confirmado no Payment Element ─────────────────────────
+  // confirmSetup devolve o SetupIntent `succeeded` (o emissor validou o
+  // cartão — recusado falha inline e nada é ativado). O backend então cria
+  // a subscription com trial e define o cartão como padrão da cobrança.
+  const handleSetupResult = useCallback(async (setupIntentId: string) => {
+    if (!setupIntentId || !intent?.paymentId) return;
+    setPhase('awaiting');
+    setStatusLabel('Cartão validado! Ativando seu teste grátis…');
+    try {
+      await paymentsApi.confirmSetupIntent(setupIntentId, intent.paymentId);
+      poll(intent.paymentId, 120);
+    } catch (err: any) {
+      setPhase('error');
+      setErrorMessage(
+        err?.response?.data?.message ||
+        'O cartão não foi aprovado pelo emissor. Use outro cartão para ativar o teste grátis.',
+      );
+    }
   }, [intent, poll]);
 
   if (loading) {
@@ -278,14 +322,14 @@ export default function CheckoutPage() {
             </h1>
             <p className="text-sm text-muted-foreground max-w-md">
               {isTrial
-                ? `Seu período de teste do plano ${plan.name} começou. A primeira cobrança acontece após ${plan.trialDays} dias — você pode cancelar antes sem custo algum.`
+                ? `Seu período de teste do plano ${plan.name} começou — o cartão foi validado e fica salvo para a cobrança automática após ${plan.trialDays} dias. Você pode trocar o cartão quando quiser em Meu Financeiro, e cancelar antes do fim sem custo algum.`
                 : `O pagamento de ${formatCurrency(total ?? 0)} do plano ${plan.name} foi aprovado. Sua assinatura está ativa e todos os recursos já estão liberados.`}
             </p>
-            {!isTrial && (
-              <div className="text-xs text-muted-foreground bg-background rounded-lg px-3 py-2 border">
-                O comprovante e a fatura ficam disponíveis em <span className="font-medium">Meu Financeiro</span>.
-              </div>
-            )}
+            <div className="text-xs text-muted-foreground bg-background rounded-lg px-3 py-2 border">
+              {isTrial
+                ? 'O cartão cadastrado e as próximas cobranças ficam em Meu Financeiro.'
+                : 'O comprovante e a fatura ficam disponíveis em Meu Financeiro.'}
+            </div>
             <div className="flex gap-3 mt-2">
               <Button variant="gradient" onClick={() => router.push('/dashboard')}>Ir para o Dashboard</Button>
               <Button variant="outline" onClick={() => router.push('/financeiro')}>Ver Meu Financeiro</Button>
@@ -312,7 +356,7 @@ export default function CheckoutPage() {
             <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
             <div className="space-y-2">
               <p className="text-sm text-destructive font-medium">{errorMessage}</p>
-              <Button variant="outline" size="sm" onClick={() => { setPhase(intent?.clientSecret ? 'paying' : 'summary'); }}>
+              <Button variant="outline" size="sm" onClick={() => { setPhase(intent?.clientSecret || intent?.setupIntentClientSecret ? 'paying' : 'summary'); }}>
                 Tentar novamente
               </Button>
             </div>
@@ -416,6 +460,31 @@ export default function CheckoutPage() {
               {creatingIntent ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CreditCard className="h-4 w-4 mr-2" />}
               {creatingIntent ? 'Preparando pagamento…' : 'Continuar para o pagamento'}
             </Button>
+          )}
+
+          {intent?.setupIntentClientSecret && (phase === 'paying' || phase === 'awaiting') && (
+            <StripeElements clientSecret={intent.setupIntentClientSecret}>
+              <div className="space-y-4">
+                <PaymentElement
+                  options={{
+                    layout: 'tabs',
+                    paymentMethodOrder: ['card'], // trial é ativado com cartão
+                    terms: { card: 'always' },
+                  }}
+                />
+                <PayButton
+                  mode="setup"
+                  label="Salvar cartão e iniciar teste grátis"
+                  returnUrl={`${window.location.origin}/subscriptions/checkout/success?paymentId=${intent?.paymentId ?? ''}&setupIntentId=${intent?.setupIntentId ?? ''}`}
+                  onError={(msg) => { result.setErrorMessage(msg); setPhase('error'); }}
+                  onResult={handleSetupResult}
+                />
+                <p className="text-xs text-muted-foreground text-center flex items-center justify-center gap-1">
+                  <Shield className="h-3 w-3" /> Seu cartão é validado pelo emissor agora — nada é cobrado hoje.
+                  A cobrança acontece automaticamente após {plan.trialDays} dias.
+                </p>
+              </div>
+            </StripeElements>
           )}
 
           {intent?.clientSecret && (phase === 'paying' || phase === 'awaiting') && (

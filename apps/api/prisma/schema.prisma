@@ -312,6 +312,7 @@ model Company {
   courses         Course[]
   subscriptions   Subscription[]
   invoices        Invoice[]
+  payments        Payment[]
   auditLogs       AuditLog[]
   notifications   Notification[]
   emailTemplates  EmailTemplate[]
@@ -1570,6 +1571,11 @@ model Payment {
   subscriptionId    String?
   subscription      Subscription? @relation(fields: [subscriptionId], references: [id])
 
+  // Empresa dona do pagamento — escopa o reuso de intents de checkout
+  // (sem isso, empresas diferentes podem colidir em PENDING do mesmo plano)
+  companyId         String?
+  company           Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
   amount            Float
   currency          String        @default("BRL")
   paymentMethod     PaymentMethod
@@ -1597,6 +1603,7 @@ model Payment {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
+  @@index([companyId])
   @@index([subscriptionId])
   @@index([status])
   @@index([mercadoPagoPaymentId])

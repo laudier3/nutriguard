@@ -105,12 +105,15 @@ export class PaymentsController {
   @Post('setup-intent/confirm')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
-  @ApiOperation({ summary: 'Confirmar SetupIntent e definir o método padrão das renovações' })
+  @ApiOperation({
+    summary:
+      'Confirmar SetupIntent e definir o método padrão das renovações (com paymentId: ativa o trial)',
+  })
   async confirmSetupIntent(
     @CurrentCompanyId() companyId: string,
-    @Body() body: { setupIntentId: string },
+    @Body() body: { setupIntentId: string; paymentId?: string },
   ) {
-    return this.svc.confirmSetupIntent(companyId, body.setupIntentId);
+    return this.svc.confirmSetupIntent(companyId, body.setupIntentId, body.paymentId);
   }
 
   @Get('payment-method')

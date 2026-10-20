@@ -62,6 +62,12 @@ export class StripeService {
       },
       customer_email: userEmail,
       metadata,
+      // Trial: SEMPRE coleta o cartão no checkout — o Stripe valida com o
+      // banco (recusado = checkout falha, assinatura não ativa) e o salva
+      // como método padrão para a cobrança do fim dos 7 dias.
+      ...(trialDays
+        ? { payment_method_collection: 'always', payment_method_types: ['card'] as Stripe.Checkout.SessionCreateParams.PaymentMethodType[] }
+        : {}),
       ...(couponCode ? { discounts: [{ coupon: couponCode }] } : {}),
       // Embutido: o cliente NÃO sai da plataforma — o formulário de
       // pagamento (cartão/Pix) renderiza dentro do app via Stripe.js.
@@ -245,6 +251,8 @@ export class StripeService {
     couponCode?: string;
     localCouponCode?: string;
     stripeCustomerId?: string | null;
+    // Cartão já validado (fluxo trial): nasce como método padrão das renovações.
+    defaultPaymentMethodId?: string;
     idempotencyKey: string;
   }): Promise<{
     stripeSubscriptionId: string;
@@ -264,11 +272,11 @@ export class StripeService {
     // cria um novo quando a empresa ainda não tem customer no Stripe.
     let customerId = stripeCustomerId ?? undefined;
     if (!customerId) {
-      const customer = await this.stripe.customers.create(
-        { email: userEmail, name: companyName || userEmail, metadata: { companyId } },
-        { idempotencyKey: `customer-${companyId}` },
-      );
-      customerId = customer.id;
+      customerId = await this.ensureCustomer({
+        companyId,
+        email: userEmail,
+        name: companyName || userEmail,
+      });
     }
 
     // Preço: Price ID gerenciado quando configurado, senão price_data dinâmico
@@ -307,6 +315,10 @@ export class StripeService {
           payment_settings: {
             payment_method_types: methods as Stripe.SubscriptionCreateParams.PaymentSettings['payment_method_types'],
           },
+          // Trial com cartão validado: método padrão das renovações
+          ...(params.defaultPaymentMethodId
+            ? { default_payment_method: params.defaultPaymentMethodId }
+            : {}),
           // A partir da API 2026-07-29.dahlia o invoice não expõe mais
           // `payment_intent` — o client_secret do PI da fatura vem no
           // `confirmation_secret` (expandido aqui).
@@ -429,6 +441,51 @@ export class StripeService {
       payment_method_types: ['card'],
     });
     return { setupIntentId: intent.id, clientSecret: intent.client_secret };
+  }
+
+  /**
+   * SetupIntent do CHECKOUT COM TRIAL: o Payment Element (modo setup) coleta
+   * e VALIDA o cartão — o emissor aprova/recusa em tempo real e o intent só
+   * chega a `succeeded` com cartão válido. Nada é cobrado e a subscription
+   * ainda NÃO existe: ela nasce em setup-intent/confirm, após a validação.
+   */
+  async createTrialSetupIntent(params: {
+    customerId: string;
+    companyId: string;
+    planId: string;
+    idempotencyKey: string;
+  }) {
+    const intent = await this.stripe.setupIntents.create(
+      {
+        customer: params.customerId,
+        usage: 'off_session',
+        payment_method_types: ['card'],
+        metadata: {
+          companyId: params.companyId,
+          planId: params.planId,
+          purpose: 'trial-checkout',
+        },
+      },
+      { idempotencyKey: params.idempotencyKey },
+    );
+    return { setupIntentId: intent.id, clientSecret: intent.client_secret };
+  }
+
+  /** Customer Stripe da empresa — criação idempotente por companyId. */
+  async ensureCustomer(params: {
+    companyId: string;
+    email: string;
+    name?: string;
+  }): Promise<string> {
+    const customer = await this.stripe.customers.create(
+      {
+        email: params.email,
+        name: params.name || params.email,
+        metadata: { companyId: params.companyId },
+      },
+      { idempotencyKey: `customer-${params.companyId}` },
+    );
+    return customer.id;
   }
 
   async retrieveSetupIntent(setupIntentId: string) {

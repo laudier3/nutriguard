@@ -20,8 +20,10 @@ function SuccessInner() {
   const router = useRouter();
   const params = useSearchParams();
   const paymentId = params.get('paymentId') || '';
+  const setupIntentId = params.get('setupIntentId') || '';
   const [phase, setPhase] = useState<'checking' | 'success' | 'error'>('checking');
   const [message, setMessage] = useState<string | null>(null);
+  const [isTrial, setIsTrial] = useState(false);
 
   const check = useCallback(async () => {
     if (!paymentId) {
@@ -31,10 +33,17 @@ function SuccessInner() {
       return;
     }
     try {
+      // Retorno do 3DS no cadastro do cartão (trial): confirma o
+      // SetupIntent no backend (idempotente) — é aqui que a subscription
+      // com teste grátis é criada e o cartão vira o padrão da cobrança.
+      if (setupIntentId) {
+        await paymentsApi.confirmSetupIntent(setupIntentId, paymentId);
+      }
       const { data } = await paymentsApi.getStatus(paymentId);
       const status = data?.status;
       const stripe = data?.stripeIntentStatus;
       if (status === 'APPROVED' || stripe === 'succeeded') {
+        setIsTrial((data?.paymentDetails as any)?.mode === 'trial-setup');
         setPhase('success');
         return;
       }
@@ -45,11 +54,14 @@ function SuccessInner() {
       }
       // Ainda aguardando (webhook a caminho / Pix compensando) — reconsulta
       setTimeout(check, 2000);
-    } catch {
+    } catch (err: any) {
       setPhase('error');
-      setMessage('Não foi possível consultar o status do pagamento. Verifique Meu Financeiro em instantes.');
+      setMessage(
+        err?.response?.data?.message ||
+        'Não foi possível consultar o status do pagamento. Verifique Meu Financeiro em instantes.',
+      );
     }
-  }, [paymentId, router]);
+  }, [paymentId, setupIntentId, router]);
 
   useEffect(() => {
     check();
@@ -72,9 +84,13 @@ function SuccessInner() {
               <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring' }}>
                 <CheckCircle2 className="h-16 w-16 text-success" />
               </motion.div>
-              <h1 className="text-2xl font-bold text-foreground">Pagamento confirmado! 🎉</h1>
+              <h1 className="text-2xl font-bold text-foreground">
+                {isTrial ? 'Teste grátis iniciado! 🎉' : 'Pagamento confirmado! 🎉'}
+              </h1>
               <p className="text-sm text-muted-foreground max-w-md">
-                Sua assinatura está ativa. A fatura e o comprovante ficam disponíveis em Meu Financeiro.
+                {isTrial
+                  ? 'Seu cartão foi validado e fica salvo para a cobrança automática ao fim do teste — você pode trocá-lo quando quiser em Meu Financeiro.'
+                  : 'Sua assinatura está ativa. A fatura e o comprovante ficam disponíveis em Meu Financeiro.'}
               </p>
               <div className="flex gap-3 mt-2">
                 <Button variant="gradient" onClick={() => router.push('/dashboard')}>Ir para o Dashboard</Button>

@@ -499,16 +499,18 @@ export const paymentsApi = {
   getStripePublicKey: () => api.get('/payments/stripe-public-key'),
 
   // Checkout transparente (Payment Element dentro da plataforma):
-  // cria a assinatura com payment_behavior default_incomplete e devolve o
-  // client_secret do PaymentIntent (ou null quando o trial dispensa cobrança)
+  // cobrança: client_secret do PaymentIntent; trial: setupIntentClientSecret
+  // (cartão validado agora, cobrança ao fim dos dias grátis)
   createSubscriptionIntent: (data: { planId: string; billingCycle: 'MONTHLY' | 'YEARLY'; couponCode?: string }) =>
     api.post('/payments/subscription-intent', data),
 
   // SetupIntent para cadastrar/atualizar o cartão da assinatura (sem cobrar)
   createSetupIntent: () => api.post('/payments/setup-intent'),
 
-  confirmSetupIntent: (setupIntentId: string) =>
-    api.post('/payments/setup-intent/confirm', { setupIntentId }),
+  // Confirma o SetupIntent e define o cartão como padrão; com paymentId
+  // (checkout do trial) cria a subscription e ativa o teste grátis
+  confirmSetupIntent: (setupIntentId: string, paymentId?: string) =>
+    api.post('/payments/setup-intent/confirm', { setupIntentId, paymentId }),
 
   getPaymentMethod: () => api.get('/payments/payment-method'),
 

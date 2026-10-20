@@ -172,6 +172,7 @@ export class PaymentsService {
 
       await this.prisma.payment.create({
         data: {
+          companyId,
           amount: data.billingCycle === 'YEARLY' ? finalYearlyTotal : finalMonthly,
           currency: 'BRL',
           paymentMethod: 'CREDIT_CARD',
@@ -211,12 +212,130 @@ export class PaymentsService {
     const { plan, company, coupon, finalMonthly, finalYearlyTotal, userEmail } =
       await this.validateCheckoutAndPrice(companyId, data);
 
+    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
+
+    // ─────────────────────────────────────────────────────────────────
+    // TRIAL: cartão VÁLIDO antes de a assinatura existir.
+    //
+    // Nenhuma subscription é criada aqui. O checkout devolve um
+    // SetupIntent (Payment Element em modo setup): o emissor aprova ou
+    // recusa o cartão em tempo real (recusado falha inline, nada ativa) e
+    // /payments/setup-intent/confirm só cria a subscription com trial
+    // DEPOIS de o cartão ter sido validado (status `succeeded`).
+    // ─────────────────────────────────────────────────────────────────
+    if ((plan.trialDays ?? 0) > 0) {
+      // Reuso do SetupIntent pendente (duplo clique/voltar da tela):
+      // pagamentos de trial são os únicos PENDING sem PaymentIntent.
+      const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
+      const pendingTrial = await this.prisma.payment.findFirst({
+        where: {
+          companyId,
+          subscriptionId: null,
+          status: 'PENDING',
+          stripePaymentIntentId: null,
+          createdAt: { gte: thirtyMinAgo },
+          paymentDetails: {
+            path: ['planId'],
+            string_starts_with: data.planId,
+            string_ends_with: data.planId,
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      const pendingDetails = (pendingTrial?.paymentDetails ?? {}) as Record<string, any>;
+      if (pendingTrial && pendingDetails.setupIntentId) {
+        const si = await this.stripeService.retrieveSetupIntent(
+          pendingDetails.setupIntentId as string,
+        );
+        if (
+          si.status === 'requires_payment_method' ||
+          si.status === 'requires_confirmation' ||
+          si.status === 'requires_action'
+        ) {
+          return {
+            mode: 'transparent',
+            paymentId: pendingTrial.id,
+            clientSecret: null,
+            setupIntentClientSecret: si.client_secret ?? null,
+            setupIntentId: si.id,
+            requiresPayment: false,
+            amount: 0,
+            plan: { id: plan.id, name: plan.name, slug: plan.slug },
+            billingCycle: data.billingCycle,
+            trialDays: plan.trialDays ?? 0,
+            reusingIntent: true,
+          };
+        }
+        // SetupIntent já resolvido — cria outro abaixo
+      }
+
+      const customerId =
+        sub?.stripeCustomerId ??
+        (await this.stripeService.ensureCustomer({
+          companyId,
+          email: userEmail,
+          name: company.name,
+        }));
+
+      const setup = await this.stripeService.createTrialSetupIntent({
+        customerId,
+        companyId,
+        planId: plan.id,
+        idempotencyKey: `trial-setup-${companyId}-${plan.id}-${data.billingCycle}-${data.couponCode ?? 'none'}`,
+      });
+
+      const payment = await this.prisma.payment.create({
+        data: {
+          companyId,
+          amount: 0,
+          currency: 'BRL',
+          paymentMethod: 'CREDIT_CARD',
+          status: 'PENDING',
+          paymentDetails: {
+            mode: 'trial-setup',
+            planId: plan.id,
+            planName: plan.name,
+            planSlug: plan.slug,
+            billingCycle: data.billingCycle,
+            couponCode: data.couponCode,
+            couponId: coupon?.id ?? null,
+            couponStripeId: coupon?.stripeCouponId ?? null,
+            finalMonthly,
+            finalYearlyTotal,
+            setupIntentId: setup.setupIntentId,
+            stripeCustomerId: customerId,
+          },
+        },
+      });
+
+      this.logger.log(
+        `Trial: SetupIntent ${setup.setupIntentId} criado para company ${companyId} — ` +
+          `subscription ainda NÃO existe (só nasce com cartão validado)`,
+      );
+
+      return {
+        mode: 'transparent',
+        paymentId: payment.id,
+        clientSecret: null,
+        setupIntentClientSecret: setup.clientSecret,
+        setupIntentId: setup.setupIntentId,
+        requiresPayment: false,
+        amount: 0,
+        plan: { id: plan.id, name: plan.name, slug: plan.slug },
+        billingCycle: data.billingCycle,
+        trialDays: plan.trialDays ?? 0,
+        reusingIntent: false,
+      };
+    }
+
     // Reuso de intent pendente (duplo clique/voltar da tela): se existe um
     // Payment PENDING para o mesmo plano/ciclo nos últimos 30 min, devolve o
     // MESMO PaymentIntent — o cliente continua de onde parou, sem cobrar 2x.
     const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
     const recentPending = await this.prisma.payment.findFirst({
       where: {
+        companyId,
         subscriptionId: null,
         status: 'PENDING',
         stripePaymentIntentId: { not: null },
@@ -257,8 +376,6 @@ export class PaymentsService {
       // Intent antigo já resolvido — segue para criar outro (pagamento anterior não concluído)
     }
 
-    const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
-
     // Idempotência determinística: mesma compra (empresa+plano+ciclo+cupom)
     // reutiliza a mesma subscription/intent no Stripe por 24h.
     const idempotencyKey = `sub-intent-${companyId}-${data.planId}-${data.billingCycle}-${data.couponCode ?? 'none'}-${sub?.stripeCustomerId ?? 'new'}`;
@@ -288,6 +405,7 @@ export class PaymentsService {
     // Registro local do pagamento PENDING (vira APPROVED via webhook)
     const payment = await this.prisma.payment.create({
       data: {
+        companyId,
         amount: intent.amountCents > 0 ? intent.amountCents / 100 : (data.billingCycle === 'YEARLY' ? finalYearlyTotal : finalMonthly),
         currency: 'BRL',
         paymentMethod: 'CREDIT_CARD',
@@ -332,39 +450,150 @@ export class PaymentsService {
     return { ...intent, subscriptionId: sub.id };
   }
 
-  /** Confirma o SetupIntent e define o método como padrão das renovações. */
-  async confirmSetupIntent(companyId: string, setupIntentId: string) {
+  /**
+   * Confirma o SetupIntent e define o cartão como padrão das renovações.
+   *
+   * Com `paymentId` (fluxo trial do checkout): a subscription com trial só
+   * é criada AGORA — o cartão foi validado pelo emissor (SetupIntent
+   * `succeeded`). Sem cartão válido, nada de assinatura/trial é ativado.
+   * Idempotente: reenvio (voltar da tela, retorno de 3DS) não duplica.
+   */
+  async confirmSetupIntent(companyId: string, setupIntentId: string, paymentId?: string) {
+    // ── Modo checkout trial: resolve o pagamento pendente ANTES ─────────
+    let payment: any = null;
+    if (paymentId) {
+      payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+      if (!payment) throw new NotFoundException('Pagamento não encontrado');
+      // Pagamento de OUTRA empresa: mesmo comportamento de não-existência
+      if (payment.companyId && payment.companyId !== companyId) {
+        throw new NotFoundException('Pagamento não encontrado');
+      }
+      const details = (payment.paymentDetails ?? {}) as Record<string, any>;
+      if (details.mode !== 'trial-setup' || details.setupIntentId !== setupIntentId) {
+        throw new BadRequestException('SetupIntent não corresponde ao pagamento informado.');
+      }
+      // Já ativado (duplo clique/retorno de 3DS): não cria outra subscription
+      if (payment.status === 'APPROVED' && details.stripeSubscriptionId) {
+        return { paymentId: payment.id, subscriptionId: details.stripeSubscriptionId, alreadyActivated: true };
+      }
+    }
+
     const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
-    if (!sub?.stripeCustomerId) {
+    const customerId = payment
+      ? ((payment.paymentDetails ?? {}) as any).stripeCustomerId
+      : sub?.stripeCustomerId;
+    if (!customerId) {
       throw new BadRequestException('Assinatura sem cliente de pagamento no Stripe.');
     }
 
     const setupIntent = await this.stripeService.retrieveSetupIntent(setupIntentId);
-    if (setupIntent.customer !== sub.stripeCustomerId) {
+    if (setupIntent.customer !== customerId) {
       throw new BadRequestException('SetupIntent não pertence à sua empresa.');
     }
+    // A validação REAL do cartão: o banco aprovou (ou recusou — neste caso o
+    // intent nunca chega a `succeeded` e o plano não ativa).
     if (setupIntent.status !== 'succeeded' || !setupIntent.payment_method) {
-      throw new BadRequestException('O cartão ainda não foi confirmado. Tente novamente.');
+      throw new BadRequestException(
+        'O cartão não foi aprovado pelo emissor. Use outro cartão para ativar o teste grátis.',
+      );
     }
 
-    await this.stripeService.setDefaultPaymentMethod(
-      sub.stripeCustomerId,
-      setupIntent.payment_method as string,
+    // payment_method vem EXPANDIDO (objeto completo) — id explícito
+    const pm = setupIntent.payment_method as Stripe.PaymentMethod;
+    const pmId = pm.id;
+
+    await this.stripeService.setDefaultPaymentMethod(customerId, pmId);
+
+    const snapshot = this.stripeService.buildPaymentMethodSnapshot(pm);
+
+    if (sub) {
+      await this.prisma.subscription.update({
+        where: { id: sub.id },
+        data: { paymentMethodSnapshot: snapshot as any },
+      });
+
+      await this.billingNotifications.paymentMethodUpdated(companyId, {
+        displayName: snapshot.displayName || 'novo método',
+        dedupKey: `pm-update:${pmId}`,
+      });
+    }
+
+    // Sem paymentId = troca de cartão pelo Meu Financeiro (assinatura já existe)
+    if (!payment) {
+      return { paymentMethod: snapshot };
+    }
+
+    // ── Ativação do trial: subscription nasce com o cartão validado ────
+    const details = (payment.paymentDetails ?? {}) as Record<string, any>;
+    const plan = await this.prisma.plan.findUnique({ where: { id: details.planId } });
+    if (!plan) throw new BadRequestException('Plano não encontrado.');
+
+    const intent = await this.stripeService.createSubscriptionIntent({
+      planName: plan.name,
+      planSlug: plan.slug,
+      stripePriceId: plan.stripePriceId,
+      monthlyPrice: (details.finalMonthly ?? plan.monthlyPrice ?? 0) as number,
+      yearlyTotal: (details.finalYearlyTotal ?? 0) as number,
+      billingCycle: details.billingCycle,
+      companyId,
+      userEmail: '',
+      trialDays: plan.trialDays,
+      couponCode: details.couponStripeId || undefined,
+      localCouponCode: details.couponCode,
+      stripeCustomerId: customerId,
+      defaultPaymentMethodId: pmId,
+      idempotencyKey: `sub-intent-${companyId}-${details.planId}-${details.billingCycle}-${details.couponCode ?? 'none'}-${setupIntentId}`,
+    });
+
+    const localSub = await this.upsertLocalSubscription({
+      companyId,
+      planSlug: plan.slug,
+      billingCycle: details.billingCycle,
+      stripeSubscriptionId: intent.stripeSubscriptionId,
+      stripeCustomerId: customerId,
+      couponId: details.couponId ?? undefined,
+    });
+    if (localSub) {
+      await this.prisma.subscription.update({
+        where: { id: localSub.id },
+        data: { paymentMethodSnapshot: snapshot as any },
+      });
+      await this.prisma.company.update({
+        where: { id: companyId },
+        data: { status: 'TRIALING', trialEndsAt: localSub.trialEndsAt ?? null },
+      });
+      await this.billingNotifications.subscriptionCreated(companyId, {
+        planName: plan.name,
+        billingCycle: details.billingCycle,
+        trialEndsAt: localSub.trialEndsAt ?? null,
+        dedupKey: `trial-setup:${setupIntentId}:created`,
+      });
+    }
+
+    await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: 'APPROVED',
+        amount: 0,
+        paidAt: new Date(),
+        subscriptionId: localSub?.id ?? undefined,
+        paymentDetails: {
+          ...(payment.paymentDetails as object),
+          stripeSubscriptionId: intent.stripeSubscriptionId,
+        },
+      },
+    });
+
+    this.logger.log(
+      `Trial ativado: cartão ${snapshot.displayName || pmId} validado — ` +
+        `subscription ${intent.stripeSubscriptionId} criada para company ${companyId}`,
     );
 
-    const pm = setupIntent.payment_method as Stripe.PaymentMethod;
-    const snapshot = this.stripeService.buildPaymentMethodSnapshot(pm);
-    await this.prisma.subscription.update({
-      where: { id: sub.id },
-      data: { paymentMethodSnapshot: snapshot as any },
-    });
-
-    await this.billingNotifications.paymentMethodUpdated(companyId, {
-      displayName: snapshot.displayName || 'novo método',
-      dedupKey: `pm-update:${pm.id}`,
-    });
-
-    return { paymentMethod: snapshot };
+    return {
+      paymentId: payment.id,
+      subscriptionId: intent.stripeSubscriptionId,
+      alreadyActivated: false,
+    };
   }
 
   /** Método de pagamento atual da assinatura (snapshot local). */
@@ -554,6 +783,7 @@ export class PaymentsService {
         if (updated.count === 0) {
           await this.prisma.payment.create({
             data: {
+              companyId: pi.metadata?.companyId ?? undefined,
               amount,
               currency: 'BRL',
               paymentMethod: this.methodEnum(pi.payment_method_types),
@@ -957,6 +1187,7 @@ export class PaymentsService {
     if (!existingAttempt) {
       await this.prisma.payment.create({
         data: {
+          companyId: sub.companyId,
           subscriptionId: sub.id,
           amount,
           currency: 'BRL',
@@ -1245,6 +1476,7 @@ export class PaymentsService {
       if (!alreadyRecorded) {
         await this.prisma.payment.create({
           data: {
+            companyId: sub.companyId,
             subscriptionId: sub.id,
             amount,
             currency: 'BRL',
@@ -1538,6 +1770,7 @@ export class PaymentsService {
 
     const payment = await this.prisma.payment.create({
       data: {
+        companyId,
         subscriptionId: sub.id,
         amount: invoice.amount,
         currency: 'BRL',

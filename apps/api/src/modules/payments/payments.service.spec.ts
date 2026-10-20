@@ -87,6 +87,7 @@ describe('PaymentsService — webhooks', () => {
               updateMany: jest.fn().mockResolvedValue({ count: 1 }),
               update: jest.fn().mockResolvedValue({ id: 'pay-1' }),
               findFirst: jest.fn().mockResolvedValue(null),
+              findUnique: jest.fn().mockResolvedValue(null),
               create: jest.fn().mockResolvedValue({ id: 'pay-1' }),
             },
             plan: { findUnique: jest.fn().mockResolvedValue(plan) },
@@ -129,6 +130,19 @@ describe('PaymentsService — webhooks', () => {
             constructWebhookEvent: jest.fn(),
             createSeatPrice: jest.fn(),
             updateSubscriptionItems: jest.fn(),
+            ensureCustomer: jest.fn().mockResolvedValue('cus_trial'),
+            createTrialSetupIntent: jest.fn(),
+            retrieveSetupIntent: jest.fn(),
+            setDefaultPaymentMethod: jest.fn().mockResolvedValue({}),
+            buildPaymentMethodSnapshot: jest.fn().mockImplementation((pm: any) => ({
+              brand: pm?.card?.brand ?? 'visa',
+              last4: pm?.card?.last4 ?? '4242',
+              displayName: 'VISA •••• 4242 (12/28)',
+              expMonth: 12,
+              expYear: 2028,
+            })),
+            createSubscriptionIntent: jest.fn(),
+            retrievePaymentIntent: jest.fn(),
           },
         },
         { provide: ConfigService, useValue: { get: jest.fn(() => ''), config: { nodeEnv: 'test' } } },
@@ -757,6 +771,187 @@ describe('PaymentsService — webhooks', () => {
         data: { seatsQuantity: 3, stripeSeatPriceYearly: 'price_seat_year' },
       });
       expect(result).toEqual({ changed: true, seats: 3 });
+    });
+  });
+
+  describe('trial com cartão validado (SetupIntent ANTES da subscription)', () => {
+    beforeEach(() => {
+      prisma.plan.findUnique.mockResolvedValue(plan);
+      prisma.company.findUnique.mockResolvedValue({
+        id: 'company-1',
+        name: 'Empresa Teste',
+        email: 'empresa@email.com',
+        ownerId: 'owner-1',
+        users: [],
+      });
+      prisma.subscription.findFirst.mockResolvedValue(null);
+      prisma.coupon.findUnique.mockResolvedValue(null);
+    });
+
+    const trialPayment = {
+      id: 'pay-trial',
+      amount: 0,
+      status: 'PENDING',
+      paymentDetails: {
+        mode: 'trial-setup',
+        planId: 'plan-pro',
+        planName: 'PRO',
+        planSlug: 'pro',
+        billingCycle: 'MONTHLY',
+        couponId: null,
+        couponStripeId: null,
+        finalMonthly: 129,
+        finalYearlyTotal: 1032,
+        setupIntentId: 'seti_trial',
+        stripeCustomerId: 'cus_trial',
+      },
+    };
+
+    const setupSucceeded = {
+      id: 'seti_trial',
+      customer: 'cus_trial',
+      status: 'succeeded',
+      payment_method: {
+        id: 'pm_1',
+        card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2028 },
+      },
+    };
+
+    it('createSubscriptionIntent no trial: cria SetupIntent e NÃO cria subscription no Stripe', async () => {
+      stripe.createTrialSetupIntent.mockResolvedValue({
+        setupIntentId: 'seti_trial',
+        clientSecret: 'seti_secret',
+      });
+      prisma.payment.create.mockResolvedValue({ id: 'pay-trial' });
+
+      const result = await service.createSubscriptionIntent('company-1', {
+        planId: 'plan-pro',
+        billingCycle: 'MONTHLY',
+      });
+
+      // A subscription só nasce DEPOIS do cartão validado
+      expect(stripe.createSubscriptionIntent).not.toHaveBeenCalled();
+      expect(stripe.createTrialSetupIntent).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: 'cus_trial', planId: 'plan-pro' }),
+      );
+      expect(prisma.payment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          amount: 0,
+          status: 'PENDING',
+          paymentDetails: expect.objectContaining({
+            mode: 'trial-setup',
+            setupIntentId: 'seti_trial',
+            stripeCustomerId: 'cus_trial',
+          }),
+        }),
+      });
+      expect(result.setupIntentClientSecret).toBe('seti_secret');
+      expect(result.requiresPayment).toBe(false);
+    });
+
+    it('cartão NÃO validado (SI requires_payment_method): rejeita e nada ativa', async () => {
+      prisma.payment.findUnique.mockResolvedValue(trialPayment);
+      stripe.retrieveSetupIntent.mockResolvedValue({
+        ...setupSucceeded,
+        status: 'requires_payment_method',
+        payment_method: null,
+      });
+
+      await expect(
+        service.confirmSetupIntent('company-1', 'seti_trial', 'pay-trial'),
+      ).rejects.toThrow('não foi aprovado pelo emissor');
+
+      expect(stripe.setDefaultPaymentMethod).not.toHaveBeenCalled();
+      expect(stripe.createSubscriptionIntent).not.toHaveBeenCalled();
+      expect(prisma.payment.update).not.toHaveBeenCalled();
+    });
+
+    it('cartão validado (SI succeeded): subscription nasce com cartão padrão e trial ativo', async () => {
+      prisma.payment.findUnique.mockResolvedValue(trialPayment);
+      prisma.payment.update.mockResolvedValue({ id: 'pay-trial' });
+      stripe.retrieveSetupIntent.mockResolvedValue(setupSucceeded);
+      stripe.createSubscriptionIntent.mockResolvedValue({
+        stripeSubscriptionId: 'sub_stripe_trial',
+        stripeCustomerId: 'cus_trial',
+        clientSecret: null,
+        paymentIntentId: null,
+        requiresPayment: false,
+        amountCents: 0,
+      });
+
+      const result = await service.confirmSetupIntent('company-1', 'seti_trial', 'pay-trial');
+
+      // Cartão vira padrão; subscription nasce COM o cartão + trial
+      expect(stripe.setDefaultPaymentMethod).toHaveBeenCalledWith('cus_trial', 'pm_1');
+      expect(stripe.createSubscriptionIntent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          trialDays: 7,
+          defaultPaymentMethodId: 'pm_1',
+          stripeCustomerId: 'cus_trial',
+          idempotencyKey: expect.stringContaining('seti_trial'),
+        }),
+      );
+      // Local: subscription TRIALING, empresa TRIALING, payment APPROVED
+      expect(prisma.subscription.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          companyId: 'company-1',
+          status: 'TRIALING',
+          stripeSubscriptionId: 'sub_stripe_trial',
+        }),
+      });
+      expect(prisma.company.update).toHaveBeenCalledWith({
+        where: { id: 'company-1' },
+        data: expect.objectContaining({ status: 'TRIALING' }),
+      });
+      expect(prisma.payment.update).toHaveBeenCalledWith({
+        where: { id: 'pay-trial' },
+        data: expect.objectContaining({
+          status: 'APPROVED',
+          amount: 0,
+          paymentDetails: expect.objectContaining({ stripeSubscriptionId: 'sub_stripe_trial' }),
+        }),
+      });
+      expect(result.alreadyActivated).toBe(false);
+    });
+
+    it('reenvio (3DS/duplo clique) é idempotente: payment APPROVED não cria outra subscription', async () => {
+      prisma.payment.findUnique.mockResolvedValue({
+        ...trialPayment,
+        status: 'APPROVED',
+        paymentDetails: { ...trialPayment.paymentDetails, stripeSubscriptionId: 'sub_stripe_trial' },
+      });
+
+      const result = await service.confirmSetupIntent('company-1', 'seti_trial', 'pay-trial');
+
+      expect(result.alreadyActivated).toBe(true);
+      expect(stripe.createSubscriptionIntent).not.toHaveBeenCalled();
+      expect(prisma.payment.update).not.toHaveBeenCalled();
+    });
+
+    it('SetupIntent de outro customer é rejeitado', async () => {
+      prisma.payment.findUnique.mockResolvedValue(trialPayment);
+      stripe.retrieveSetupIntent.mockResolvedValue({
+        ...setupSucceeded,
+        customer: 'cus_outro',
+      });
+
+      await expect(
+        service.confirmSetupIntent('company-1', 'seti_trial', 'pay-trial'),
+      ).rejects.toThrow('não pertence à sua empresa');
+    });
+
+    it('troca de cartão (sem paymentId) segue só atualizando o método padrão', async () => {
+      prisma.subscription.findFirst.mockResolvedValue({
+        id: 'sub-1',
+        stripeCustomerId: 'cus_trial',
+      });
+      stripe.retrieveSetupIntent.mockResolvedValue(setupSucceeded);
+
+      const result = await service.confirmSetupIntent('company-1', 'seti_trial');
+
+      expect(result.paymentMethod?.displayName).toBe('VISA •••• 4242 (12/28)');
+      expect(stripe.createSubscriptionIntent).not.toHaveBeenCalled(); // sem ativação de trial
+      expect(prisma.payment.update).not.toHaveBeenCalled();
     });
   });
 });
