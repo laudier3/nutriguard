@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { StripeService } from '../payments/stripe.service';
+import {
+  SEAT_UNIT_PRICE_MONTHLY_CENTS,
+  SEAT_UNIT_PRICE_YEARLY_CENTS,
+} from '../payments/payments.service';
 import { MailService } from '../../common/services/mail.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { ConfigService } from '../../config/config.service';
@@ -108,7 +112,7 @@ export class SubscriptionsService {
   // pagamento (backdoor de plano grátis). Assinatura só nasce via checkout
   // Stripe confirmado pelos webhooks (payments.service.handleCheckoutCompleted).
 
-  async cancelSubscription(companyId: string, reason?: string) {
+  async cancelSubscription(companyId: string, reason?: string, userId?: string) {
     const sub = await this.getCurrentSubscription(companyId);
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
 
@@ -123,7 +127,7 @@ export class SubscriptionsService {
       }
     }
 
-    return this.prisma.subscription.update({
+    const updated = await this.prisma.subscription.update({
       where: { id: sub.id },
       data: {
         cancelAtPeriodEnd: true,
@@ -132,9 +136,22 @@ export class SubscriptionsService {
         cancelledAt: sub.status === 'TRIALING' ? new Date() : undefined,
       },
     });
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId: userId ?? null,
+        companyId,
+        action: 'subscription.cancel',
+        resource: 'Subscription',
+        resourceId: sub.id,
+        changes: { reason: reason ?? null },
+      },
+    });
+
+    return updated;
   }
 
-  async reactivateSubscription(companyId: string) {
+  async reactivateSubscription(companyId: string, userId?: string) {
     if (!companyId) throw new BadRequestException('Company ID is required');
     const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
     if (!sub) throw new NotFoundException('Assinatura não encontrada');
@@ -153,10 +170,23 @@ export class SubscriptionsService {
       }
     }
 
-    return this.prisma.subscription.update({
+    const updated = await this.prisma.subscription.update({
       where: { id: sub.id },
       data: { cancelAtPeriodEnd: false, status: 'ACTIVE', cancellationReason: null },
     });
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId: userId ?? null,
+        companyId,
+        action: 'subscription.reactivate',
+        resource: 'Subscription',
+        resourceId: sub.id,
+        changes: { status: 'ACTIVE' },
+      },
+    });
+
+    return updated;
   }
 
   // ===================================================================
@@ -269,7 +299,66 @@ export class SubscriptionsService {
       }
     }
 
-    await this.prisma.subscription.update({ where: { companyId }, data: { planId: newPlanId } });
+    // Sincroniza a cobrança no Stripe ANTES de gravar localmente: troca o item
+    // de plano da subscription (proration no Stripe) para as RENOVAÇÕES
+    // cobrarem o preço novo. Plano sem preço (FREE) agenda o cancelamento da
+    // assinatura para o fim do período pago.
+    if (sub.stripeSubscriptionId && this.stripeService) {
+      const hasPrice = newPlan.monthlyPrice != null && newPlan.monthlyPrice > 0;
+      try {
+        if (hasPrice) {
+          const unitAmount =
+            sub.billingCycle === 'YEARLY'
+              ? (newPlan.yearlyPrice ?? newPlan.monthlyPrice! * 0.8) * 12
+              : newPlan.monthlyPrice!;
+          await this.stripeService.updateSubscriptionPlanPrice({
+            stripeSubscriptionId: sub.stripeSubscriptionId,
+            priceId: newPlan.stripePriceId,
+            planSlug: newPlan.slug,
+            planName: newPlan.name,
+            unitAmount,
+            billingCycle: sub.billingCycle,
+            idempotencyKey: `plan-change-${sub.id}-${newPlan.id}`,
+          });
+        } else {
+          await this.stripeService.scheduleSubscriptionCancellation(sub.stripeSubscriptionId);
+        }
+      } catch (err: any) {
+        this.logger.error(`Falha ao sincronizar troca de plano no Stripe: ${err?.message || err}`);
+        throw new BadRequestException(
+          'Não foi possível atualizar a cobrança no provedor de pagamento. Tente novamente em instantes.',
+        );
+      }
+    }
+
+    await this.prisma.subscription.update({
+      where: { companyId },
+      data: {
+        planId: newPlanId,
+        // Downgrade para plano sem cobrança: a assinatura encerra no fim do
+        // período já pago (cancelAtPeriodEnd reflete o agendamento no Stripe)
+        ...(newPlan.monthlyPrice == null || newPlan.monthlyPrice === 0
+          ? { cancelAtPeriodEnd: true }
+          : {}),
+      },
+    });
+
+    // Histórico de mudanças (exibido em Meu Financeiro > Assinatura)
+    await this.prisma.auditLog.create({
+      data: {
+        userId: userId ?? null,
+        companyId,
+        action: 'subscription.plan_change',
+        resource: 'Subscription',
+        resourceId: sub.id,
+        changes: {
+          before: oldPlan.name,
+          after: newPlan.name,
+          direction,
+          billingCycle: sub.billingCycle,
+        },
+      },
+    });
 
     // Confirmação por email
     await this.sendPlanEmail(companyId, newPlan.name, sub.billingCycle, oldPlan.name);
@@ -351,5 +440,444 @@ export class SubscriptionsService {
     const invoice = await this.prisma.invoice.findFirst({ where: { id, ...this.cw(companyId) }, include: { payments: true } });
     if (!invoice) throw new NotFoundException('Fatura não encontrada');
     return invoice;
+  }
+
+  // ===================================================================
+  // FINANCEIRO (resumo, transações, faturas, detalhes da assinatura)
+  // ===================================================================
+
+  /** Início do dia atual em America/Sao_Paulo, expresso em UTC. */
+  private startOfSaoPauloDay(date: Date = new Date()): Date {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    return new Date(Date.UTC(get('year'), get('month') - 1, get('day')));
+  }
+
+  /** Início do mês atual em America/Sao_Paulo (UTC). */
+  private saoPauloMonthStart(date: Date = new Date()): Date {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(date);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    return new Date(Date.UTC(get('year'), get('month') - 1, 1));
+  }
+
+  /** Início do ano atual em America/Sao_Paulo (UTC). */
+  private saoPauloYearStart(date: Date = new Date()): Date {
+    const year = Number(
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric' })
+        .format(date),
+    );
+    return new Date(Date.UTC(year, 0, 1));
+  }
+
+  /**
+   * Valor da próxima renovação: plano + assentos extras, conforme o ciclo.
+   * (Mesma fórmula do agendador de lembretes — preço dos assentos em
+   * payments.service SEAT_UNIT_PRICE_*.)
+   */
+  private renewalAmountOf(sub: {
+    billingCycle: string;
+    seatsQuantity: number;
+    plan: { monthlyPrice: number | null; yearlyPrice: number | null };
+  }): number {
+    const yearly = sub.billingCycle === 'YEARLY';
+    const base = yearly
+      ? (sub.plan.yearlyPrice ?? (sub.plan.monthlyPrice ?? 0) * 0.8) * 12
+      : sub.plan.monthlyPrice ?? 0;
+    const seats =
+      sub.seatsQuantity > 0
+        ? sub.seatsQuantity * (yearly ? SEAT_UNIT_PRICE_YEARLY_CENTS / 100 : SEAT_UNIT_PRICE_MONTHLY_CENTS / 100)
+        : 0;
+    return Math.round((base + seats) * 100) / 100;
+  }
+
+  /**
+   * Cartões do resumo financeiro (dados reais do banco):
+   * total pago (histórico), pago no mês, faturas em aberto, em atraso,
+   * próxima cobrança e status da assinatura.
+   */
+  async getFinanceSummary(companyId: string) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+
+    const monthStart = this.saoPauloMonthStart();
+    const today = this.startOfSaoPauloDay();
+
+    // Pagamentos aprovados SEM fatura vinculada (legado Mercado Pago e
+    // cobranças avulsas sem invoice) somam junto das faturas pagas — sem
+    // contar duas vezes os que já estão ligados a uma fatura.
+    const [paidAgg, paidMonthAgg, noInvoiceAgg, noInvoiceMonthAgg, openAgg, overdueAgg, openCount, overdueCount] =
+      await Promise.all([
+        this.prisma.invoice.aggregate({ where: { companyId, status: 'PAID' }, _sum: { amount: true } }),
+        this.prisma.invoice.aggregate({
+          where: { companyId, status: 'PAID', paidAt: { gte: monthStart } },
+          _sum: { amount: true },
+        }),
+        this.prisma.payment.aggregate({
+          where: { status: 'APPROVED', invoiceId: null, subscription: { companyId } },
+          _sum: { amount: true },
+        }),
+        this.prisma.payment.aggregate({
+          where: {
+            status: 'APPROVED',
+            invoiceId: null,
+            paidAt: { gte: monthStart },
+            subscription: { companyId },
+          },
+          _sum: { amount: true },
+        }),
+        this.prisma.invoice.aggregate({ where: { companyId, status: 'PENDING' }, _sum: { amount: true } }),
+        this.prisma.invoice.aggregate({
+          where: { companyId, status: 'PENDING', dueDate: { lt: today } },
+          _sum: { amount: true },
+        }),
+        this.prisma.invoice.count({ where: { companyId, status: 'PENDING' } }),
+        this.prisma.invoice.count({ where: { companyId, status: 'PENDING', dueDate: { lt: today } } }),
+      ]);
+
+    // Próxima cobrança: fatura real emitida quando existe; senão, PREVISÃO
+    // baseada no período da assinatura (nunca tratada como fatura emitida).
+    let nextCharge: Record<string, any> | null = null;
+    if (sub && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status) && !sub.cancelAtPeriodEnd) {
+      const pendingInvoice = await this.prisma.invoice.findFirst({
+        where: { companyId, status: 'PENDING' },
+        orderBy: { dueDate: 'asc' },
+      });
+      if (pendingInvoice) {
+        nextCharge = {
+          predicted: false,
+          amount: pendingInvoice.amount,
+          dueDate: pendingInvoice.dueDate,
+          planName: sub.plan?.name ?? null,
+          invoiceId: pendingInvoice.id,
+        };
+      } else {
+        const dueDate =
+          sub.status === 'TRIALING' && sub.trialEndsAt ? sub.trialEndsAt : sub.currentPeriodEnd;
+        if (dueDate && dueDate > new Date() && sub.plan) {
+          nextCharge = {
+            predicted: true,
+            amount: this.renewalAmountOf({
+              billingCycle: sub.billingCycle,
+              seatsQuantity: sub.seatsQuantity,
+              plan: sub.plan,
+            }),
+            dueDate,
+            planName: sub.plan.name,
+            billingCycle: sub.billingCycle,
+          };
+        }
+      }
+    }
+
+    return {
+      totalPaid: (paidAgg._sum.amount ?? 0) + (noInvoiceAgg._sum.amount ?? 0),
+      paidThisMonth: (paidMonthAgg._sum.amount ?? 0) + (noInvoiceMonthAgg._sum.amount ?? 0),
+      openTotal: openAgg._sum.amount ?? 0,
+      overdueTotal: overdueAgg._sum.amount ?? 0,
+      openCount,
+      overdueCount,
+      nextCharge,
+      subscription: sub
+        ? {
+            id: sub.id,
+            status: sub.status,
+            planName: sub.plan?.name ?? null,
+            billingCycle: sub.billingCycle,
+            cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+            currentPeriodEnd: sub.currentPeriodEnd,
+            trialEndsAt: sub.trialEndsAt,
+            paymentMethod: sub.paymentMethodSnapshot ?? null,
+          }
+        : null,
+    };
+  }
+
+  private transactionPeriodFilter(period?: string): { gte: Date } | null {
+    const now = new Date();
+    switch (period) {
+      case '30d':
+        return { gte: new Date(now.getTime() - 30 * 86400000) };
+      case 'month':
+        return { gte: this.saoPauloMonthStart(now) };
+      case 'year':
+        return { gte: this.saoPauloYearStart(now) };
+      default:
+        return null;
+    }
+  }
+
+  private paymentDescription(p: {
+    paymentDetails?: any;
+    status: string;
+  }): string {
+    const d = (p.paymentDetails ?? {}) as Record<string, any>;
+    if (p.status === 'REFUNDED') return 'Reembolso de pagamento';
+    if (d.kind === 'invoice-retry' || d.kind === 'awaiting-provider') return 'Regularização de fatura';
+    if (d.billingReason === 'subscription_create') return 'Assinatura de plano';
+    if (d.billingReason === 'subscription_cycle') return 'Renovação de assinatura';
+    return 'Pagamento de assinatura';
+  }
+
+  /**
+   * Histórico de transações unificado (pagamentos + reembolsos) com filtros
+   * de período/método/status e paginação. Nunca vaza dados de outras empresas:
+   * tudo filtrado por companyId via subscription OU fatura vinculada.
+   */
+  async getFinanceTransactions(
+    companyId: string,
+    query: {
+      period?: string;
+      method?: string;
+      status?: string;
+      page?: string;
+      pageSize?: string;
+    },
+  ) {
+    const page = Math.max(1, parseInt(query.page || '1', 10) || 1);
+    const pageSize = Math.min(50, Math.max(1, parseInt(query.pageSize || '20', 10) || 20));
+
+    const methodMap: Record<string, string> = {
+      card: 'CREDIT_CARD',
+      pix: 'PIX',
+      boleto: 'BOLETO',
+    };
+
+    const conditions: any[] = [
+      { OR: [{ subscription: { companyId } }, { invoice: { companyId } }] },
+    ];
+    if (query.status && query.status !== 'all') conditions.push({ status: query.status.toUpperCase() });
+    if (query.method && methodMap[query.method]) conditions.push({ paymentMethod: methodMap[query.method] });
+    const periodFilter = this.transactionPeriodFilter(query.period);
+    if (periodFilter) conditions.push({ createdAt: periodFilter });
+
+    const where = conditions.length > 1 ? { AND: conditions } : conditions[0];
+
+    const [items, total] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          invoice: { select: { id: true, number: true, hostedInvoiceUrl: true, pdfUrl: true, status: true } },
+          subscription: { select: { plan: { select: { name: true } } } },
+        },
+      }),
+      this.prisma.payment.count({ where }),
+    ]);
+
+    return {
+      items: items.map((p) => ({
+        id: p.id,
+        date: p.paidAt ?? p.createdAt,
+        description: this.paymentDescription(p as any),
+        amount: p.amount,
+        method: p.paymentMethod,
+        status: p.status,
+        invoiceNumber: p.invoice?.number ?? null,
+        invoiceUrl: p.invoice?.hostedInvoiceUrl ?? p.invoice?.pdfUrl ?? null,
+        planName: p.subscription?.plan?.name ?? null,
+        refunded: p.status === 'REFUNDED',
+        refundAmount: p.refundAmount ?? null,
+      })),
+      pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+    };
+  }
+
+  /** Faturas pagas (preservadas mesmo após cancelamento) com comprovante. */
+  async getPaidInvoices(companyId: string) {
+    const invoices = await this.prisma.invoice.findMany({
+      where: { companyId, status: 'PAID' },
+      orderBy: { paidAt: 'desc' },
+      include: {
+        payments: { select: { id: true, paymentMethod: true, status: true, amount: true } },
+      },
+    });
+    return invoices.map((inv) => ({
+      id: inv.id,
+      number: inv.number,
+      amount: inv.amount,
+      issuedAt: inv.createdAt,
+      paidAt: inv.paidAt,
+      method: inv.payments.find((p) => p.status === 'APPROVED')?.paymentMethod ?? null,
+      pdfUrl: inv.pdfUrl ?? inv.hostedInvoiceUrl ?? null,
+      description:
+        ((inv.paymentDetails as any)?.billingReason === 'subscription_cycle'
+          ? 'Renovação de assinatura'
+          : 'Assinatura de plano') as string,
+    }));
+  }
+
+  /**
+   * Próximas cobranças: faturas PENDING reais + a PREVISÃO da próxima
+   * renovação quando ainda não há fatura emitida (marcada predicted: true —
+   * nunca exibida como fatura).
+   */
+  async getOpenInvoices(companyId: string) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+    const open = await this.prisma.invoice.findMany({
+      where: { companyId, status: 'PENDING' },
+      orderBy: { dueDate: 'asc' },
+      include: {
+        payments: { select: { id: true, status: true } },
+        subscription: { select: { plan: { select: { name: true } } } },
+      },
+    });
+
+    const today = this.startOfSaoPauloDay();
+    const items = open.map((inv) => {
+      const inProgress = inv.payments.some((p) => ['IN_PROCESS', 'AUTHORIZED'].includes(p.status));
+      const details = (inv.paymentDetails ?? {}) as Record<string, any>;
+      return {
+        id: inv.id,
+        number: inv.number,
+        amount: inv.amount,
+        dueDate: inv.dueDate,
+        planName: inv.subscription?.plan?.name ?? null,
+        overdue: inv.dueDate < today,
+        inProgress,
+        retryable: !!inv.stripeInvoiceId && !inProgress,
+        hostedInvoiceUrl: inv.hostedInvoiceUrl ?? null,
+        pix: details.pix ?? null,
+        boleto: details.boleto ?? null,
+        predicted: false,
+      };
+    });
+
+    // Previsão da próxima cobrança quando ainda não há fatura emitida
+    let predicted: Record<string, any> | null = null;
+    if (
+      sub &&
+      ['TRIALING', 'ACTIVE'].includes(sub.status) &&
+      !sub.cancelAtPeriodEnd &&
+      open.length === 0 &&
+      sub.plan
+    ) {
+      const dueDate =
+        sub.status === 'TRIALING' && sub.trialEndsAt ? sub.trialEndsAt : sub.currentPeriodEnd;
+      if (dueDate && dueDate > new Date()) {
+        predicted = {
+          predicted: true,
+          amount: this.renewalAmountOf({
+            billingCycle: sub.billingCycle,
+            seatsQuantity: sub.seatsQuantity,
+            plan: sub.plan,
+          }),
+          dueDate,
+          planName: sub.plan.name,
+          billingCycle: sub.billingCycle,
+        };
+      }
+    }
+
+    return { items, predicted };
+  }
+
+  /** Faturas em atraso com dias de atraso e instruções de regularização. */
+  async getOverdueInvoices(companyId: string) {
+    const today = this.startOfSaoPauloDay();
+    const invoices = await this.prisma.invoice.findMany({
+      where: { companyId, status: 'PENDING', dueDate: { lt: today } },
+      orderBy: { dueDate: 'asc' },
+      include: {
+        payments: { select: { id: true, status: true } },
+        subscription: { select: { plan: { select: { name: true } } } },
+      },
+    });
+
+    return invoices.map((inv) => {
+      const inProgress = inv.payments.some((p) => ['IN_PROCESS', 'AUTHORIZED'].includes(p.status));
+      const details = (inv.paymentDetails ?? {}) as Record<string, any>;
+      const dueDay = new Date(
+        Date.UTC(inv.dueDate.getUTCFullYear(), inv.dueDate.getUTCMonth(), inv.dueDate.getUTCDate()),
+      );
+      return {
+        id: inv.id,
+        number: inv.number,
+        amount: inv.amount,
+        dueDate: inv.dueDate,
+        daysLate: Math.max(1, Math.round((today.getTime() - dueDay.getTime()) / 86400000)),
+        planName: inv.subscription?.plan?.name ?? null,
+        status: 'overdue',
+        inProgress,
+        retryable: !!inv.stripeInvoiceId && !inProgress,
+        hostedInvoiceUrl: inv.hostedInvoiceUrl ?? null,
+        pix: details.pix ?? null,
+        boleto: details.boleto ?? null,
+        instructions:
+          'Para regularizar, clique em "Regularizar" e escolha o método de pagamento. ' +
+          'O acesso pode ser suspenso enquanto a fatura estiver em aberto.',
+      };
+    });
+  }
+
+  /**
+   * Detalhes da assinatura para "Meu Financeiro": plano, valores, período,
+   * método de pagamento, status e histórico de mudanças (AuditLog).
+   */
+  async getSubscriptionDetails(companyId: string) {
+    const sub = await this.prisma.subscription.findFirst({
+      where: { companyId },
+      include: { plan: true },
+    });
+    if (!sub) return null;
+
+    const history = await this.prisma.auditLog.findMany({
+      where: { companyId, resource: 'Subscription' },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+
+    const dueDate =
+      sub.status === 'TRIALING' && sub.trialEndsAt ? sub.trialEndsAt : sub.currentPeriodEnd;
+    const nextRenewal =
+      sub.plan && dueDate && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status) && !sub.cancelAtPeriodEnd
+        ? {
+            predicted: true,
+            amount: this.renewalAmountOf({
+              billingCycle: sub.billingCycle,
+              seatsQuantity: sub.seatsQuantity,
+              plan: sub.plan,
+            }),
+            dueDate,
+          }
+        : null;
+
+    return {
+      id: sub.id,
+      plan: sub.plan ? { id: sub.plan.id, name: sub.plan.name, slug: sub.plan.slug } : null,
+      status: sub.status,
+      billingCycle: sub.billingCycle,
+      monthlyValue: sub.plan?.monthlyPrice ?? null,
+      yearlyValue: sub.plan ? (sub.plan.yearlyPrice ?? (sub.plan.monthlyPrice ?? 0) * 0.8) * 12 : null,
+      startDate: sub.currentPeriodStart,
+      currentPeriodEnd: sub.currentPeriodEnd,
+      trialEndsAt: sub.trialEndsAt,
+      cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+      cancelledAt: sub.cancelledAt,
+      paymentMethod: sub.paymentMethodSnapshot ?? null,
+      seatsQuantity: sub.seatsQuantity,
+      seatsUnitPrice: sub.billingCycle === 'YEARLY' ? SEAT_UNIT_PRICE_YEARLY_CENTS / 100 : SEAT_UNIT_PRICE_MONTHLY_CENTS / 100,
+      nextRenewal,
+      changeHistory: history.map((h) => ({
+        action: h.action,
+        changes: h.changes,
+        at: h.createdAt,
+      })),
+    };
   }
 }

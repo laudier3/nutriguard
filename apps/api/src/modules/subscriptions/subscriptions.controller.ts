@@ -4,7 +4,6 @@ import { SubscriptionsService } from './subscriptions.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { CurrentCompanyId, CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Subscriptions')
@@ -41,12 +40,29 @@ export class SubscriptionsController {
   @Post('cancel')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
-  async cancel(@CurrentCompanyId() cId: string, @Body('reason') reason?: string) { return this.svc.cancelSubscription(cId, reason); }
+  async cancel(
+    @CurrentCompanyId() cId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body('reason') reason?: string,
+  ) { return this.svc.cancelSubscription(cId, reason, user?.sub); }
 
   @Post('reactivate')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
-  async reactivate(@CurrentCompanyId() cId: string) { return this.svc.reactivateSubscription(cId); }
+  async reactivate(
+    @CurrentCompanyId() cId: string,
+    @CurrentUser() user: JwtPayload,
+  ) { return this.svc.reactivateSubscription(cId, user?.sub); }
+
+  @Post('change-plan')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Trocar de plano (upgrade/downgrade) com sincronização do preço no Stripe' })
+  async changePlan(
+    @CurrentCompanyId() cId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body('planId') planId: string,
+  ) { return this.svc.changePlan(cId, planId, user?.sub); }
 
   @Patch('upgrade')
   @ApiBearerAuth()
@@ -76,6 +92,49 @@ export class SubscriptionsController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   async getInvoice(@Param('id') id: string, @CurrentCompanyId() cId: string) { return this.svc.getInvoiceById(id, cId); }
+
+  // ===================================================================
+  // FINANCEIRO (Meu Financeiro do cliente)
+  // ===================================================================
+
+  @Get('finance/summary')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Resumo financeiro (total pago, mês, em aberto, atraso, próxima cobrança)' })
+  async getFinanceSummary(@CurrentCompanyId() cId: string) { return this.svc.getFinanceSummary(cId); }
+
+  @Get('finance/transactions')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Histórico de transações com filtros e paginação' })
+  async getFinanceTransactions(
+    @CurrentCompanyId() cId: string,
+    @Query() query: any,
+  ) { return this.svc.getFinanceTransactions(cId, query); }
+
+  @Get('finance/invoices/paid')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Faturas pagas (com comprovante/PDF)' })
+  async getPaidInvoices(@CurrentCompanyId() cId: string) { return this.svc.getPaidInvoices(cId); }
+
+  @Get('finance/invoices/open')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Próximas cobranças: faturas em aberto + previsão da próxima renovação' })
+  async getOpenInvoices(@CurrentCompanyId() cId: string) { return this.svc.getOpenInvoices(cId); }
+
+  @Get('finance/invoices/overdue')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Faturas em atraso com instruções de regularização' })
+  async getOverdueInvoices(@CurrentCompanyId() cId: string) { return this.svc.getOverdueInvoices(cId); }
+
+  @Get('finance/details')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Detalhes da assinatura: plano, valores, método de pagamento e histórico de mudanças' })
+  async getSubscriptionDetails(@CurrentCompanyId() cId: string) { return this.svc.getSubscriptionDetails(cId); }
 
   @Get('usage')
   @ApiBearerAuth()

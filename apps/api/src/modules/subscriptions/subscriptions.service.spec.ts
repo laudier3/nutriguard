@@ -68,6 +68,8 @@ describe('SubscriptionsService', () => {
             recipe: { count: jest.fn() },
             clientFile: { aggregate: jest.fn() },
             inspectionAttachment: { aggregate: jest.fn() },
+            auditLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
+            payment: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
           },
         },
         {
@@ -88,7 +90,12 @@ describe('SubscriptionsService', () => {
         },
         {
           provide: StripeService,
-          useValue: { cancelSubscription: jest.fn() },
+          useValue: {
+            cancelSubscription: jest.fn(),
+            uncancelSubscription: jest.fn(),
+            updateSubscriptionPlanPrice: jest.fn().mockResolvedValue({}),
+            scheduleSubscriptionCancellation: jest.fn().mockResolvedValue({}),
+          },
         },
       ],
     }).compile();
