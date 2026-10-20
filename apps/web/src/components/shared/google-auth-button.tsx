@@ -1,21 +1,26 @@
 'use client';
 
-// Login com Google via OAuth de REDIRECT (authorization code):
+// Entrada/saída com Google via OAuth de REDIRECT (authorization code):
 // o clique leva o navegador para /api/v1/auth/google (proxy do Next/nginx),
 // que define o state anti-CSRF em cookie httpOnly e redireciona para o
 // consentimento do Google. O callback da API devolve os tokens ao frontend
 // via fragmento de URL (#payload=...), tratado em /login/google-handler.
 // Nada de JS do Google aqui — navegação pura de topo, sem popup e sem
 // depender de cookies de terceiros.
+//
+// O backend decide login × cadastro: se o email ainda não existe, a conta é
+// criada automaticamente (e-mail já verificado pelo Google), então o mesmo
+// botão serve para "Entrar com Google" e "Cadastrar com Google".
 
-export function GoogleLoginButton() {
+export function GoogleAuthButton({ label = 'Entrar com Google' }: { label?: string }) {
   return (
     <a
       href="/api/v1/auth/google"
+      aria-label={label}
       className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white text-sm font-medium text-[#1f1f1f] transition-colors hover:bg-[#f8f9fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <GoogleGIcon />
-      Entrar com Google
+      {label}
     </a>
   );
 }

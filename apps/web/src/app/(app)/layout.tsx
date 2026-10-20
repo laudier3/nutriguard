@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/shared/sidebar';
 import { Header } from '@/components/shared/header';
 import { TopLoader } from '@/components/shared/top-loader';
 import { PageLoading } from '@/components/shared/page-loading';
-import { UpgradePlanModal } from '@/components/shared/upgrade-plan-modal';
 import { NavigationProvider } from '@/stores/navigation-store';
 import { MobileSidebarContext } from '@/stores/mobile-sidebar-store';
 import { useAuth } from '@/stores/auth-store';
@@ -74,25 +73,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // ── Modal de upgrade ───────────────────────────────────────────────────
-  // Abre uma vez por sessão quando o usuário não tem plano pago
-  // (Free ou sem assinatura). SUPER_ADMIN fica de fora.
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const upgradeShownRef = useRef(false);
-  const needsUpgrade =
-    !!user &&
-    user.role !== 'SUPER_ADMIN' &&
-    user.role !== 'CLIENT' &&
-    user.companyId !== null &&
-    (!user.plan || user.plan.plan === 'FREE');
-
-  useEffect(() => {
-    if (needsUpgrade && !upgradeShownRef.current) {
-      upgradeShownRef.current = true;
-      setUpgradeOpen(true);
-    }
-  }, [needsUpgrade]);
-
   // Close sidebar on route change (mobile)
   useEffect(() => { setSidebarOpen(false); }, [pathname]);
 
@@ -131,11 +111,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <NavigationProvider>
         <TopLoader />
         <PageLoading />
-        {/* Convite de upgrade para quem está no Free / sem plano */}
-        <UpgradePlanModal
-          open={upgradeOpen}
-          onClose={() => setUpgradeOpen(false)}
-        />
         <div className="flex min-h-screen">
           {/* Desktop sidebar */}
           <aside className="hidden lg:block flex-shrink-0">

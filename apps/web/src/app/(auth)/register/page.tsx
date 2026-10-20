@@ -10,6 +10,7 @@ import { motion } from 'framer-motion';
 import { Mail, Lock, User, Building2, ArrowRight, ChefHat, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import { affiliatesApi } from '@/lib/api-services';
+import { GoogleAuthButton } from '@/components/shared/google-auth-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
@@ -227,6 +228,15 @@ function RegisterForm() {
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
             </form>
+
+            {/* Cadastro social — o backend cria a conta na hora quando o
+                email ainda não existe (mesmo fluxo OAuth do login) */}
+            <div className="relative flex items-center gap-3 pt-2">
+              <div className="h-px flex-1 bg-white/10" />
+              <span className="text-xs text-white/40">ou cadastre-se com</span>
+              <div className="h-px flex-1 bg-white/10" />
+            </div>
+            <GoogleAuthButton label="Cadastrar com Google" />
           </CardContent>
 
           <CardFooter>

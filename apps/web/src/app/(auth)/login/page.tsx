@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { GoogleLoginButton } from './google-login-button';
+import { GoogleAuthButton } from '@/components/shared/google-auth-button';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
@@ -288,7 +288,7 @@ function LoginForm() {
                     <span className="text-xs text-white/40">ou continue com</span>
                     <div className="h-px flex-1 bg-white/10" />
                   </div>
-                  <GoogleLoginButton />
+                  <GoogleAuthButton />
                 </motion.div>
               )}
             </AnimatePresence>
