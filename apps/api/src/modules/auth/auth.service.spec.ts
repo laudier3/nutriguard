@@ -350,6 +350,7 @@ describe('AuthService', () => {
           passwordHash: null,
           status: 'ACTIVE',
           emailVerified: true,
+          role: 'ADMIN', // cadastro social = conta própria, não cliente/paciente
         }),
       });
       expect(result.accessToken).toBe('mock-token');
@@ -544,6 +545,7 @@ describe('AuthService', () => {
           passwordHash: null,
           status: 'ACTIVE',
           emailVerified: true,
+          role: 'ADMIN', // cadastro social = conta própria, não cliente/paciente
         }),
       });
       expect(result.accessToken).toBe('mock-token');

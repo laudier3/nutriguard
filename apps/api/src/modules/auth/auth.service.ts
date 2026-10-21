@@ -298,7 +298,11 @@ export class AuthService {
           passwordHash: null, // conta só-Google: login por senha fica bloqueado
           googleId: payload.sub,
           avatar: payload.picture,
-          role: 'CLIENT',
+          // Conta criada pelo próprio usuário (cadastro social): nasce como
+          // ADMIN da própria conta — quem se cadastra sozinho não é cliente
+          // (paciente) de ninguém. Sem empresa ainda, o gate de empresa leva
+          // para /settings/company, igual ao cadastro por senha.
+          role: 'ADMIN',
           status: 'ACTIVE', // email já verificado pelo Google
           emailVerified: true,
         },
