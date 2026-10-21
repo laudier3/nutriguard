@@ -7,16 +7,17 @@ import {
   Shield, ClipboardCheck, SearchCheck, FileText,
   Users, ChefHat, Sparkles, Zap, Globe,
   CreditCard, BarChart3, Bell, Smartphone,
-  ArrowRight, CheckCircle2, Star, Menu, X,
+  ArrowRight, CheckCircle2, Menu, X,
   User, TrendingUp, Clock, Award, FileCheck,
   PieChart, MessageCircle, Headphones, Lock,
   Building2, Store, UtensilsCrossed, Hammer,
-  Truck, Heart, BadgeCheck, Quote, Target,
+  Truck, Heart, BadgeCheck, Quote,
   CalendarCheck, Download, QrCode, Wifi,
   HelpCircle, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { FeedbackTestimonialsSection } from '@/components/feedback/feedback-testimonials-section';
 import Footer from '@/components/features/footer';
 import { cn, getInitials } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
@@ -803,42 +804,10 @@ export default function LandingPage() {
             </motion.div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
-            {testimonials.map((t, index) => (
-              <motion.div
-                key={t.name}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.08 }}
-                className="rounded-2xl border border-border bg-card p-6 flex flex-col"
-              >
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="flex items-center justify-center w-10 h-10 rounded-full gradient-brand text-white text-sm font-bold flex-shrink-0">
-                    {t.avatar}
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{t.name}</p>
-                    <p className="text-xs text-muted-foreground">{t.role}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 mb-3">
-                  {[...Array(t.rating)].map((_, i) => (
-                    <Star key={i} className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
-                  ))}
-                </div>
-                <p className="text-sm text-foreground/90 mb-4 leading-relaxed flex-1">
-                  &ldquo;{t.content}&rdquo;
-                </p>
-                <div className="pt-3 border-t border-border">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <Target className="h-3.5 w-3.5 text-success" />
-                    <span className="text-success font-medium">{t.result}</span>
-                  </div>
-                </div>
-              </motion.div>
-            ))}
-          </div>
+          {/* Depoimentos: prioriza os feedbacks APROVADOS pelo admin (vindos do
+              SaaS via /feedback/testimonials) e completa os 6 cards com os
+              depoimentos originais enquanto não houver aprovados suficientes */}
+          <FeedbackTestimonialsSection fallback={testimonials} />
         </div>
       </section>
 

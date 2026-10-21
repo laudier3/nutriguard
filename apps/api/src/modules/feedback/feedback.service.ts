@@ -300,6 +300,48 @@ export class FeedbackService {
     return { enabled: true, items };
   }
 
+  /**
+   * Depoimentos para o site público (landing): somente feedbacks APROVADOS
+   * pelo admin (isPublic) adequados a depoimento — elogios ou avaliações
+   * com nota >= 4. Nunca expõe feedbacks privados.
+   */
+  async testimonials(limit?: number) {
+    const take = Math.min(24, Math.max(1, limit || 6));
+    const where: any = {
+      isPublic: true,
+      OR: [
+        { category: FeedbackCategory.PRAISE },
+        { satisfaction: { gte: 4 } },
+      ],
+    };
+
+    const [data, total] = await Promise.all([
+      this.prisma.feedback.findMany({
+        where,
+        // No Postgres, DESC já posiciona NULLs por último
+        orderBy: [
+          { satisfaction: 'desc' },
+          { votes: { _count: 'desc' } },
+          { createdAt: 'desc' },
+        ],
+        take,
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          satisfaction: true,
+          category: true,
+          author: { select: { name: true } },
+          company: { select: { name: true } },
+          _count: { select: { votes: true } },
+        },
+      }),
+      this.prisma.feedback.count({ where }),
+    ]);
+
+    return { data, meta: { total, limit: take } };
+  }
+
   // ===================================================================
   // DETALHE / EDIÇÃO / EXCLUSÃO
   // ===================================================================

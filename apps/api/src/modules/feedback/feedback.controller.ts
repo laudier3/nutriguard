@@ -6,6 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { FeedbackService } from './feedback.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import {
   CreateFeedbackDto, UpdateFeedbackDto, CreateCommentDto, UpdatePreferencesDto,
 } from './dto/feedback.dto';
@@ -83,6 +84,14 @@ export class FeedbackController {
   @ApiOperation({ summary: 'Destaque da home — top sugestões públicas (vazio se desabilitado)' })
   async home() {
     return this.feedback.home();
+  }
+
+  @Get('testimonials')
+  @Public()
+  @ApiOperation({ summary: 'Depoimentos aprovados para o site público (landing) — elogios e notas >= 4' })
+  @ApiQuery({ name: 'limit', required: false, description: 'Máx. 24, padrão 6' })
+  async testimonials(@Query('limit') limit?: string) {
+    return this.feedback.testimonials(limit ? parseInt(limit, 10) : undefined);
   }
 
   // ===================================================================

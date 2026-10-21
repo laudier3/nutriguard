@@ -176,6 +176,36 @@ describe('FeedbackService', () => {
     expect(args.update.value.homeEnabled).toBe(true);
   });
 
+  // ── DEPOIMENTOS (LANDING PÚBLICA) ──────────────────────────────
+
+  it('depoimentos: só aprovados (isPublic) que sejam elogio ou nota >= 4, limite padrão 6', async () => {
+    (prisma.feedback.findMany as jest.Mock).mockResolvedValue([{ id: 'f1' }]);
+    (prisma.feedback.count as jest.Mock).mockResolvedValue(1);
+
+    const result = await service.testimonials();
+
+    const args = (prisma.feedback.findMany as jest.Mock).mock.calls[0][0];
+    expect(args.where.isPublic).toBe(true);
+    expect(args.where.OR).toEqual([
+      { category: 'PRAISE' },
+      { satisfaction: { gte: 4 } },
+    ]);
+    expect(args.take).toBe(6);
+    expect(args.orderBy[0]).toEqual({ satisfaction: 'desc' });
+    expect(result.meta.total).toBe(1);
+  });
+
+  it('depoimentos respeita o limite informado (máx. 24)', async () => {
+    (prisma.feedback.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.feedback.count as jest.Mock).mockResolvedValue(0);
+
+    await service.testimonials(99);
+    expect((prisma.feedback.findMany as jest.Mock).mock.calls[0][0].take).toBe(24);
+
+    await service.testimonials(3);
+    expect((prisma.feedback.findMany as jest.Mock).mock.calls[1][0].take).toBe(3);
+  });
+
   it('detalhe privado de outro usuário → 403', async () => {
     (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({
       id: 'f1', isPublic: false, authorId: 'user-9', votes: [],
