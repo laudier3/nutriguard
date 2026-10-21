@@ -8,7 +8,7 @@ import { z } from 'zod';
 import {
   Link as LinkIcon, Copy, TrendingUp, DollarSign,
   MousePointer, CheckCircle2, Wallet, QrCode,
-  Loader2, AlertCircle, RefreshCw, PiggyBank, Send, Ban,
+  Loader2, AlertCircle, RefreshCw, PiggyBank, Send, Ban, Share2, Mail,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,6 +16,9 @@ import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/com
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
+import {
+  WhatsAppIcon, FacebookIcon, InstagramIcon, XIcon, LinkedInIcon, TelegramIcon,
+} from '@/components/shared/social-icons';
 import { cn, formatCurrency } from '@/lib/utils';
 import { affiliatesApi } from '@/lib/api-services';
 import { toast } from 'sonner';
@@ -44,6 +47,7 @@ export default function AffiliatesPage() {
   const [payouts, setPayouts] = useState<any[]>([]);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [pixOpen, setPixOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -95,13 +99,53 @@ export default function AffiliatesPage() {
     }
   };
 
+  // ---------------------------------------------------------------------
+  // Compartilhamento — WhatsApp/redes com texto rico; o preview (imagem
+  // + título) vem das meta tags OG da página de cadastro.
+  // ---------------------------------------------------------------------
+
+  const shareText = () =>
+    `🌿 NutriGuards — Gestão de Segurança Alimentar\n\nInspeções sanitárias, checklists, POP/BPF, rotulagem e muito mais. Teste grátis: ${affiliate.link}`;
+
   const shareWhatsApp = () => {
-    const text = encodeURIComponent(`Conheça o NutriGuards e ganhe descontos: ${affiliate.link}`);
-    window.open(`https://wa.me/?text=${text}`, '_blank');
+    window.open(`https://wa.me/?text=${encodeURIComponent(shareText())}`, '_blank');
   };
 
-  const shareEmail = () => {
-    window.location.href = `mailto:?subject=NutriGuards&body=${encodeURIComponent(`Conheça o NutriGuards: ${affiliate.link}`)}`;
+  const shareFacebook = () => {
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(affiliate.link)}`, '_blank');
+  };
+
+  const shareX = () => {
+    window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText())}`, '_blank');
+  };
+
+  const shareLinkedIn = () => {
+    window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(affiliate.link)}`, '_blank');
+  };
+
+  const shareTelegram = () => {
+    window.open(`https://t.me/share/url?url=${encodeURIComponent(affiliate.link)}&text=${encodeURIComponent(shareText())}`, '_blank');
+  };
+
+  // Instagram não tem URL de compartilhamento web — no celular abre a
+  // folha nativa (com opção Instagram); no desktop copia para bio/stories.
+  const shareInstagram = async () => {
+    if (typeof navigator !== 'undefined' && (navigator as any).share) {
+      try {
+        await navigator.share({ title: 'NutriGuards', text: shareText(), url: affiliate.link });
+        return;
+      } catch { /* usuário cancelou a folha nativa */ }
+    }
+    navigator.clipboard.writeText(affiliate.link);
+    toast.success('Link copiado! Cole na bio ou nos stories do Instagram.');
+  };
+
+  // Menu nativo do sistema (inclui Instagram, Gmail e outros apps)
+  const shareNative = async () => {
+    if (typeof navigator === 'undefined' || !(navigator as any).share) return;
+    try {
+      await navigator.share({ title: 'NutriGuards', text: shareText(), url: affiliate.link });
+    } catch { /* usuário cancelou */ }
   };
 
   // ---------------------------------------------------------------------
@@ -188,14 +232,35 @@ export default function AffiliatesPage() {
                   <code className="flex-1 text-xs text-foreground truncate">{affiliate.link}</code>
                   <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0" onClick={copyLink}><Copy className="h-4 w-4" /></Button>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <Button variant="outline" size="sm" className="text-xs" onClick={copyLink}>Copiar Link</Button>
-                  <Button variant="outline" size="sm" className="text-xs" onClick={shareWhatsApp}>WhatsApp</Button>
-                  <Button variant="outline" size="sm" className="text-xs" onClick={shareEmail}>Email</Button>
-                </div>
+                <Button variant="outline" size="sm" className="w-full" onClick={copyLink}><Copy className="h-4 w-4 mr-2" />Copiar Link</Button>
               </CardContent>
             </Card>
           </div>
+
+          {/* Compartilhar — botões com ícones coloridos das plataformas */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Share2 className="h-5 w-5 text-primary" /> Compartilhar seu link</CardTitle>
+              <CardDescription>Envie por email, WhatsApp ou redes sociais e ganhe {formatCurrency(AFFILIATE_FIXED_COMMISSION)} por cada cliente que ativar um plano pago</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-4 gap-4 sm:grid-cols-8">
+                <ShareButton label="WhatsApp" onClick={shareWhatsApp} className="bg-[#25D366]"><WhatsAppIcon className="h-5 w-5" /></ShareButton>
+                <ShareButton label="Facebook" onClick={shareFacebook} className="bg-[#1877F2]"><FacebookIcon className="h-5 w-5" /></ShareButton>
+                <ShareButton label="Instagram" onClick={shareInstagram} className="bg-gradient-to-tr from-[#f9ce34] via-[#ee2a7b] to-[#6228d7]"><InstagramIcon className="h-5 w-5" /></ShareButton>
+                <ShareButton label="X" onClick={shareX} className="bg-zinc-900"><XIcon className="h-4 w-4" /></ShareButton>
+                <ShareButton label="LinkedIn" onClick={shareLinkedIn} className="bg-[#0A66C2]"><LinkedInIcon className="h-5 w-5" /></ShareButton>
+                <ShareButton label="Telegram" onClick={shareTelegram} className="bg-[#229ED9]"><TelegramIcon className="h-5 w-5" /></ShareButton>
+                <ShareButton label="Email" onClick={() => setEmailOpen(true)} className="bg-[#059669]"><Mail className="h-5 w-5" /></ShareButton>
+                <ShareButton label="Copiar" onClick={copyLink} className="bg-zinc-500"><Copy className="h-5 w-5" /></ShareButton>
+              </div>
+              {typeof navigator !== 'undefined' && (navigator as any).share && (
+                <Button variant="outline" size="sm" className="mt-4 w-full" onClick={shareNative}>
+                  <Share2 className="h-4 w-4 mr-2" />Mais opções (menu nativo do aparelho)
+                </Button>
+              )}
+            </CardContent>
+          </Card>
 
           {/* PIX key */}
           <Card>
@@ -299,6 +364,13 @@ export default function AffiliatesPage() {
         initialPixKey={affiliate?.pixKey}
         onSaved={() => { setPixOpen(false); fetchData(); }}
       />
+
+      {/* Email share dialog */}
+      <EmailShareDialog
+        open={emailOpen}
+        onOpenChange={setEmailOpen}
+        link={affiliate?.link}
+      />
     </motion.div>
   );
 }
@@ -316,6 +388,115 @@ function StatusCard({ icon, title, description }: { icon: React.ReactNode; title
         <p className="text-sm text-muted-foreground mt-2 max-w-md">{description}</p>
       </CardContent>
     </Card>
+  );
+}
+
+// Botão de compartilhamento — ícone branco sobre o círculo colorido da
+// plataforma (cores oficiais de cada marca).
+function ShareButton({
+  label,
+  onClick,
+  className,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button type="button" onClick={onClick} className="group flex flex-col items-center gap-1.5">
+      <span className={cn('flex h-11 w-11 items-center justify-center rounded-full text-white shadow-sm transition-transform group-hover:scale-110 group-active:scale-95', className)}>
+        {children}
+      </span>
+      <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors">{label}</span>
+    </button>
+  );
+}
+
+// Convite por email — a API envia um email profissional com a imagem da
+// marca, os detalhes da plataforma e o link do afiliado (mailto não
+// carrega nada disso).
+function EmailShareDialog({
+  open,
+  onOpenChange,
+  link,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  link?: string;
+}) {
+  const [to, setTo] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim());
+
+  useEffect(() => {
+    if (open) { setTo(''); setMessage(''); setSending(false); }
+  }, [open]);
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailOk) {
+      toast.error('Informe um email válido');
+      return;
+    }
+    setSending(true);
+    try {
+      await affiliatesApi.shareEmail({ to: to.trim(), message: message.trim() || undefined });
+      toast.success('Convite enviado com imagem e detalhes da plataforma!');
+      onOpenChange(false);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Erro ao enviar o email');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[425px]">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><Mail className="h-5 w-5 text-primary" /> Enviar convite por email</DialogTitle>
+          <DialogDescription>
+            O destinatário recebe um email profissional com a imagem da marca, os detalhes da plataforma e o seu link.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="rounded-lg border overflow-hidden mb-4">
+          <div className="gradient-brand flex h-10 items-center justify-center text-sm font-bold text-white">🌿 NutriGuards · Convite especial</div>
+          <img src="/nutris-og.jpg" alt="Prévia do email de convite" className="w-full aspect-[16/9] object-cover" />
+          <p className="px-3 py-2 text-xs text-muted-foreground">… mais os detalhes da plataforma e o botão com o seu link.</p>
+        </div>
+
+        <form onSubmit={onSubmit} className="space-y-4">
+          <Input
+            label="Email do destinatário"
+            type="email"
+            placeholder="amigo@email.com"
+            icon={<Mail className="h-4 w-4" />}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+          <div className="w-full">
+            <label className="mb-1.5 block text-sm font-medium text-foreground">Mensagem pessoal (opcional)</label>
+            <textarea
+              rows={3}
+              maxLength={500}
+              placeholder="Ex.: Recomendo muito essa plataforma!"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-all duration-200"
+              disabled={sending}
+            />
+          </div>
+          <DialogFooter className="mt-4">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>Cancelar</Button>
+            <Button type="submit" variant="gradient" loading={sending} disabled={!emailOk || !link}><Send className="h-4 w-4 mr-2" />Enviar convite</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

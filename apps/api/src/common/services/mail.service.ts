@@ -337,6 +337,48 @@ export class MailService {
     );
   }
 
+  // ---------------------------------------------------------------
+  // Convite de afiliado — email profissional com imagem da marca e
+  // detalhes da plataforma (mailto não carrega imagem nem formatação)
+  // ---------------------------------------------------------------
+  async sendAffiliateInvite(params: {
+    to: string;
+    inviterName: string;
+    link: string;
+    message?: string | null;
+    imageUrl: string;
+  }): Promise<{ sent: boolean }> {
+    const { to, inviterName, link, message, imageUrl } = params;
+    const safeInviter = this.escapeHtml(inviterName || 'um amigo');
+    const safeSubject = inviterName || 'Um amigo';
+    const personal = message?.trim()
+      ? `<div style="background:#f4f4f5;border-left:4px solid ${BRAND.primary};border-radius:8px;padding:12px 16px;margin:0 0 16px">
+          <p style="margin:0 0 4px;font-size:12px;color:${BRAND.muted};font-weight:bold">Mensagem de ${safeInviter}:</p>
+          <p style="margin:0;font-size:14px;font-style:italic">${this.nl2br(this.escapeHtml(message.trim()))}</p>
+        </div>`
+      : '';
+    const content = `
+      <p style="margin:0 0 16px">Olá! <strong>${safeInviter}</strong> te convidou para conhecer a <strong>NutriGuards</strong> 🌿</p>
+      <img src="${imageUrl}" alt="NutriGuards — Gestão de Segurança Alimentar" style="width:100%;height:auto;display:block;border-radius:8px;margin:0 0 20px"/>
+      ${personal}
+      <p style="margin:0 0 16px">A NutriGuards é a plataforma completa de <strong>gestão de segurança de alimentos</strong>: inspeções sanitárias, checklists, documentos (POP/BPF/HACCP), rotulagem nutricional e muito mais — tudo em um só lugar.</p>
+      ${this.summaryBox([
+        ['Inspeções', 'Checklists prontos e relatórios em PDF'],
+        ['Documentos', 'POP, BPF, HACCP e rotulagem'],
+        ['Comece grátis', 'Teste sem custo e sem cartão'],
+      ])}
+      ${this.button(link, 'Conhecer a NutriGuards')}
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Se o botão não funcionar, copie e cole este link no navegador:<br/>
+        <a href="${link}" style="color:${BRAND.primary};word-break:break-all">${link}</a>
+      </p>`;
+    return this.send(
+      to,
+      `${safeSubject} te convidou para a NutriGuards`,
+      this.layout('Convite especial', content),
+      `Convite de afiliado de ${safeSubject} para ${to}: ${link}`,
+    );
+  }
+
   private dangerBox(text: string): string {
     return `<div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:8px;padding:12px 16px;margin:0 0 16px;font-size:13px;color:${BRAND.text}">${text}</div>`;
   }

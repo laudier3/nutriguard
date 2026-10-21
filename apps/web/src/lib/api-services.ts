@@ -560,6 +560,10 @@ export const affiliatesApi = {
 
   withdraw: (data: any) => api.post('/affiliates/withdraw', data),
 
+  // Convite por email — a API envia um email profissional (imagem + detalhes)
+  shareEmail: (data: { to: string; message?: string }) =>
+    api.post('/affiliates/share-email', data),
+
   getPayouts: (params?: any) => api.get('/affiliates/payouts', { params }),
 
   // Admin endpoints

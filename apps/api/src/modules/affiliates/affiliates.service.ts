@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '../../config/config.service';
+import { MailService } from '../../common/services/mail.service';
 import * as crypto from 'crypto';
 
 // Recompensa fixa por cliente indicado que ativar um plano pago
@@ -12,6 +13,7 @@ export class AffiliatesService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
+    private readonly mail: MailService,
   ) {}
 
   // ===================================================================
@@ -75,6 +77,37 @@ export class AffiliatesService {
       ...affiliate,
       stats: { clicksCount, conversionsCount, conversionRate: clicksCount > 0 ? ((conversionsCount / clicksCount) * 100).toFixed(1) + '%' : '0%' },
     };
+  }
+
+  // ===================================================================
+  // SHARE — email profissional do convite de afiliado (imagem + detalhes)
+  // ===================================================================
+
+  async shareLinkByEmail(userId: string, data: { to: string; message?: string }) {
+    const dashboard = await this.getMyDashboard(userId);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true },
+    });
+
+    const imageUrl = `${this.config.get('appUrl')}/nutris-og.jpg`;
+    const { sent } = await this.mail.sendAffiliateInvite({
+      to: data.to,
+      inviterName: user?.name || 'Um amigo',
+      link: dashboard.link,
+      message: data.message,
+      imageUrl,
+    });
+
+    // Sem chave Resend (dev) o MailService apenas registra no log —
+    // só reporta erro quando o envio real estava configurado e falhou.
+    if (!sent && this.config.get('resendApiKey')) {
+      this.logger.error(`Falha no envio do convite de afiliado para ${data.to}`);
+      throw new BadRequestException('Não foi possível enviar o email agora. Tente novamente em instantes.');
+    }
+
+    this.logger.log(`Convite de afiliado compartilhado por ${userId} para ${data.to}`);
+    return { sent: true };
   }
 
   // ===================================================================

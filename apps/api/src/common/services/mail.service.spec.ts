@@ -197,6 +197,48 @@ describe('MailService', () => {
     });
   });
 
+  describe('sendAffiliateInvite', () => {
+    const params = {
+      to: 'indicado@email.com',
+      inviterName: 'João Silva',
+      link: 'http://localhost:3000/register?ref=AFF-ABC123',
+      imageUrl: 'http://localhost:3000/nutris-og.jpg',
+    };
+
+    it('envia convite com imagem da marca, detalhes e botão com o link', async () => {
+      const service = await createService();
+      const result = await service.sendAffiliateInvite(params);
+
+      expect(result).toEqual({ sent: true });
+      const [call] = sendMock.mock.calls[0];
+      expect(call.to).toBe('indicado@email.com');
+      expect(call.subject).toContain('João Silva te convidou');
+      expect(call.html).toContain('nutris-og.jpg');
+      expect(call.html).toContain('segurança de alimentos');
+      expect(call.html).toContain('Conhecer a NutriGuards');
+      expect(call.html).toContain('register?ref=AFF-ABC123');
+    });
+
+    it('inclui a mensagem pessoal do afiliado quando enviada', async () => {
+      const service = await createService();
+      await service.sendAffiliateInvite({ ...params, message: 'Recomendo muito! <img src=x>' });
+
+      const [call] = sendMock.mock.calls[0];
+      expect(call.html).toContain('Mensagem de João Silva');
+      expect(call.html).toContain('Recomendo muito!');
+      // HTML da mensagem é escapado — nada de tag injetada
+      expect(call.html).toContain('&lt;img');
+    });
+
+    it('escapa o nome do convidante no HTML do email', async () => {
+      const service = await createService();
+      await service.sendAffiliateInvite({ ...params, inviterName: '<b>João</b>' });
+
+      const [call] = sendMock.mock.calls[0];
+      expect(call.html).toContain('&lt;b&gt;João&lt;/b&gt;');
+    });
+  });
+
   describe('falhas da Resend', () => {
     it('retorna { sent: false } quando a API retorna erro', async () => {
       const service = await createService();

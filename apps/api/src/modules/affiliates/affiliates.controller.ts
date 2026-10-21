@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { AffiliatesService } from './affiliates.service';
 import { ApplyAffiliateDto } from './dto/apply.dto';
+import { ShareEmailDto } from './dto/share-email.dto';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
@@ -40,6 +42,15 @@ export class AffiliatesController {
   @Post('withdraw')
   @ApiBearerAuth() @UseGuards(JwtAuthGuard)
   async withdraw(@CurrentUser() user: JwtPayload, @Body('amount') amount: number) { return this.svc.requestPayout(user.sub, amount); }
+
+  // Convite por email — envio de email profissional com imagem e detalhes.
+  // Limite apertado por IP: envio de email para destinatários arbitrários.
+  @Post('share-email')
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async shareEmail(@CurrentUser() user: JwtPayload, @Body() dto: ShareEmailDto) {
+    return this.svc.shareLinkByEmail(user.sub, dto);
+  }
 
   @Get('payouts')
   @ApiBearerAuth() @UseGuards(JwtAuthGuard)
