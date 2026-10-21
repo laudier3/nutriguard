@@ -22,6 +22,7 @@ import {
   TrendingUp,
   Receipt,
   Bell,
+  MessageSquareHeart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth-store";
@@ -37,6 +38,7 @@ const adminNavItems = [
   { label: "Pagamentos", href: "/admin/payments", icon: DollarSign },
   { label: "Financeiro", href: "/admin/billing", icon: TrendingUp },
   { label: "Faturas", href: "/admin/invoices", icon: Receipt },
+  { label: "Feedback", href: "/admin/feedback", icon: MessageSquareHeart },
   { label: "Notificações", href: "/admin/notifications", icon: Bell },
   { label: "Planos", href: "/admin/plans", icon: Tag },
   { label: "Cupons", href: "/admin/coupons", icon: Tag },

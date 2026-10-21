@@ -317,6 +317,7 @@ model Company {
   notifications   Notification[]
   emailTemplates  EmailTemplate[]
   sheets          Sheet[]
+  feedbacks       Feedback[]
 
   @@index([slug])
   @@index([status])
@@ -392,6 +393,16 @@ model User {
 
   // Activity
   checklistTemplates Checklist[]       @relation("ChecklistCreator")
+
+  // Feedback (sugestões/bugs/elogios sobre a plataforma)
+  feedbackReplyNotifications  Boolean  @default(true)
+  feedbackStatusNotifications Boolean  @default(true)
+  authoredFeedback           Feedback[]          @relation("FeedbackAuthor")
+  assignedFeedback           Feedback[]          @relation("FeedbackAssignee")
+  feedbackVotes              FeedbackVote[]
+  feedbackComments           FeedbackComment[]
+  feedbackAttachments        FeedbackAttachment[]
+  feedbackStatusEvents       FeedbackStatusEvent[]
 
   @@index([email])
   @@index([companyId])
@@ -2236,4 +2247,124 @@ model EnterpriseLead {
   createdAt   DateTime @default(now())
 
   @@index([status, createdAt])
+}
+
+// ===================================================================
+// FEEDBACK — sugestões, bugs, reclamações e elogios sobre a plataforma.
+// Widget + portal público (roadmap) + painel administrativo.
+//
+// Privacidade: feedback privado (padrão) só é visível para o autor e
+// SUPER_ADMIN; o portal expõe apenas feedbacks isPublic (com moderação
+// opcional: novo feedback nasce privado até o admin aprovar).
+// ===================================================================
+
+enum FeedbackCategory {
+  SUGGESTION
+  BUG
+  COMPLAINT
+  PRAISE
+}
+
+enum FeedbackPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum FeedbackStatus {
+  RECEIVED
+  IN_ANALYSIS
+  PLANNED
+  IN_DEVELOPMENT
+  COMPLETED
+  REJECTED
+}
+
+model Feedback {
+  id           String           @id @default(uuid())
+  companyId    String?
+  company      Company?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  authorId     String
+  author       User             @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  title        String
+  description  String           @db.Text
+  category     FeedbackCategory
+  priority     FeedbackPriority @default(MEDIUM)
+  satisfaction Int?
+  status       FeedbackStatus   @default(RECEIVED)
+  isPublic     Boolean          @default(false)
+  sourcePage   String?
+  assignedToId String?
+  assignedTo   User?            @relation("FeedbackAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  attachments  FeedbackAttachment[]
+  votes        FeedbackVote[]
+  comments     FeedbackComment[]
+  statusEvents FeedbackStatusEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId, createdAt])
+  @@index([status, createdAt])
+  @@index([category, createdAt])
+  @@index([authorId])
+  @@index([assignedToId])
+}
+
+model FeedbackVote {
+  id         String   @id @default(uuid())
+  feedbackId String
+  feedback   Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([feedbackId, userId])
+  @@index([userId])
+}
+
+model FeedbackComment {
+  id           String   @id @default(uuid())
+  feedbackId   String
+  feedback     Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body         String   @db.Text
+  isAdminReply Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([feedbackId, createdAt])
+  @@index([authorId])
+}
+
+model FeedbackAttachment {
+  id           String   @id @default(uuid())
+  feedbackId   String
+  feedback     Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  objectKey    String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  @@index([feedbackId])
+}
+
+model FeedbackStatusEvent {
+  id          String          @id @default(uuid())
+  feedbackId  String
+  feedback    Feedback        @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  fromStatus  FeedbackStatus?
+  toStatus    FeedbackStatus
+  changedById String
+  changedBy   User            @relation(fields: [changedById], references: [id], onDelete: Cascade)
+  note        String?
+  createdAt   DateTime        @default(now())
+
+  @@index([feedbackId, createdAt])
 }

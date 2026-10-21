@@ -3,6 +3,7 @@ import { ThemeProvider } from 'next-themes';
 import { AuthProvider } from '@/stores/auth-store';
 import { QueryProvider } from '@/components/shared/providers';
 import { ChatWidget } from '@/components/chat/chat-widget';
+import { FeedbackWidget } from '@/components/feedback/feedback-widget';
 import { ServiceWorkerRegister } from '@/components/shared/service-worker-register';
 import { Toaster } from 'sonner';
 import './globals.css';
@@ -114,6 +115,7 @@ export default function RootLayout({
                 }}
               />
               <ChatWidget />
+              <FeedbackWidget />
               <ServiceWorkerRegister />
             </AuthProvider>
           </QueryProvider>

@@ -80,6 +80,8 @@ export const MODULE_ACCESS: Record<string, ModuleAccess> = {
   documents:       { feature: 'signature',     always: false },
   sheets:          { feature: null,            always: true },
   planilhas:       { feature: null,            always: false, paidOnly: true },
+  // Portal de feedback — disponível para todos os planos
+  feedback:        { feature: null,            always: true },
 
   // Ferramentas — bloqueadas por feature flag
   recipes:         { feature: 'recipes',       always: false },

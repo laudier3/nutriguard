@@ -35,6 +35,7 @@ import { SearchModule } from './modules/search/search.module';
 import { NewsletterModule } from './modules/newsletter/newsletter.module';
 import { SheetsModule } from './modules/sheets/sheets.module';
 import { PatientsModule } from './modules/patients/patients.module';
+import { FeedbackModule } from './modules/feedback/feedback.module';
 
 @Module({
   imports: [
@@ -75,6 +76,7 @@ import { PatientsModule } from './modules/patients/patients.module';
     NewsletterModule,
     SheetsModule,
     PatientsModule,
+    FeedbackModule,
   ],
   providers: [
     {

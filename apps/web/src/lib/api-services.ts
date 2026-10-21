@@ -885,6 +885,65 @@ export const patientsApi = {
 };
 
 // ---------------------------------------------------------------------------
+// Feedback (widget, portal e painel administrativo)
+// ---------------------------------------------------------------------------
+export const feedbackApi = {
+  create: (data: any) => api.post('/feedback', data),
+
+  config: () => api.get('/feedback/config'),
+
+  mine: (params?: any) => api.get('/feedback/mine', { params }),
+
+  portal: (params?: any) => api.get('/feedback/portal', { params }),
+
+  getById: (id: string) => api.get(`/feedback/${id}`),
+
+  update: (id: string, data: any) => api.patch(`/feedback/${id}`, data),
+
+  delete: (id: string) => api.delete(`/feedback/${id}`),
+
+  vote: (id: string) => api.post(`/feedback/${id}/vote`),
+
+  unvote: (id: string) => api.delete(`/feedback/${id}/vote`),
+
+  listComments: (id: string) => api.get(`/feedback/${id}/comments`),
+
+  addComment: (id: string, data: any) => api.post(`/feedback/${id}/comments`, data),
+
+  deleteComment: (id: string, commentId: string) =>
+    api.delete(`/feedback/${id}/comments/${commentId}`),
+
+  getPreferences: () => api.get('/feedback/preferences'),
+
+  updatePreferences: (data: any) => api.patch('/feedback/preferences', data),
+};
+
+export const adminFeedbackApi = {
+  list: (params?: any) => api.get('/admin/feedback', { params }),
+
+  stats: () => api.get('/admin/feedback/stats'),
+
+  getById: (id: string) => api.get(`/admin/feedback/${id}`),
+
+  update: (id: string, data: any) => api.patch(`/admin/feedback/${id}`, data),
+
+  reply: (id: string, data: any) => api.post(`/admin/feedback/${id}/reply`, data),
+
+  delete: (id: string) => api.delete(`/admin/feedback/${id}`),
+
+  deleteComment: (id: string, commentId: string) =>
+    api.delete(`/admin/feedback/${id}/comments/${commentId}`),
+
+  getSettings: () => api.get('/admin/feedback/settings'),
+
+  updateSettings: (data: any) => api.patch('/admin/feedback/settings', data),
+
+  aiInsights: () => api.get('/admin/feedback/ai/insights'),
+
+  aiSummary: (id: string) => api.get(`/admin/feedback/${id}/ai-summary`),
+};
+
+// ---------------------------------------------------------------------------
 // Aggregated export for convenience
 // ---------------------------------------------------------------------------
 export const apiServices = {
@@ -911,4 +970,6 @@ export const apiServices = {
   admin: adminApi,
   sheets: sheetsApi,
   patients: patientsApi,
+  feedback: feedbackApi,
+  adminFeedback: adminFeedbackApi,
 };

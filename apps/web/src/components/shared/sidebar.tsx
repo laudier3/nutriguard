@@ -10,7 +10,7 @@ import {
   Tag, Truck, Package, DollarSign,
   LineChart, FileSignature, GraduationCap, CreditCard,
   Bell, Settings, ChevronLeft, ChevronRight,
-  Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse,
+  Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse, MessageSquareHeart,
   Wallet, type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -43,6 +43,7 @@ const mainNavItems: NavItem[] = [
   { label: 'Documentos', href: '/documents', icon: FileCheck, feature: 'signature' },
   { label: 'Planilhas', href: '/sheets', icon: Table2 },
   { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet, paidOnly: true },
+  { label: 'Feedback', href: '/feedback', icon: MessageSquareHeart },
 ];
 
 const toolsNavItems: NavItem[] = [
