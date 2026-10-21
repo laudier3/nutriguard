@@ -3,9 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Bell, CheckCheck, SearchCheck, FileText, CreditCard, Users, GraduationCap, Clock, Trash2, ExternalLink, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Bell, CheckCheck, SearchCheck, FileText, CreditCard, Users, GraduationCap, Clock, Trash2, ExternalLink, Loader2, AlertCircle, RefreshCw, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { PushToggle } from '@/components/shared/push-toggle';
 import { notificationsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
@@ -30,12 +31,46 @@ const formatTimeAgo = (dateStr: string) => {
   return new Date(dateStr).toLocaleDateString('pt-BR');
 };
 
+// Rotas internas conhecidas do app — o botão "Ir para a página" só aparece
+// para estas; URLs externas (ex.: PDF de fatura no Stripe) não são navegadas.
+const ALLOWED_ACTION_PREFIXES = [
+  '/dashboard', '/clients', '/patients', '/calendar', '/checklists', '/inspections',
+  '/reports', '/documents', '/planilhas', '/sheets', '/feedback', '/recipes',
+  '/labeling', '/suppliers', '/inventory', '/financeiro', '/financial', '/crm',
+  '/contracts', '/training', '/affiliates', '/subscriptions', '/settings', '/portal',
+];
+
+// Notificações antigas apontavam para rotas que nunca existiram (404).
+const LEGACY_ACTION_FIXES: Record<string, string> = {
+  '/financeiro/assinatura': '/subscriptions/plans',
+  '/financeiro/faturas': '/subscriptions/invoices',
+};
+
+/** Devolve uma rota interna válida (ou null) para o actionUrl da notificação. */
+function resolveActionUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof window === 'undefined') return null;
+  let path = raw;
+  try {
+    const url = new URL(raw, window.location.origin);
+    if (url.origin !== window.location.origin) return null; // externo — não navega
+    path = url.pathname;
+  } catch {
+    // já é um caminho relativo
+  }
+  path = LEGACY_ACTION_FIXES[path] ?? path;
+  if (!path.startsWith('/')) return null;
+  return ALLOWED_ACTION_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))
+    ? path
+    : null;
+}
+
 export default function NotificationsPage() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [selected, setSelected] = useState<any | null>(null);
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true); setError(null);
@@ -78,6 +113,16 @@ export default function NotificationsPage() {
 
   const filtered = filter === 'unread' ? notifications.filter((n) => !n.read) : notifications;
 
+  const selectedStyle = selected ? typeStyles[selected.type] || typeStyles.document : null;
+  const SelectedIcon = selectedStyle?.icon;
+  const selectedRoute = selected ? resolveActionUrl(selected.actionUrl) : null;
+
+  // Abre a mensagem completa no modal (e marca como lida)
+  const openNotification = (notification: any) => {
+    markAsRead(notification.id);
+    setSelected(notification);
+  };
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -107,7 +152,7 @@ export default function NotificationsPage() {
         const Icon = style.icon;
         return (
           <motion.div key={notification.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.03 }}>
-            <Card className={cn('hover:shadow-md transition-all duration-200 cursor-pointer', !notification.read && 'border-l-4 border-l-primary')} onClick={() => markAsRead(notification.id)}>
+            <Card className={cn('hover:shadow-md transition-all duration-200 cursor-pointer', !notification.read && 'border-l-4 border-l-primary')} onClick={() => openNotification(notification)}>
               <CardContent className="p-4"><div className="flex items-start gap-4">
                 <div className={cn('flex items-center justify-center w-10 h-10 rounded-xl flex-shrink-0', style.bg)}><Icon className={cn('h-5 w-5', style.color)} /></div>
                 <div className="flex-1 min-w-0">
@@ -115,7 +160,7 @@ export default function NotificationsPage() {
                   <p className="text-sm text-muted-foreground mt-1">{notification.body}</p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  {notification.actionUrl && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={(e) => { e.stopPropagation(); router.push(notification.actionUrl); }}><ExternalLink className="h-4 w-4" /></Button>}
+                  {notification.actionUrl && <Button variant="ghost" size="icon" className="h-8 w-8" title="Ver mensagem" onClick={(e) => { e.stopPropagation(); openNotification(notification); }}><ExternalLink className="h-4 w-4" /></Button>}
                   <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={(e) => { e.stopPropagation(); deleteNotification(notification.id); }}><Trash2 className="h-4 w-4" /></Button>
                 </div>
               </div></CardContent>
@@ -123,6 +168,39 @@ export default function NotificationsPage() {
           </motion.div>
         );
       })}
+
+      {/* Modal com a mensagem completa — evita navegar para páginas que não existem */}
+      <Dialog open={!!selected} onOpenChange={(open) => { if (!open) setSelected(null); }}>
+        <DialogContent className="max-w-md">
+          {selected && selectedStyle && SelectedIcon && (
+            <>
+              <DialogHeader>
+                <div className="flex items-start gap-3">
+                  <div className={cn('flex items-center justify-center w-10 h-10 rounded-xl flex-shrink-0', selectedStyle.bg)}>
+                    <SelectedIcon className={cn('h-5 w-5', selectedStyle.color)} aria-hidden />
+                  </div>
+                  <div className="min-w-0">
+                    <DialogTitle className="text-left">{selected.title}</DialogTitle>
+                    <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock className="h-3 w-3" aria-hidden /> {formatTimeAgo(selected.createdAt)}
+                    </p>
+                  </div>
+                </div>
+              </DialogHeader>
+
+              <p className="text-sm leading-relaxed text-muted-foreground">{selected.body}</p>
+
+              {selectedRoute && (
+                <DialogFooter>
+                  <Button size="sm" onClick={() => { router.push(selectedRoute); setSelected(null); }}>
+                    Ir para a página <ArrowRight className="h-4 w-4 ml-2" aria-hidden />
+                  </Button>
+                </DialogFooter>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

@@ -198,7 +198,7 @@ export class BillingNotificationsService {
   }
 
   private financeUrl(path = ''): string {
-    return `${this.config.get('appUrl')}/financeiro${path}`;
+    return `${this.config.get('appUrl')}${path}`;
   }
 
   // ------------------------------------------------------------------
@@ -220,7 +220,7 @@ export class BillingNotificationsService {
       title: 'Assinatura criada 🎉',
       body: `Sua assinatura do plano ${opts.planName} (${cycleLabel}) foi criada com sucesso.${trial}`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/assinatura'),
+      actionUrl: this.financeUrl('/subscriptions/plans'),
       email: {
         subject: 'Sua assinatura NutriGuards foi criada 🎉',
         heroTitle: 'Assinatura criada',
@@ -251,7 +251,7 @@ export class BillingNotificationsService {
       title: 'Pagamento confirmado ✅',
       body: `Recebemos seu pagamento de ${this.brl(opts.amount)}${opts.invoiceNumber ? ` (fatura ${opts.invoiceNumber})` : ''}. Obrigado!`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/faturas'),
+      actionUrl: this.financeUrl('/subscriptions/invoices'),
       email: {
         subject: 'Pagamento confirmado — NutriGuards',
         heroTitle: 'Pagamento confirmado',
@@ -261,7 +261,7 @@ export class BillingNotificationsService {
           ['Método', opts.methodLabel],
           ...(opts.invoiceNumber ? ([['Fatura', opts.invoiceNumber]] as [string, string][]) : []),
         ],
-        buttonUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+        buttonUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
         buttonLabel: opts.invoiceUrl ? 'Ver fatura' : 'Ver minhas faturas',
       },
       metadata: { amount: opts.amount, invoiceNumber: opts.invoiceNumber, method: opts.methodLabel },
@@ -281,7 +281,7 @@ export class BillingNotificationsService {
       title: 'Pagamento recusado ⚠️',
       body: `O pagamento de ${this.brl(opts.amount)} foi recusado pelo seu banco ou operadora. Atualize o método de pagamento para não perder o acesso.`,
       dedupKey: opts.dedupKey,
-      actionUrl: opts.retryUrl || this.financeUrl('/assinatura'),
+      actionUrl: opts.retryUrl || this.financeUrl('/subscriptions/plans'),
       email: {
         subject: 'Pagamento recusado — ação necessária',
         heroTitle: 'Pagamento recusado',
@@ -290,7 +290,7 @@ export class BillingNotificationsService {
           'O banco ou a operadora do cartão não autorizou a transação. Isso pode acontecer por limite, bloqueio temporário ou dados desatualizados.',
           'Atualize seu método de pagamento o quanto antes para manter sua assinatura ativa.',
         ],
-        buttonUrl: opts.retryUrl || this.financeUrl('/assinatura'),
+        buttonUrl: opts.retryUrl || this.financeUrl('/subscriptions/plans'),
         buttonLabel: 'Atualizar pagamento',
       },
       metadata: { amount: opts.amount },
@@ -313,7 +313,7 @@ export class BillingNotificationsService {
       title: 'Nova cobrança gerada',
       body: `Fatura ${opts.invoiceNumber} de ${this.brl(opts.amount)} emitida.${due}`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/faturas'),
+      actionUrl: this.financeUrl('/subscriptions/invoices'),
       email: {
         subject: `Fatura ${opts.invoiceNumber} — NutriGuards`,
         heroTitle: 'Nova fatura',
@@ -323,7 +323,7 @@ export class BillingNotificationsService {
           ['Valor', this.brlSafe(opts.amount)],
           ...(opts.dueDate ? ([['Vencimento', this.date(opts.dueDate)]] as [string, string][]) : []),
         ],
-        buttonUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+        buttonUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
         buttonLabel: 'Ver fatura',
       },
       metadata: { amount: opts.amount, invoiceNumber: opts.invoiceNumber },
@@ -343,13 +343,13 @@ export class BillingNotificationsService {
       title: 'Pix aguardando pagamento',
       body: `O Pix de ${this.brl(opts.amount)} (fatura ${opts.invoiceNumber}) foi gerado e aguarda o pagamento. O acesso é liberado assim que o banco confirmar.`,
       dedupKey: opts.dedupKey,
-      actionUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+      actionUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
       email: {
         subject: 'Seu Pix está aguardando pagamento',
         heroTitle: 'Pix aguardando pagamento',
         alertText: 'Pague o Pix para liberar o acesso imediatamente — a confirmação é automática em poucos minutos.',
         paragraphs: [`Fatura ${opts.invoiceNumber} no valor de ${this.brlSafe(opts.amount)}.`],
-        buttonUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+        buttonUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
         buttonLabel: 'Pagar agora',
       },
       metadata: { amount: opts.amount, invoiceNumber: opts.invoiceNumber },
@@ -370,7 +370,7 @@ export class BillingNotificationsService {
       title: 'Boleto emitido',
       body: `O boleto de ${this.brl(opts.amount)} (fatura ${opts.invoiceNumber}) foi emitido${opts.dueDate ? ` com vencimento em ${this.date(opts.dueDate)}` : ''}.`,
       dedupKey: opts.dedupKey,
-      actionUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+      actionUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
       email: {
         subject: `Boleto ${opts.invoiceNumber} — NutriGuards`,
         heroTitle: 'Boleto emitido',
@@ -381,7 +381,7 @@ export class BillingNotificationsService {
           ['Valor', this.brlSafe(opts.amount)],
           ...(opts.dueDate ? ([['Vencimento', this.date(opts.dueDate)]] as [string, string][]) : []),
         ],
-        buttonUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+        buttonUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
         buttonLabel: 'Ver boleto',
       },
       metadata: { amount: opts.amount, invoiceNumber: opts.invoiceNumber },
@@ -402,7 +402,7 @@ export class BillingNotificationsService {
       title: 'Sua cobrança vence em breve',
       body: `${opts.whenLabel}: cobrança de ${this.brl(opts.amount)} do plano ${opts.planName} em ${this.date(opts.dueDate)}. Confira seu método de pagamento.`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/faturas'),
+      actionUrl: this.financeUrl('/subscriptions/invoices'),
       email: {
         subject: 'Sua cobrança vence em breve — NutriGuards',
         heroTitle: 'Cobrança próxima do vencimento',
@@ -414,7 +414,7 @@ export class BillingNotificationsService {
           ['Valor', this.brlSafe(opts.amount)],
           ['Vencimento', this.date(opts.dueDate)],
         ],
-        buttonUrl: this.financeUrl('/assinatura'),
+        buttonUrl: this.financeUrl('/subscriptions/plans'),
         buttonLabel: 'Conferir método de pagamento',
       },
       metadata: { amount: opts.amount, dueDate: opts.dueDate.toISOString() },
@@ -436,7 +436,7 @@ export class BillingNotificationsService {
       title: 'Cobrança em atraso',
       body: `A fatura de ${this.brl(opts.amount)} (${opts.planName}) venceu em ${this.date(opts.dueDate)} e está ${opts.daysOverdue} dia(s) em atraso. Regularize para não perder o acesso.`,
       dedupKey: opts.dedupKey,
-      actionUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+      actionUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
       email: {
         subject: 'Cobrança em atraso — regularize sua assinatura',
         heroTitle: 'Cobrança em atraso',
@@ -445,7 +445,7 @@ export class BillingNotificationsService {
           `A fatura de ${this.brlSafe(opts.amount)} do plano ${opts.planName} venceu em ${this.date(opts.dueDate)} e ainda não foi paga.`,
           'Regularize o pagamento para manter o acesso aos recursos da plataforma.',
         ],
-        buttonUrl: opts.invoiceUrl || this.financeUrl('/faturas'),
+        buttonUrl: opts.invoiceUrl || this.financeUrl('/subscriptions/invoices'),
         buttonLabel: 'Regularizar agora',
       },
       metadata: { amount: opts.amount, dueDate: opts.dueDate.toISOString(), daysOverdue: opts.daysOverdue },
@@ -465,7 +465,7 @@ export class BillingNotificationsService {
       title: 'Falha na renovação da assinatura',
       body: `Não conseguimos renovar sua assinatura (${this.brl(opts.amount)}). Atualize o pagamento para continuar usando a plataforma.`,
       dedupKey: opts.dedupKey,
-      actionUrl: opts.retryUrl || this.financeUrl('/assinatura'),
+      actionUrl: opts.retryUrl || this.financeUrl('/subscriptions/plans'),
       email: {
         subject: 'Falha na renovação — atualize seu pagamento',
         heroTitle: 'Falha na renovação',
@@ -474,7 +474,7 @@ export class BillingNotificationsService {
           'Não conseguimos cobrar seu método de pagamento na renovação da assinatura.',
           'Vamos tentar novamente em breve, mas você pode atualizar o cartão agora para evitar a suspensão do acesso.',
         ],
-        buttonUrl: opts.retryUrl || this.financeUrl('/assinatura'),
+        buttonUrl: opts.retryUrl || this.financeUrl('/subscriptions/plans'),
         buttonLabel: 'Atualizar pagamento',
       },
       metadata: { amount: opts.amount },
@@ -493,7 +493,7 @@ export class BillingNotificationsService {
       title: 'Nova tentativa de cobrança',
       body: `Faremos uma nova tentativa de cobrança de ${this.brl(opts.amount)} na sua assinatura. Certifique-se de que o método de pagamento esteja válido.`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/assinatura'),
+      actionUrl: this.financeUrl('/subscriptions/plans'),
       metadata: { amount: opts.amount },
     });
   }
@@ -514,7 +514,7 @@ export class BillingNotificationsService {
       title: 'Assinatura cancelada',
       body: `Sua assinatura do plano ${opts.planName} foi cancelada. ${when}`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/assinatura'),
+      actionUrl: this.financeUrl('/subscriptions/plans'),
       email: {
         subject: 'Assinatura cancelada — NutriGuards',
         heroTitle: 'Assinatura cancelada',
@@ -540,7 +540,7 @@ export class BillingNotificationsService {
       title: 'Assinatura renovada ✅',
       body: `Sua assinatura do plano ${opts.planName} foi renovada (${this.brl(opts.amount)}).${next}`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/faturas'),
+      actionUrl: this.financeUrl('/subscriptions/invoices'),
       metadata: { planName: opts.planName, amount: opts.amount },
     });
   }
@@ -557,12 +557,12 @@ export class BillingNotificationsService {
       title: 'Sua assinatura foi atualizada',
       body: `${opts.changeSummary}`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/assinatura'),
+      actionUrl: this.financeUrl('/subscriptions/plans'),
       email: {
         subject: 'Atualização da sua assinatura — NutriGuards',
         heroTitle: 'Assinatura atualizada',
         paragraphs: [`A assinatura do plano <strong>${opts.planName}</strong> foi atualizada: ${opts.changeSummary}`],
-        buttonUrl: this.financeUrl('/assinatura'),
+        buttonUrl: this.financeUrl('/subscriptions/plans'),
         buttonLabel: 'Ver detalhes',
       },
       metadata: { planName: opts.planName },
@@ -580,13 +580,13 @@ export class BillingNotificationsService {
       title: 'Método de pagamento atualizado',
       body: `Seu novo método de pagamento (${opts.displayName}) foi salvo e será usado nas próximas cobranças.`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/assinatura'),
+      actionUrl: this.financeUrl('/subscriptions/plans'),
       email: {
         subject: 'Método de pagamento atualizado — NutriGuards',
         heroTitle: 'Pagamento atualizado',
         paragraphs: ['O novo método de pagamento foi salvo com segurança e será usado nas próximas renovações.'],
         rows: [['Método', opts.displayName]],
-        buttonUrl: this.financeUrl('/assinatura'),
+        buttonUrl: this.financeUrl('/subscriptions/plans'),
         buttonLabel: 'Ver assinatura',
       },
       metadata: { method: opts.displayName },
@@ -605,7 +605,7 @@ export class BillingNotificationsService {
       title: 'Reembolso processado',
       body: `Um reembolso de ${this.brl(opts.amount)}${opts.invoiceNumber ? ` (fatura ${opts.invoiceNumber})` : ''} foi processado na sua assinatura.`,
       dedupKey: opts.dedupKey,
-      actionUrl: this.financeUrl('/faturas'),
+      actionUrl: this.financeUrl('/subscriptions/invoices'),
       metadata: { amount: opts.amount, invoiceNumber: opts.invoiceNumber },
     });
   }

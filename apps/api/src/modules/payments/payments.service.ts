@@ -932,7 +932,7 @@ export class PaymentsService {
       if (invoice) {
         await this.billingNotifications.paymentDeclined(invoice.companyId, {
           amount: (pi.amount ?? 0) / 100,
-          retryUrl: `${this.config.get('appUrl')}/financeiro/faturas`,
+          retryUrl: `${this.config.get('appUrl')}/subscriptions/invoices`,
           dedupKey: `pi-failed:${pi.id}`,
         });
       }
@@ -1171,7 +1171,7 @@ export class PaymentsService {
     // payment_intent.processing, quando QR/linha digitável são gerados;
     // cartão notifica no desfecho (invoice.paid/payment_failed).
     if (invoice.billing_reason === 'manual') {
-      const invoiceUrl = invoice.hosted_invoice_url || `${this.config.get('appUrl')}/financeiro/faturas`;
+      const invoiceUrl = invoice.hosted_invoice_url || `${this.config.get('appUrl')}/subscriptions/invoices`;
       await this.billingNotifications.invoiceGenerated(sub.companyId, {
         amount,
         planName: sub.plan?.name,
@@ -1208,7 +1208,7 @@ export class PaymentsService {
     if (sub) {
       await this.billingNotifications.renewalFailed(sub.companyId, {
         amount: (invoice.amount_due ?? 0) / 100,
-        retryUrl: `${this.config.get('appUrl')}/financeiro/assinatura`,
+        retryUrl: `${this.config.get('appUrl')}/subscriptions/plans`,
         dedupKey: `uncollectible:${invoice.id}`,
       });
     }
@@ -1274,14 +1274,14 @@ export class PaymentsService {
       await this.billingNotifications.paymentDeclined(sub.companyId, {
         amount,
         planName: sub.plan?.name,
-        retryUrl: `${this.config.get('appUrl')}/financeiro/faturas`,
+        retryUrl: `${this.config.get('appUrl')}/subscriptions/invoices`,
         dedupKey: `invoice:${invoice.id}:declined`,
       });
     } else {
       await this.billingNotifications.renewalFailed(sub.companyId, {
         amount,
         planName: sub.plan?.name,
-        retryUrl: `${this.config.get('appUrl')}/financeiro/assinatura`,
+        retryUrl: `${this.config.get('appUrl')}/subscriptions/plans`,
         dedupKey: `invoice:${invoice.id}:failed`,
       });
     }
