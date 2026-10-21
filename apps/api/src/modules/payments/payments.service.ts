@@ -44,6 +44,36 @@ export class PaymentsService {
   }
 
   /**
+   * Customer Stripe confiável da empresa. O ID salvo na assinatura pode
+   * apontar para um customer apagado ou de outra chave (test/live) — o
+   * Stripe devolve "No such customer" e quebra o checkout/renovações.
+   * Aqui o customer é verificado, recriado quando necessário e o ID novo
+   * é gravado na assinatura para o erro não se repetir.
+   */
+  private async resolveCompanyCustomer(
+    sub: { id: string; stripeCustomerId: string | null } | null,
+    companyId: string,
+    email?: string,
+    name?: string,
+    candidateId?: string | null,
+  ): Promise<string> {
+    const resolved = await this.stripeService.resolveCustomer(
+      candidateId ?? sub?.stripeCustomerId,
+      { companyId, email, name },
+    );
+    if (sub && resolved !== sub.stripeCustomerId) {
+      await this.prisma.subscription.update({
+        where: { id: sub.id },
+        data: { stripeCustomerId: resolved },
+      });
+      this.logger.log(
+        `Customer Stripe da empresa ${companyId} recriado: ${sub.stripeCustomerId ?? 'nenhum'} → ${resolved}`,
+      );
+    }
+    return resolved;
+  }
+
+  /**
    * Validação + precificação compartilhadas por todos os fluxos de compra
    * (checkout hospedado legado e checkout transparente): plano ativo, bloqueio
    * Free/Enterprise, downgrade com limites, cupom e cálculo do preço final.
@@ -245,14 +275,14 @@ export class PaymentsService {
 
       const pendingDetails = (pendingTrial?.paymentDetails ?? {}) as Record<string, any>;
       if (pendingTrial && pendingDetails.setupIntentId) {
-        const si = await this.stripeService.retrieveSetupIntent(
+        // Reuso só quando o intent segue pendente E o customer dele ainda
+        // existe — intent/customer de outra chave ou apagado quebraria a
+        // confirmação com "No such customer"/"No such setupintent".
+        const si = await this.stripeService.reusableTrialSetupIntent(
           pendingDetails.setupIntentId as string,
+          (pendingDetails.stripeCustomerId as string | undefined) ?? null,
         );
-        if (
-          si.status === 'requires_payment_method' ||
-          si.status === 'requires_confirmation' ||
-          si.status === 'requires_action'
-        ) {
+        if (si) {
           return {
             mode: 'transparent',
             paymentId: pendingTrial.id,
@@ -267,16 +297,16 @@ export class PaymentsService {
             reusingIntent: true,
           };
         }
-        // SetupIntent já resolvido — cria outro abaixo
+        // SetupIntent morto (customer/intent apagado ou de outra chave) —
+        // cria outro abaixo
       }
 
-      const customerId =
-        sub?.stripeCustomerId ??
-        (await this.stripeService.ensureCustomer({
-          companyId,
-          email: userEmail,
-          name: company.name,
-        }));
+      const customerId = await this.resolveCompanyCustomer(
+        sub,
+        companyId,
+        userEmail,
+        company.name,
+      );
 
       const setup = await this.stripeService.createTrialSetupIntent({
         customerId,
@@ -376,9 +406,18 @@ export class PaymentsService {
       // Intent antigo já resolvido — segue para criar outro (pagamento anterior não concluído)
     }
 
+    // Customer confiável da empresa (recria se o ID salvo não existe mais no
+    // Stripe — "No such customer" não pode quebrar o checkout).
+    const customerId = await this.resolveCompanyCustomer(
+      sub,
+      companyId,
+      userEmail,
+      company.name,
+    );
+
     // Idempotência determinística: mesma compra (empresa+plano+ciclo+cupom)
     // reutiliza a mesma subscription/intent no Stripe por 24h.
-    const idempotencyKey = `sub-intent-${companyId}-${data.planId}-${data.billingCycle}-${data.couponCode ?? 'none'}-${sub?.stripeCustomerId ?? 'new'}`;
+    const idempotencyKey = `sub-intent-${companyId}-${data.planId}-${data.billingCycle}-${data.couponCode ?? 'none'}-${customerId}`;
 
     try {
       intent = await this.stripeService.createSubscriptionIntent({
@@ -394,7 +433,7 @@ export class PaymentsService {
         trialDays: plan.trialDays,
         couponCode: coupon?.stripeCouponId || undefined,
         localCouponCode: data.couponCode,
-        stripeCustomerId: sub?.stripeCustomerId,
+        stripeCustomerId: customerId,
         idempotencyKey,
       });
     } catch (err: any) {
@@ -446,7 +485,16 @@ export class PaymentsService {
     if (!sub?.stripeCustomerId) {
       throw new BadRequestException('Sua assinatura ainda não possui um cliente de pagamento. Entre em contato com o suporte.');
     }
-    const intent = await this.stripeService.createSetupIntent(sub.stripeCustomerId);
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      include: { users: { take: 1, select: { email: true } } },
+    });
+    const customerId = await this.resolveCompanyCustomer(
+      sub,
+      companyId,
+      company?.users[0]?.email || company?.email || '',
+    );
+    const intent = await this.stripeService.createSetupIntent(customerId);
     return { ...intent, subscriptionId: sub.id };
   }
 
@@ -479,14 +527,36 @@ export class PaymentsService {
     }
 
     const sub = await this.prisma.subscription.findFirst({ where: { companyId } });
-    const customerId = payment
+    const savedCustomerId = payment
       ? ((payment.paymentDetails ?? {}) as any).stripeCustomerId
       : sub?.stripeCustomerId;
-    if (!customerId) {
+    if (!savedCustomerId) {
       throw new BadRequestException('Assinatura sem cliente de pagamento no Stripe.');
     }
 
-    const setupIntent = await this.stripeService.retrieveSetupIntent(setupIntentId);
+    // Customer pode ter sido apagado entre a criação do SetupIntent e a
+    // confirmação — resolve (e recria se preciso) antes de tocar no Stripe.
+    const customerId = await this.resolveCompanyCustomer(
+      sub,
+      companyId,
+      undefined,
+      undefined,
+      savedCustomerId,
+    );
+
+    let setupIntent;
+    try {
+      setupIntent = await this.stripeService.retrieveSetupIntent(setupIntentId);
+    } catch (err: any) {
+      // Intent de outra chave (test/live) ou apagado: pede para refazer o
+      // checkout em vez de estourar o erro cru do Stripe.
+      if (err?.code === 'resource_missing' || /no such setupintent/i.test(err?.message ?? '')) {
+        throw new BadRequestException(
+          'Sessão de pagamento expirada ou inválida. Tente assinar o plano novamente.',
+        );
+      }
+      throw err;
+    }
     if (setupIntent.customer !== customerId) {
       throw new BadRequestException('SetupIntent não pertence à sua empresa.');
     }
@@ -1718,10 +1788,25 @@ export class PaymentsService {
       throw new BadRequestException('Esta fatura não está pendente de pagamento.');
     }
 
+    const sub = invoice.subscription;
+    if (!sub?.stripeCustomerId) {
+      throw new BadRequestException('Assinatura sem cliente de pagamento no Stripe.');
+    }
+    // Customer confiável (recria se o ID salvo não existe mais no Stripe)
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      include: { users: { take: 1, select: { email: true } } },
+    });
+    const customerId = await this.resolveCompanyCustomer(
+      sub,
+      companyId,
+      company?.users[0]?.email || company?.email || '',
+    );
+
     // 1) Fatura de assinatura tem PI próprio no Stripe — reutiliza quando
     //    ainda exige pagamento (cartão recusado em renovação, Pix não pago).
     //    API atual (dahlia): o PI vem pelo confirmation_secret da fatura.
-    if (invoice.stripeInvoiceId && invoice.subscription?.stripeCustomerId) {
+    if (invoice.stripeInvoiceId && customerId) {
       try {
         const stripeInvoice = await this.stripeService.retrieveInvoice(invoice.stripeInvoiceId);
         const confirmationSecret = stripeInvoice.confirmation_secret?.client_secret ?? null;
@@ -1753,13 +1838,9 @@ export class PaymentsService {
     }
 
     // 2) Nova cobrança (ex.: boleto vencido, Pix expirado) — PI avulso
-    const sub = invoice.subscription;
-    if (!sub?.stripeCustomerId) {
-      throw new BadRequestException('Assinatura sem cliente de pagamento no Stripe.');
-    }
     const idempotencyKey = `invoice-retry-${invoice.id}-${method}-${Math.floor(Date.now() / 60000)}`;
     const intent = await this.stripeService.createInvoicePaymentIntent({
-      customerId: sub.stripeCustomerId,
+      customerId,
       invoiceStripeId: invoice.stripeInvoiceId ?? '',
       amountCents: Math.round(invoice.amount * 100),
       methods: [method],

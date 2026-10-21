@@ -131,6 +131,11 @@ describe('PaymentsService — webhooks', () => {
             createSeatPrice: jest.fn(),
             updateSubscriptionItems: jest.fn(),
             ensureCustomer: jest.fn().mockResolvedValue('cus_trial'),
+            resolveCustomer: jest
+              .fn()
+              .mockImplementation(async (candidateId: any) => candidateId ?? 'cus_trial'),
+            customerExists: jest.fn().mockResolvedValue(true),
+            reusableTrialSetupIntent: jest.fn().mockResolvedValue(null),
             createTrialSetupIntent: jest.fn(),
             retrieveSetupIntent: jest.fn(),
             setDefaultPaymentMethod: jest.fn().mockResolvedValue({}),
@@ -847,6 +852,44 @@ describe('PaymentsService — webhooks', () => {
       });
       expect(result.setupIntentClientSecret).toBe('seti_secret');
       expect(result.requiresPayment).toBe(false);
+    });
+
+    it('reuso de SetupIntent pendente devolve o MESMO intent (duplo clique)', async () => {
+      prisma.payment.findFirst.mockResolvedValue(trialPayment);
+      stripe.reusableTrialSetupIntent.mockResolvedValue({
+        id: 'seti_trial',
+        client_secret: 'seti_secret',
+        status: 'requires_payment_method',
+      });
+
+      const result = await service.createSubscriptionIntent('company-1', {
+        planId: 'plan-pro',
+        billingCycle: 'MONTHLY',
+      });
+
+      expect(result.reusingIntent).toBe(true);
+      expect(result.setupIntentId).toBe('seti_trial');
+      expect(stripe.createTrialSetupIntent).not.toHaveBeenCalled();
+      expect(prisma.payment.create).not.toHaveBeenCalled();
+    });
+
+    it('SetupIntent pendente com customer morto não é reusado — cria outro', async () => {
+      prisma.payment.findFirst.mockResolvedValue(trialPayment);
+      stripe.reusableTrialSetupIntent.mockResolvedValue(null); // customer/intent não existe mais
+      stripe.createTrialSetupIntent.mockResolvedValue({
+        setupIntentId: 'seti_novo',
+        clientSecret: 'seti_secret_novo',
+      });
+      prisma.payment.create.mockResolvedValue({ id: 'pay-trial-2' });
+
+      const result = await service.createSubscriptionIntent('company-1', {
+        planId: 'plan-pro',
+        billingCycle: 'MONTHLY',
+      });
+
+      expect(result.reusingIntent).toBe(false);
+      expect(result.setupIntentId).toBe('seti_novo');
+      expect(stripe.createTrialSetupIntent).toHaveBeenCalled();
     });
 
     it('cartão NÃO validado (SI requires_payment_method): rejeita e nada ativa', async () => {

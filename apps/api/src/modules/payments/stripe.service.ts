@@ -269,15 +269,14 @@ export class StripeService {
     } = params;
 
     // Reusa o customer existente (assinaturas antigas via hosted checkout);
-    // cria um novo quando a empresa ainda não tem customer no Stripe.
-    let customerId = stripeCustomerId ?? undefined;
-    if (!customerId) {
-      customerId = await this.ensureCustomer({
-        companyId,
-        email: userEmail,
-        name: companyName || userEmail,
-      });
-    }
+    // cria um novo quando a empresa ainda não tem customer no Stripe. IDs
+    // antigos podem apontar para customers apagados ou de outra chave
+    // (test/live) — resolveCustomer recria o customer nesse caso.
+    const customerId = await this.resolveCustomer(stripeCustomerId, {
+      companyId,
+      email: userEmail,
+      name: companyName || userEmail,
+    });
 
     // Preço: Price ID gerenciado quando configurado, senão price_data dinâmico
     // (mesma regra do hosted checkout). Anual cobra o TOTAL do ano uma vez.
@@ -472,20 +471,109 @@ export class StripeService {
   }
 
   /** Customer Stripe da empresa — criação idempotente por companyId. */
-  async ensureCustomer(params: {
-    companyId: string;
-    email: string;
-    name?: string;
-  }): Promise<string> {
+  async ensureCustomer(
+    params: {
+      companyId: string;
+      email: string;
+      name?: string;
+    },
+    idempotencyKey = `customer-${params.companyId}`,
+  ): Promise<string> {
     const customer = await this.stripe.customers.create(
       {
         email: params.email,
         name: params.name || params.email,
         metadata: { companyId: params.companyId },
       },
-      { idempotencyKey: `customer-${params.companyId}` },
+      { idempotencyKey },
     );
     return customer.id;
+  }
+
+  /**
+   * Customer Stripe CONFIÁVEL da empresa. IDs salvos de assinaturas antigas
+   * podem apontar para customers apagados no Dashboard ou criados com outra
+   * chave (test/live) — nesse caso o Stripe devolve "No such customer" e
+   * quebra o checkout. Aqui o ID é verificado e o customer recriado quando
+   * não existe mais na conta atual.
+   */
+  async resolveCustomer(
+    candidateId: string | null | undefined,
+    params: { companyId: string; email?: string; name?: string },
+  ): Promise<string> {
+    if (candidateId) {
+      try {
+        await this.stripe.customers.retrieve(candidateId);
+        return candidateId;
+      } catch (err: any) {
+        // "No such customer" (resource_missing): apagado ou de outra chave —
+        // recria abaixo. Outros erros (rede, chave inválida) propagam.
+        if (err?.code !== 'resource_missing' && !/no such customer/i.test(err?.message ?? '')) {
+          throw err;
+        }
+        this.logger.warn(
+          `Customer ${candidateId} inexistente na conta Stripe — recriando para a empresa ${params.companyId}`,
+        );
+      }
+    }
+
+    // Criação idempotente: replay dentro de 24h pode devolver um customer
+    // que foi apagado DEPOIS da primeira criação — confirma que ele existe
+    // de verdade antes de devolver.
+    const created = await this.ensureCustomer({
+      companyId: params.companyId,
+      email: params.email ?? '',
+      name: params.name,
+    });
+    if (await this.customerExists(created)) return created;
+
+    this.logger.warn(
+      `Customer recriado ${created} não existe (replay de idempotência de customer apagado) — criando com chave nova`,
+    );
+    return this.ensureCustomer(
+      { companyId: params.companyId, email: params.email ?? '', name: params.name },
+      `customer-${params.companyId}-${Date.now()}`,
+    );
+  }
+
+  /** O customer existe na conta Stripe atual? (apagado/outra chave = false) */
+  async customerExists(customerId: string): Promise<boolean> {
+    try {
+      await this.stripe.customers.retrieve(customerId);
+      return true;
+    } catch (err: any) {
+      if (err?.code === 'resource_missing' || /no such customer/i.test(err?.message ?? '')) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * SetupIntent de trial REUTILIZÁVEL? Só quando o intent segue pendente E o
+   * customer dele ainda existe na conta atual — intent/customer de outra
+   * chave (test/live) ou apagado não pode ser reaproveitado (a confirmação
+   * falharia com "No such customer"/"No such setupintent").
+   */
+  async reusableTrialSetupIntent(
+    setupIntentId: string,
+    customerId?: string | null,
+  ): Promise<Stripe.SetupIntent | null> {
+    try {
+      const si = await this.stripe.setupIntents.retrieve(setupIntentId);
+      const pending = ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(
+        si.status,
+      );
+      if (!pending) return null;
+      const idToCheck =
+        customerId ?? (typeof si.customer === 'string' ? si.customer : si.customer?.id) ?? null;
+      if (!idToCheck || !(await this.customerExists(idToCheck))) return null;
+      return si;
+    } catch (err: any) {
+      // Intent inexistente nesta conta (apagado/outra chave) — nada a reusar
+      this.logger.warn(`SetupIntent ${setupIntentId} não reutilizável: ${err?.message || err}`);
+      return null;
+    }
   }
 
   async retrieveSetupIntent(setupIntentId: string) {
