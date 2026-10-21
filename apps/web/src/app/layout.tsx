@@ -45,15 +45,15 @@ export const metadata: Metadata = {
     siteName: 'NutriGuards',
     title: 'NutriGuards — Gestão de Segurança Alimentar',
     description: 'Plataforma completa para consultores de alimentos. Inspeções, documentos, checklists e conformidade sanitária em um só lugar.',
-    // Imagem escolhida pelo dono (nuti.jpeg, otimizada para o limite de ~300KB
-    // do WhatsApp — o original de 742KB não renderiza no preview de links)
-    images: [{ url: '/nuti-og.jpg', width: 1200, height: 670 }],
+    // Imagem de marca (og-image.png) — o dono testou nuti-og.jpg e pediu
+    // para voltar a esta.
+    images: [{ url: '/og-image.png', width: 1200, height: 630 }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'NutriGuards — Gestão de Segurança Alimentar',
     description: 'Plataforma completa para consultores de alimentos.',
-    images: ['/nuti-og.jpg'],
+    images: ['/og-image.png'],
   },
   icons: {
     icon: '/icon.svg',
