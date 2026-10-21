@@ -183,6 +183,11 @@ export class UpdateFeedbackSettingsDto {
   @IsBoolean()
   allowSatisfaction?: boolean;
 
+  @ApiPropertyOptional({ description: 'Exibir sugestões mais votadas na home do SaaS' })
+  @IsOptional()
+  @IsBoolean()
+  homeEnabled?: boolean;
+
   @ApiPropertyOptional({ enum: FeedbackCategory, isArray: true })
   @IsOptional()
   @IsArray()

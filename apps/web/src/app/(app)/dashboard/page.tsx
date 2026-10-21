@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/stores/auth-store';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { usePlanUsage } from '@/hooks/use-plan-usage';
+import { FeedbackHomeSection } from '@/components/feedback/feedback-home-section';
 import { cn } from '@/lib/utils';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -435,6 +436,10 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </motion.div>
+
+        {/* Sugestões da comunidade — renderiza só quando o admin habilitar
+            a exibição nas configurações de feedback */}
+        <FeedbackHomeSection />
       </div>
     </motion.div>
   );

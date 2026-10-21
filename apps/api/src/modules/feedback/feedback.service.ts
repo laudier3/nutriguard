@@ -19,6 +19,8 @@ export interface FeedbackSettings {
   /** Sem moderação, um novo feedback já nasce público? */
   defaultPublic: boolean;
   allowSatisfaction: boolean;
+  /** Exibir as sugestões mais votadas na home do SaaS (depende do portal). */
+  homeEnabled: boolean;
   categories: FeedbackCategory[];
 }
 
@@ -27,6 +29,7 @@ export const DEFAULT_FEEDBACK_SETTINGS: FeedbackSettings = {
   moderationEnabled: true,
   defaultPublic: false,
   allowSatisfaction: true,
+  homeEnabled: false,
   categories: [
     FeedbackCategory.SUGGESTION,
     FeedbackCategory.BUG,
@@ -105,6 +108,7 @@ export class FeedbackService {
       moderationEnabled: value.moderationEnabled ?? true,
       defaultPublic: value.defaultPublic ?? false,
       allowSatisfaction: value.allowSatisfaction ?? true,
+      homeEnabled: value.homeEnabled ?? false,
       categories:
         Array.isArray(value.categories) && value.categories.length > 0
           ? (value.categories as FeedbackCategory[]).filter((c) => ALL_CATEGORIES.includes(c))
@@ -119,6 +123,7 @@ export class FeedbackService {
       moderationEnabled: patch.moderationEnabled ?? current.moderationEnabled,
       defaultPublic: patch.defaultPublic ?? current.defaultPublic,
       allowSatisfaction: patch.allowSatisfaction ?? current.allowSatisfaction,
+      homeEnabled: patch.homeEnabled ?? current.homeEnabled,
       categories: patch.categories ?? current.categories,
     };
     await this.prisma.systemConfig.upsert({
@@ -259,6 +264,38 @@ export class FeedbackService {
     ]);
 
     return { data, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+  }
+
+  /**
+   * Destaque da home do SaaS: as sugestões públicas mais votadas que ainda
+   * estão em aberto. Só retorna itens quando o admin habilitou a exibição
+   * (`homeEnabled`) e o portal está ligado — senão `enabled: false`.
+   */
+  async home() {
+    const settings = await this.getSettings();
+    if (!settings.portalEnabled || !settings.homeEnabled) {
+      return { enabled: false, items: [] };
+    }
+
+    const items = await this.prisma.feedback.findMany({
+      where: {
+        isPublic: true,
+        status: { notIn: [FeedbackStatus.COMPLETED, FeedbackStatus.REJECTED] },
+      },
+      orderBy: [{ votes: { _count: 'desc' } }, { createdAt: 'desc' }],
+      take: 6,
+      select: {
+        id: true,
+        title: true,
+        category: true,
+        status: true,
+        createdAt: true,
+        author: { select: { name: true } },
+        _count: { select: { votes: true, comments: true } },
+      },
+    });
+
+    return { enabled: true, items };
   }
 
   // ===================================================================

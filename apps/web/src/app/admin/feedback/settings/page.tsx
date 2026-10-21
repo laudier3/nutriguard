@@ -17,6 +17,7 @@ interface Settings {
   moderationEnabled: boolean;
   defaultPublic: boolean;
   allowSatisfaction: boolean;
+  homeEnabled: boolean;
   categories: string[];
 }
 
@@ -100,7 +101,7 @@ export default function AdminFeedbackSettingsPage() {
     <div className="mx-auto max-w-2xl">
       <div className="mb-4">
         <h1 className="text-2xl font-bold text-foreground">Configurações do Feedback</h1>
-        <p className="text-sm text-muted-foreground">Portal, moderação, nota de satisfação e categorias ativas</p>
+        <p className="text-sm text-muted-foreground">Portal, moderação, destaque na home, nota de satisfação e categorias ativas</p>
       </div>
 
       <Card>
@@ -134,6 +135,12 @@ export default function AdminFeedbackSettingsPage() {
             description="Mostra as estrelas (1-5) no formulário do widget"
             checked={settings.allowSatisfaction}
             onChange={() => patch({ allowSatisfaction: !settings.allowSatisfaction })}
+          />
+          <Toggle
+            label="Destaque na home"
+            description="Exibe as sugestões mais votadas na página inicial do SaaS (requer portal habilitado)"
+            checked={settings.homeEnabled}
+            onChange={() => patch({ homeEnabled: !settings.homeEnabled })}
           />
         </CardContent>
       </Card>

@@ -892,6 +892,8 @@ export const feedbackApi = {
 
   config: () => api.get('/feedback/config'),
 
+  home: () => api.get('/feedback/home'),
+
   mine: (params?: any) => api.get('/feedback/mine', { params }),
 
   portal: (params?: any) => api.get('/feedback/portal', { params }),

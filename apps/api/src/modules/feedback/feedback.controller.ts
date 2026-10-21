@@ -76,6 +76,16 @@ export class FeedbackController {
   }
 
   // ===================================================================
+  // HOME DO SAAS (destaque — só quando o admin habilitar)
+  // ===================================================================
+
+  @Get('home')
+  @ApiOperation({ summary: 'Destaque da home — top sugestões públicas (vazio se desabilitado)' })
+  async home() {
+    return this.feedback.home();
+  }
+
+  // ===================================================================
   // PREFERÊNCIAS DE NOTIFICAÇÃO
   // ===================================================================
 

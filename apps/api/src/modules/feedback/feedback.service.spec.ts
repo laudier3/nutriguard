@@ -124,6 +124,58 @@ describe('FeedbackService', () => {
     await expect(service.portal({})).rejects.toThrow(ForbiddenException);
   });
 
+  // ── HOME DO SAAS ──────────────────────────────────────────────
+
+  it('home desabilitada por padrão (admin ainda não permitiu)', async () => {
+    // systemConfig ausente → defaults com homeEnabled: false
+    const result = await service.home();
+
+    expect(result).toEqual({ enabled: false, items: [] });
+    expect(prisma.feedback.findMany).not.toHaveBeenCalled();
+  });
+
+  it('home desabilitada quando o portal está desligado', async () => {
+    (prisma.systemConfig.findUnique as jest.Mock).mockResolvedValue({
+      key: 'feedback.settings',
+      value: { portalEnabled: false, homeEnabled: true, categories: ['SUGGESTION'] },
+    });
+
+    const result = await service.home();
+
+    expect(result.enabled).toBe(false);
+    expect(prisma.feedback.findMany).not.toHaveBeenCalled();
+  });
+
+  it('home lista só públicas em aberto, ordenadas por votos (máx. 6)', async () => {
+    (prisma.systemConfig.findUnique as jest.Mock).mockResolvedValue({
+      key: 'feedback.settings',
+      value: { homeEnabled: true, categories: ['SUGGESTION'] },
+    });
+    (prisma.feedback.findMany as jest.Mock).mockResolvedValue([
+      { id: 'f1', title: 'Exportar PDF', _count: { votes: 9 } },
+    ]);
+
+    const result = await service.home();
+
+    expect(result.enabled).toBe(true);
+    const args = (prisma.feedback.findMany as jest.Mock).mock.calls[0][0];
+    expect(args.where.isPublic).toBe(true);
+    expect(args.where.status.notIn).toEqual(['COMPLETED', 'REJECTED']);
+    expect(args.orderBy).toEqual([{ votes: { _count: 'desc' } }, { createdAt: 'desc' }]);
+    expect(args.take).toBe(6);
+    expect(result.items).toHaveLength(1);
+  });
+
+  it('updateSettings persiste a flag homeEnabled', async () => {
+    (prisma.systemConfig.upsert as jest.Mock).mockResolvedValue({});
+
+    const next = await service.updateSettings({ homeEnabled: true }, 'admin-1');
+
+    expect(next.homeEnabled).toBe(true);
+    const args = (prisma.systemConfig.upsert as jest.Mock).mock.calls[0][0];
+    expect(args.update.value.homeEnabled).toBe(true);
+  });
+
   it('detalhe privado de outro usuário → 403', async () => {
     (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({
       id: 'f1', isPublic: false, authorId: 'user-9', votes: [],
