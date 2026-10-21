@@ -27,7 +27,9 @@ const CSP = [
   "script-src 'self' 'unsafe-inline' https://js.stripe.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob:",
+  // Avatares do Google (OAuth) e URLs assinadas do MinIO (bucket privado,
+  // porta 9443 — origem diferente de 'self', que inclui a porta)
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com https://nutriguards.com.br:9443",
   `connect-src 'self' https://viacep.com.br https://brasilapi.com.br${API_ORIGIN && API_ORIGIN !== 'http://localhost:3001' ? ` ${API_ORIGIN}` : ''}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",
