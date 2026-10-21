@@ -155,6 +155,21 @@ describe('StripeService: resolveCustomer', () => {
     expect(create.mock.calls[0][1].idempotencyKey).toBe('customer-company-1');
   });
 
+  it('customer APAGADO (retrieve devolve deleted: true, sem erro) também é recriado', async () => {
+    const { svc, retrieve, create } = makeSvc();
+    // O Stripe NÃO lança erro para customer apagado — devolve deleted: true
+    retrieve.mockImplementation(async (id: string) => {
+      if (id === 'cus_apagado') return { id, deleted: true };
+      return { id };
+    });
+    create.mockResolvedValue({ id: 'cus_novo' });
+
+    const id = await svc.resolveCustomer('cus_apagado', params);
+
+    expect(id).toBe('cus_novo');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('replay de idempotência devolvendo customer apagado → cria com chave nova', async () => {
     const { svc, retrieve, create } = makeSvc();
     // Primeira criação (replay) devolve um customer que o Stripe não conhece
@@ -227,6 +242,13 @@ describe('StripeService: customerExists / reusableTrialSetupIntent', () => {
 
     expect(await svc.customerExists('cus_1')).toBe(true);
     expect(await svc.customerExists('cus_2')).toBe(false);
+  });
+
+  it('customerExists: deleted: true (customer apagado) conta como morto', async () => {
+    const { svc, retrieve } = makeSvc();
+    retrieve.mockResolvedValue({ id: 'cus_1', deleted: true });
+
+    expect(await svc.customerExists('cus_1')).toBe(false);
   });
 
   it('reusableTrialSetupIntent: intent pendente + customer vivo → reutiliza', async () => {

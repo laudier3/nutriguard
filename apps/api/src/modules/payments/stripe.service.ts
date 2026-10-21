@@ -496,25 +496,20 @@ export class StripeService {
    * chave (test/live) — nesse caso o Stripe devolve "No such customer" e
    * quebra o checkout. Aqui o ID é verificado e o customer recriado quando
    * não existe mais na conta atual.
+   *
+   * ATENÇÃO: `customers.retrieve` NÃO lança erro para customer apagado — o
+   * Stripe devolve o objeto com `deleted: true`. Só a checagem do flag
+   * distingue um customer vivo de um morto.
    */
   async resolveCustomer(
     candidateId: string | null | undefined,
     params: { companyId: string; email?: string; name?: string },
   ): Promise<string> {
     if (candidateId) {
-      try {
-        await this.stripe.customers.retrieve(candidateId);
-        return candidateId;
-      } catch (err: any) {
-        // "No such customer" (resource_missing): apagado ou de outra chave —
-        // recria abaixo. Outros erros (rede, chave inválida) propagam.
-        if (err?.code !== 'resource_missing' && !/no such customer/i.test(err?.message ?? '')) {
-          throw err;
-        }
-        this.logger.warn(
-          `Customer ${candidateId} inexistente na conta Stripe — recriando para a empresa ${params.companyId}`,
-        );
-      }
+      if (await this.customerExists(candidateId)) return candidateId;
+      this.logger.warn(
+        `Customer ${candidateId} inexistente/apagado na conta Stripe — recriando para a empresa ${params.companyId}`,
+      );
     }
 
     // Criação idempotente: replay dentro de 24h pode devolver um customer
@@ -536,11 +531,11 @@ export class StripeService {
     );
   }
 
-  /** O customer existe na conta Stripe atual? (apagado/outra chave = false) */
+  /** O customer existe VIVO na conta Stripe atual? (apagado/outra chave = false) */
   async customerExists(customerId: string): Promise<boolean> {
     try {
-      await this.stripe.customers.retrieve(customerId);
-      return true;
+      const customer = await this.stripe.customers.retrieve(customerId);
+      return !(customer as any).deleted;
     } catch (err: any) {
       if (err?.code === 'resource_missing' || /no such customer/i.test(err?.message ?? '')) {
         return false;
