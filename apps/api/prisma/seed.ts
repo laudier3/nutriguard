@@ -30,7 +30,7 @@ async function main() {
       features: {
         users: 1,
         clients: 10,
-        patients: 5,
+        patients: 0, // Pacientes é exclusivo de planos pagos
         checklists: 3,
         inspections: 5,
         companies: 1,

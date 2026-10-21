@@ -35,7 +35,7 @@ interface NavItem {
 const mainNavItems: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Clientes', href: '/clients', icon: Users },
-  { label: 'Pacientes', href: '/patients', icon: HeartPulse, feature: 'patients' },
+  { label: 'Pacientes', href: '/patients', icon: HeartPulse, paidOnly: true },
   { label: 'Agenda', href: '/calendar', icon: CalendarDays },
   { label: 'Checklists', href: '/checklists', icon: ClipboardCheck },
   { label: 'Inspeções', href: '/inspections', icon: SearchCheck },
