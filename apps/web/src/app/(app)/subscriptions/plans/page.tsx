@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
+import { EnterpriseContactModal } from '@/components/shared/enterprise-contact-modal';
 import {
   CheckCircle2, Sparkles, ArrowRight, Shield, Zap, Building2,
   Loader2, AlertCircle, RefreshCw, Check, Minus, CalendarClock,
@@ -98,6 +99,7 @@ export default function PlansPage() {
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
   const [plans, setPlans] = useState<any[]>([]);
   const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
+  const [enterpriseOpen, setEnterpriseOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -199,7 +201,7 @@ export default function PlansPage() {
             const handleCta = () => {
               if (isEnterprise) {
                 // Enterprise é contratado sob medida — sem checkout público
-                window.location.href = 'mailto:contato@nutriguards.com.br?subject=Quero%20conhecer%20o%20plano%20ENTERPRISE';
+                setEnterpriseOpen(true);
                 return;
               }
               router.push(`/subscriptions/checkout?plan=${plan.id}&cycle=${billingCycle}`);
@@ -313,6 +315,12 @@ export default function PlansPage() {
           <Shield className="h-4 w-4" /> Os planos incluem teste grátis de 7 dias. Cancele quando quiser.
         </p>
       </div>
+
+      <EnterpriseContactModal
+        open={enterpriseOpen}
+        onClose={() => setEnterpriseOpen(false)}
+        source="plans"
+      />
 
       {/* Tabela comparativa */}
       {displayPlans.length > 0 && (

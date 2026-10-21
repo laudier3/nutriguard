@@ -11,6 +11,7 @@ describe('SubscriptionsService', () => {
   let service: SubscriptionsService;
   let prisma: PrismaClient;
   let mail: MailService;
+  let config: ConfigService;
 
   const companyWithOwner = {
     id: 'company-1',
@@ -61,7 +62,8 @@ describe('SubscriptionsService', () => {
             },
             coupon: { findUnique: jest.fn(), update: jest.fn() },
             invoice: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
-            user: { count: jest.fn() },
+            user: { count: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+            enterpriseLead: { create: jest.fn() },
             client: { count: jest.fn() },
             checklist: { count: jest.fn() },
             inspection: { count: jest.fn() },
@@ -76,6 +78,7 @@ describe('SubscriptionsService', () => {
           provide: MailService,
           useValue: {
             sendPlanActivated: jest.fn().mockResolvedValue({ sent: true }),
+            sendEnterpriseLead: jest.fn().mockResolvedValue({ sent: true }),
           },
         },
         {
@@ -103,6 +106,7 @@ describe('SubscriptionsService', () => {
     service = module.get<SubscriptionsService>(SubscriptionsService);
     prisma = module.get<PrismaClient>(PrismaClient);
     mail = module.get<MailService>(MailService);
+    config = module.get<ConfigService>(ConfigService);
   });
 
   describe('validateCoupon', () => {
@@ -393,4 +397,92 @@ describe('SubscriptionsService', () => {
       expect(preview.priceDifference.yearly).toBeCloseTo(590, 1); // 49,17 × 12 ≈ 590
     });
   });
+
+describe('createEnterpriseLead', () => {
+  const validDto = {
+    name: 'Maria Silva',
+    email: 'Maria@Empresa.com.br',
+    companyName: 'Rede Sabor & Saúde',
+    whatsapp: '(11) 99999-0000',
+    message: 'Temos 12 unidades e precisamos de SSO.',
+    source: 'plans',
+  };
+
+  beforeEach(() => {
+    (prisma.enterpriseLead.create as jest.Mock).mockResolvedValue({
+      id: 'lead-1',
+      ...validDto,
+      email: 'maria@empresa.com.br',
+      source: 'plans',
+    });
+    (prisma.user.findMany as jest.Mock).mockResolvedValue([{ email: 'admin@nutriguards.com.br' }]);
+  });
+
+  it('salva o lead normalizado (email minúsculo, campos trim) e avisa os super admins', async () => {
+    const result = await service.createEnterpriseLead(validDto as any);
+
+    expect(prisma.enterpriseLead.create).toHaveBeenCalledWith({
+      data: {
+        name: 'Maria Silva',
+        email: 'maria@empresa.com.br',
+        companyName: 'Rede Sabor & Saúde',
+        whatsapp: '(11) 99999-0000',
+        message: 'Temos 12 unidades e precisamos de SSO.',
+        source: 'plans',
+      },
+    });
+    expect(mail.sendEnterpriseLead).toHaveBeenCalledTimes(1);
+    expect(mail.sendEnterpriseLead).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'admin@nutriguards.com.br' }),
+    );
+    expect(result).toEqual({ ok: true });
+  });
+
+  it('source desconhecido vira "plans" e campos opcionais vazios viram null', async () => {
+    await service.createEnterpriseLead({
+      name: 'João',
+      email: 'joao@x.com',
+      source: 'hacker',
+    } as any);
+
+    expect(prisma.enterpriseLead.create).toHaveBeenCalledWith({
+      data: {
+        name: 'João',
+        email: 'joao@x.com',
+        companyName: null,
+        whatsapp: null,
+        message: null,
+        source: 'plans',
+      },
+    });
+  });
+
+  it('usa ENTERPRISE_LEAD_EMAIL do config quando configurado (ignora super admins)', async () => {
+    (prisma.user.findMany as jest.Mock).mockResolvedValue([{ email: 'admin@nutriguards.com.br' }]);
+    (config.get as jest.Mock).mockImplementation((key: string) =>
+      key === 'enterpriseLeadEmail' ? 'vendas@nutriguards.com.br, socio@gmail.com' : '',
+    );
+
+    await service.createEnterpriseLead(validDto as any);
+
+    expect(mail.sendEnterpriseLead).toHaveBeenCalledTimes(2);
+    expect(mail.sendEnterpriseLead).toHaveBeenNthCalledWith(1, expect.objectContaining({ to: 'vendas@nutriguards.com.br' }));
+    expect(mail.sendEnterpriseLead).toHaveBeenNthCalledWith(2, expect.objectContaining({ to: 'socio@gmail.com' }));
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('falha no email NÃO derruba o fluxo — o lead fica salvo', async () => {
+    (mail.sendEnterpriseLead as jest.Mock).mockRejectedValue(new Error('Resend fora do ar'));
+
+    await expect(service.createEnterpriseLead(validDto as any)).resolves.toEqual({ ok: true });
+    expect(prisma.enterpriseLead.create).toHaveBeenCalled();
+  });
+
+  it('sem destinatário (sem super admin ativo e sem config) só salva e loga', async () => {
+    (prisma.user.findMany as jest.Mock).mockResolvedValue([]);
+
+    await expect(service.createEnterpriseLead(validDto as any)).resolves.toEqual({ ok: true });
+    expect(mail.sendEnterpriseLead).not.toHaveBeenCalled();
+  });
+});
 });

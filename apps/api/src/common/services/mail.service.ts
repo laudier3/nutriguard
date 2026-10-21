@@ -293,6 +293,50 @@ export class MailService {
     );
   }
 
+  // ---------------------------------------------------------------
+  // Lead do plano ENTERPRISE — aviso interno para quem atende as
+  // contratações sob medida (super admins ou ENTERPRISE_LEAD_EMAIL)
+  // ---------------------------------------------------------------
+  async sendEnterpriseLead(params: {
+    to: string;
+    lead: {
+      name: string;
+      email: string;
+      companyName?: string | null;
+      whatsapp?: string | null;
+      message?: string | null;
+      source: string;
+    };
+  }): Promise<{ sent: boolean }> {
+    const { to, lead } = params;
+    const sourceLabel =
+      lead.source === 'checkout'
+        ? 'Checkout (acesso direto ao plano)'
+        : lead.source === 'settings'
+          ? 'Configurações > Assinatura'
+          : 'Página de planos';
+    const rows: [string, string][] = [
+      ['Nome', this.escapeHtml(lead.name)],
+      ['Email', this.escapeHtml(lead.email)],
+      ...(lead.companyName ? ([['Empresa', this.escapeHtml(lead.companyName)]] as [string, string][]) : []),
+      ...(lead.whatsapp ? ([['WhatsApp', this.escapeHtml(lead.whatsapp)]] as [string, string][]) : []),
+      ['Origem', sourceLabel],
+    ];
+    const message = lead.message
+      ? `<p style="margin:0 0 16px;white-space:pre-line">${this.nl2br(this.escapeHtml(lead.message))}</p>`
+      : '';
+    const content = `
+      <p style="margin:0 0 16px">Nova solicitação do plano <strong>ENTERPRISE</strong> (contratação sob medida).</p>
+      ${this.summaryBox(rows)}
+      ${message}`;
+    return this.send(
+      to,
+      `Nova solicitação ENTERPRISE — ${lead.name}`,
+      this.layout('Solicitação ENTERPRISE', content),
+      `Lead ENTERPRISE de ${lead.email} para ${to}`,
+    );
+  }
+
   private dangerBox(text: string): string {
     return `<div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:8px;padding:12px 16px;margin:0 0 16px;font-size:13px;color:${BRAND.text}">${text}</div>`;
   }

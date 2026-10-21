@@ -2220,3 +2220,20 @@ model EvolutionEntry {
 
   @@index([patientId, recordedAt])
 }
+
+// Lead de interesse no plano ENTERPRISE (contratação sob medida).
+// Vem do formulário "Solicitar proposta" dentro da plataforma; além de
+// salvar aqui, a API notifica os super admins por email (Resend).
+model EnterpriseLead {
+  id          String   @id @default(uuid())
+  name        String
+  companyName String?
+  email       String
+  whatsapp    String?
+  message     String?
+  source      String   @default("plans") // plans | checkout | settings
+  status      String   @default("NEW") // NEW | CONTACTED | WON | LOST
+  createdAt   DateTime @default(now())
+
+  @@index([status, createdAt])
+}

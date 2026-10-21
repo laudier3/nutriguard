@@ -8,6 +8,7 @@ import {
 import { MailService } from '../../common/services/mail.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { ConfigService } from '../../config/config.service';
+import { CreateEnterpriseLeadDto } from './dto/create-enterprise-lead.dto';
 
 @Injectable()
 export class SubscriptionsService {
@@ -74,6 +75,68 @@ export class SubscriptionsService {
   async updatePlan(id: string, data: any) {
     await this.getPlanById(id);
     return this.prisma.plan.update({ where: { id }, data });
+  }
+
+  // ===================================================================
+  // LEAD ENTERPRISE (contratação sob medida — sem checkout público)
+  // ===================================================================
+
+  /**
+   * Salva o lead no banco e notifica quem atende as contratações.
+   * Falha de email NUNCA perde o lead: ele fica registrado na tabela
+   * EnterpriseLead mesmo se o envio falhar.
+   */
+  async createEnterpriseLead(dto: CreateEnterpriseLeadDto) {
+    const source = ['plans', 'checkout', 'settings'].includes(dto.source || '')
+      ? dto.source!
+      : 'plans';
+
+    const lead = await this.prisma.enterpriseLead.create({
+      data: {
+        name: dto.name.trim(),
+        email: dto.email.trim().toLowerCase(),
+        companyName: dto.companyName?.trim() || null,
+        whatsapp: dto.whatsapp?.trim() || null,
+        message: dto.message?.trim() || null,
+        source,
+      },
+    });
+
+    try {
+      const recipients = await this.getEnterpriseLeadRecipients();
+      for (const to of recipients) {
+        await this.mailService.sendEnterpriseLead({
+          to,
+          lead: {
+            name: lead.name,
+            email: lead.email,
+            companyName: lead.companyName,
+            whatsapp: lead.whatsapp,
+            message: lead.message,
+            source: lead.source,
+          },
+        });
+      }
+      if (recipients.length === 0) {
+        this.logger.warn('Lead ENTERPRISE salvo, mas nenhum destinatário configurado (sem SUPER_ADMIN ativo e sem ENTERPRISE_LEAD_EMAIL)');
+      }
+    } catch (err: any) {
+      this.logger.error(`Lead ENTERPRISE salvo, mas email de aviso falhou: ${err?.message || err}`);
+    }
+
+    return { ok: true };
+  }
+
+  private async getEnterpriseLeadRecipients(): Promise<string[]> {
+    const configured = this.config.get('enterpriseLeadEmail');
+    if (configured) {
+      return configured.split(',').map((e) => e.trim()).filter(Boolean);
+    }
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'SUPER_ADMIN', status: 'ACTIVE' },
+      select: { email: true },
+    });
+    return admins.map((a) => a.email).filter(Boolean);
   }
 
   // ===================================================================

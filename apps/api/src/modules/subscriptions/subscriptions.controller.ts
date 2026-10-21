@@ -5,6 +5,7 @@ import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { CurrentCompanyId, CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
+import { CreateEnterpriseLeadDto } from './dto/create-enterprise-lead.dto';
 
 @ApiTags('Subscriptions')
 @Controller('subscriptions')
@@ -25,6 +26,14 @@ export class SubscriptionsController {
   @Post('validate-coupon') @Public()
   async validateCoupon(@Body() body: { code: string; planId?: string; billingCycle?: 'MONTHLY' | 'YEARLY' }) {
     return this.svc.validateCoupon(body.code, body.planId, body.billingCycle);
+  }
+
+  // Formulário "Solicitar proposta" do plano ENTERPRISE (contratação sob
+  // medida). Público: o interessado pode nem ter conta ainda.
+  @Post('enterprise-lead') @Public()
+  @ApiOperation({ summary: 'Registra lead do plano ENTERPRISE (contratação sob medida)' })
+  async createEnterpriseLead(@Body() dto: CreateEnterpriseLeadDto) {
+    return this.svc.createEnterpriseLead(dto);
   }
 
   // Authenticated endpoints

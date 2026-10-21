@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 import { planFeatures, annualTotal } from '@/lib/plan-display';
 import { ChangePlanDialog } from '@/components/shared/change-plan-dialog';
+import { EnterpriseContactModal } from '@/components/shared/enterprise-contact-modal';
 import { subscriptionsApi } from '@/lib/api-services';
 
 const PLAN_ICONS: Record<string, any> = {
@@ -71,6 +72,7 @@ export default function BillingSettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [changeTarget, setChangeTarget] = useState<any | null>(null);
+  const [enterpriseOpen, setEnterpriseOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -217,7 +219,7 @@ export default function BillingSettingsPage() {
 
               const handleCta = () => {
                 if (isEnterprise) {
-                  window.location.href = 'mailto:contato@nutriguards.com.br?subject=Quero%20conhecer%20o%20plano%20ENTERPRISE';
+                  setEnterpriseOpen(true);
                   return;
                 }
                 if (!subscription) {
@@ -365,6 +367,11 @@ export default function BillingSettingsPage() {
           setSuccessMessage(message);
           fetchData();
         }}
+      />
+      <EnterpriseContactModal
+        open={enterpriseOpen}
+        onClose={() => setEnterpriseOpen(false)}
+        source="settings"
       />
     </motion.div>
   );

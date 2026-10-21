@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { paymentsApi, subscriptionsApi } from '@/lib/api-services';
+import { EnterpriseContactModal } from '@/components/shared/enterprise-contact-modal';
 import { formatCurrency } from '@/lib/utils';
 import { StripeElements } from '@/components/payments/stripe-elements';
 import { PayButton } from '@/components/payments/pay-button';
@@ -134,6 +135,7 @@ export default function CheckoutPage() {
   const [plan, setPlan] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [enterpriseOpen, setEnterpriseOpen] = useState(false);
   const [couponCode, setCouponCode] = useState('');
   const [couponValid, setCouponValid] = useState<boolean | null>(null);
   const [coupon, setCoupon] = useState<{ type: string; value: number; discountAmount: number; message: string } | null>(null);
@@ -297,9 +299,14 @@ export default function CheckoutPage() {
               O plano <span className="font-semibold text-foreground">ENTERPRISE</span> é contratado sob medida
               para a sua operação: usuários ilimitados, SSO, SLA, gerente de conta e suporte dedicado.
             </p>
-            <Button variant="gradient" onClick={() => { window.location.href = 'mailto:contato@nutriguards.com.br?subject=Quero%20conhecer%20o%20plano%20ENTERPRISE'; }}>
+            <Button variant="gradient" onClick={() => setEnterpriseOpen(true)}>
               Falar com vendas
             </Button>
+            <EnterpriseContactModal
+              open={enterpriseOpen}
+              onClose={() => setEnterpriseOpen(false)}
+              source="checkout"
+            />
             <Button variant="ghost" size="sm" onClick={() => router.push('/subscriptions/plans')}>Ver todos os planos</Button>
           </CardContent>
         </Card>

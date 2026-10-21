@@ -28,6 +28,9 @@ export interface AppConfig {
   // Email
   resendApiKey: string;
   mailFrom: string;
+  // Email(s) que recebe(m) leads do plano ENTERPRISE (separados por vírgula).
+  // Vazio = notifica os SUPER_ADMINs ativos do banco.
+  enterpriseLeadEmail: string;
 
   // Mercado Pago
   mercadoPagoAccessToken: string;
@@ -138,6 +141,7 @@ export class ConfigService {
 
       resendApiKey: process.env.KEY_RESEND || process.env.RESEND_API_KEY || '',
       mailFrom: process.env.MAIL_FROM || 'noreply@nutriguards.com.br',
+      enterpriseLeadEmail: process.env.ENTERPRISE_LEAD_EMAIL || '',
 
       mercadoPagoAccessToken: process.env.MERCADO_PAGO_ACCESS_TOKEN || '',
       mercadoPagoPublicKey: process.env.MERCADO_PAGO_PUBLIC_KEY || '',

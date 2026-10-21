@@ -445,6 +445,16 @@ export const subscriptionsApi = {
   validateCoupon: (data: any) =>
     api.post('/subscriptions/validate-coupon', data),
 
+  // Formulário do plano ENTERPRISE (público — o interessado pode não ter conta)
+  createEnterpriseLead: (data: {
+    name: string;
+    email: string;
+    companyName?: string;
+    whatsapp?: string;
+    message?: string;
+    source?: string;
+  }) => api.post('/subscriptions/enterprise-lead', data),
+
   getCurrent: () => api.get('/subscriptions/current'),
 
   create: (data: any) => api.post('/subscriptions', data),
