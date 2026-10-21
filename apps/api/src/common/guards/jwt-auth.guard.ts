@@ -10,6 +10,7 @@ import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '../../config/config.service';
 import { JwtPayload } from '../decorators/current-user.decorator';
 import { hashToken } from '../utils/token-hash.util';
+import { TRIAL_PLAN } from '../constants/free-plan';
 
 export const IS_PUBLIC_KEY = 'isPublic';
 
@@ -118,9 +119,29 @@ export class JwtAuthGuard {
             features: subscription.plan.features,
           };
         } else {
-          // Sem assinatura ativa → remove plano "fantasma" do token
-          // (os guards aplicam o fallback do plano Free)
-          delete payload.plan;
+          // Sem assinatura com plano: empresa no modo de teste (7 dias) recebe
+          // o plano de teste com todas as abas liberadas.
+          const company = await this.prisma.company.findUnique({
+            where: { id: user.companyId },
+            select: { status: true, trialEndsAt: true },
+          });
+          if (
+            company?.status === 'TRIALING' &&
+            company.trialEndsAt &&
+            company.trialEndsAt > new Date()
+          ) {
+            payload.plan = {
+              id: TRIAL_PLAN.id,
+              name: TRIAL_PLAN.name,
+              slug: TRIAL_PLAN.slug,
+              plan: TRIAL_PLAN.plan,
+              features: TRIAL_PLAN.features,
+            };
+          } else {
+            // Sem assinatura ativa e fora do modo de teste → remove plano
+            // "fantasma" do token (os guards aplicam o fallback do plano Free)
+            delete payload.plan;
+          }
         }
       } else {
         // Sem empresa → sem plano

@@ -27,6 +27,7 @@ import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import { MailService } from '../../common/services/mail.service';
 import { generateSlug } from '../../common/utils/slug.util';
 import { hashToken } from '../../common/utils/token-hash.util';
+import { TRIAL_PLAN } from '../../common/constants/free-plan';
 
 @Injectable()
 export class AuthService {
@@ -373,20 +374,32 @@ export class AuthService {
       where: { companyId: user.companyId },
       include: { plan: true },
     });
-    if (!subscription?.plan) return null;
-    // Assinatura cancelada/expirada NÃO concede features do plano (fallback FREE).
-    // PAST_DUE mantém o acesso em carência enquanto o Stripe tenta a cobrança.
-    if (!['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status)) {
-      return null;
+    if (subscription?.plan) {
+      // Assinatura cancelada/expirada NÃO concede features do plano (fallback FREE).
+      // PAST_DUE mantém o acesso em carência enquanto o Stripe tenta a cobrança.
+      if (!['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status)) {
+        return null;
+      }
+      return {
+        id: subscription.plan.id,
+        name: subscription.plan.name,
+        slug: subscription.plan.slug,
+        plan: subscription.plan.plan,
+        features: subscription.plan.features,
+        order: subscription.plan.order,
+      };
     }
-    return {
-      id: subscription.plan.id,
-      name: subscription.plan.name,
-      slug: subscription.plan.slug,
-      plan: subscription.plan.plan,
-      features: subscription.plan.features,
-      order: subscription.plan.order,
-    };
+
+    // Sem assinatura com plano: empresa no modo de teste (7 dias) recebe o
+    // plano de teste com todas as abas liberadas.
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: { status: true, trialEndsAt: true },
+    });
+    if (company?.status === 'TRIALING' && company.trialEndsAt && company.trialEndsAt > new Date()) {
+      return TRIAL_PLAN;
+    }
+    return null;
   }
 
   // ===================================================================

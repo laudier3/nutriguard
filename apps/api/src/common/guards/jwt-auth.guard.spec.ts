@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '../../config/config.service';
 import { JwtAuthGuard, IS_PUBLIC_KEY } from './jwt-auth.guard';
 import { hashToken } from '../utils/token-hash.util';
+import { TRIAL_PLAN } from '../constants/free-plan';
 
 jest.mock('jsonwebtoken', () => ({
   verify: jest.fn(),
@@ -177,5 +178,103 @@ describe('JwtAuthGuard — sessões', () => {
     await expect(guard.canActivate(makeCtx('tok-1').ctx)).rejects.toThrow(
       new UnauthorizedException('Token expirado'),
     );
+  });
+});
+
+// ===================================================================
+// Plano do request.user — a assinatura é relida a cada requisição;
+// empresa em modo de teste (TRIALING, sem assinatura) recebe o plano
+// de teste com todas as abas liberadas.
+// ===================================================================
+
+describe('JwtAuthGuard — plano (modo de teste)', () => {
+  let guard: JwtAuthGuard;
+  let prisma: PrismaClient;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        JwtAuthGuard,
+        { provide: Reflector, useValue: new Reflector() },
+        { provide: ConfigService, useValue: { get: jest.fn(() => 'test-secret') } },
+        {
+          provide: PrismaClient,
+          useValue: {
+            user: { findUnique: jest.fn() },
+            company: { findUnique: jest.fn() },
+            subscription: { findUnique: jest.fn() },
+            session: { findFirst: jest.fn(), update: jest.fn() },
+          },
+        },
+      ],
+    }).compile();
+
+    guard = module.get<JwtAuthGuard>(JwtAuthGuard);
+    prisma = module.get<PrismaClient>(PrismaClient);
+
+    require('jsonwebtoken').verify.mockReturnValue({
+      sub: 'user-1',
+      email: 'a@b.com',
+      role: 'ADMIN',
+      companyId: 'company-1',
+    });
+    (prisma.session.findFirst as jest.Mock).mockResolvedValue({
+      id: 's1',
+      lastActiveAt: new Date(),
+    });
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      id: 'user-1',
+      status: 'ACTIVE',
+      role: 'ADMIN',
+      companyId: 'company-1',
+    });
+    // Duas consultas a company: dono (ownerId) e depois status/trialEndsAt
+    (prisma.company.findUnique as jest.Mock).mockImplementation((args: any) =>
+      args?.select?.ownerId
+        ? Promise.resolve({ ownerId: 'user-1' })
+        : Promise.resolve({ status: 'TRIALING', trialEndsAt: new Date(Date.now() + 60_000) }),
+    );
+  });
+
+  it('empresa em teste sem assinatura → plano de teste com tudo liberado', async () => {
+    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
+
+    const { ctx, request } = makeCtx('tok-1');
+    await guard.canActivate(ctx);
+
+    expect(request.user.plan).toEqual({
+      id: TRIAL_PLAN.id,
+      name: TRIAL_PLAN.name,
+      slug: TRIAL_PLAN.slug,
+      plan: TRIAL_PLAN.plan,
+      features: TRIAL_PLAN.features,
+    });
+  });
+
+  it('período de teste expirado → sem plano (fallback Free)', async () => {
+    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.company.findUnique as jest.Mock).mockImplementation((args: any) =>
+      args?.select?.ownerId
+        ? Promise.resolve({ ownerId: 'user-1' })
+        : Promise.resolve({ status: 'TRIALING', trialEndsAt: new Date(Date.now() - 60_000) }),
+    );
+
+    const { ctx, request } = makeCtx('tok-1');
+    await guard.canActivate(ctx);
+
+    expect(request.user.plan).toBeUndefined();
+  });
+
+  it('assinatura ativa → plano da assinatura (modo de teste não sobrescreve)', async () => {
+    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      status: 'ACTIVE',
+      plan: { id: 'p1', name: 'PRO', slug: 'pro', plan: 'PRO', features: { reports: 'full' } },
+    });
+
+    const { ctx, request } = makeCtx('tok-1');
+    await guard.canActivate(ctx);
+
+    expect(request.user.plan.plan).toBe('PRO');
   });
 });

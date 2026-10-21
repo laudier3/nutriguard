@@ -31,6 +31,7 @@ describe('AuthService', () => {
             company: {
               create: jest.fn(),
               update: jest.fn(),
+              findUnique: jest.fn(),
             },
             affiliate: {
               findUnique: jest.fn(),
@@ -226,6 +227,60 @@ describe('AuthService', () => {
       await expect(
         service.login({ email: 'test@test.com', password: 'senha-errada' }, '127.0.0.1', 'test'),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('getMe — plano no modo de teste', () => {
+    const USER_ROW = {
+      id: '1',
+      email: 'test@test.com',
+      name: 'Teste',
+      role: 'ADMIN',
+      companyId: 'company-1',
+      emailVerified: true,
+      twoFactorEnabled: false,
+    };
+
+    it('empresa TRIALING dentro dos 7 dias e sem assinatura → plano de teste (todas as abas)', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(USER_ROW);
+      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.company.findUnique as jest.Mock).mockResolvedValue({
+        status: 'TRIALING',
+        trialEndsAt: new Date(Date.now() + 60_000),
+      });
+
+      const me = await service.getMe('1');
+      const plan = me.plan as any;
+
+      expect(plan).toMatchObject({ plan: 'TRIAL', slug: 'trial' });
+      expect(plan.features.signature).toBe(true);
+      expect(plan.features.crm).toBe(true);
+      expect(plan.features.recipes).toBe(-1);
+    });
+
+    it('período de teste expirado → sem plano (fallback Free)', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(USER_ROW);
+      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.company.findUnique as jest.Mock).mockResolvedValue({
+        status: 'TRIALING',
+        trialEndsAt: new Date(Date.now() - 60_000),
+      });
+
+      const me = await service.getMe('1');
+
+      expect(me.plan).toBeNull();
+    });
+
+    it('assinatura ativa → plano da assinatura, não o de teste', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(USER_ROW);
+      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+        status: 'ACTIVE',
+        plan: { id: 'p1', name: 'PRO', slug: 'pro', plan: 'PRO', features: { crm: true }, order: 3 },
+      });
+
+      const me = await service.getMe('1');
+
+      expect((me.plan as any).plan).toBe('PRO');
     });
   });
 

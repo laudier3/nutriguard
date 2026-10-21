@@ -32,3 +32,44 @@ export const FREE_PLAN_FEATURES: Record<string, any> = {
   automations: false,
   support: 'email',
 };
+
+/**
+ * Plano de TESTE — empresa no período de teste (7 dias, status TRIALING)
+ * sem assinatura ativa. Todas as abas e módulos ficam liberados para o
+ * usuário conhecer a plataforma por inteiro.
+ */
+export const TRIAL_PLAN_FEATURES: Record<string, any> = {
+  users: 20,
+  clients: -1,
+  patients: -1,
+  checklists: -1,
+  inspections: -1,
+  companies: 10,
+  storage: '25GB',
+  reports: 'full',
+  signature: true,
+  photos: true,
+  offline: true,
+  recipes: -1,
+  labeling: true,
+  financial: true,
+  crm: true,
+  contracts: true,
+  training: true,
+  api: true,
+  whiteLabel: true,
+  whatsapp: true,
+  automations: true,
+  support: 'priority',
+};
+
+// Shape do plano entregue em getMe/tokens — sem registro no banco
+// (não é um plano contratável, apenas o modo de teste da empresa).
+export const TRIAL_PLAN = {
+  id: 'trial',
+  name: 'Teste',
+  slug: 'trial',
+  plan: 'TRIAL',
+  features: TRIAL_PLAN_FEATURES,
+  order: 99,
+};
