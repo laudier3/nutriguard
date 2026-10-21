@@ -63,12 +63,15 @@ export function FeedbackHomeSection() {
               onClick={() => setSelectedId(item.id)}
               className="flex flex-col rounded-xl border border-border bg-card p-4 text-left transition-all duration-200 hover:border-primary/40 hover:shadow-md"
             >
-              <div className="mb-2 flex items-center gap-2">
-                <Icon className="h-4 w-4 text-primary" aria-hidden />
-                <Badge variant="outline">
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                <Badge variant="outline" className="shrink-0 whitespace-nowrap">
                   {FEEDBACK_CATEGORY_LABELS[item.category] ?? item.category}
                 </Badge>
-                <Badge variant={FEEDBACK_STATUS_VARIANTS[item.status] ?? 'outline'} className="ml-auto">
+                <Badge
+                  variant={FEEDBACK_STATUS_VARIANTS[item.status] ?? 'outline'}
+                  className="ml-auto shrink-0 whitespace-nowrap"
+                >
                   {FEEDBACK_STATUS_LABELS[item.status] ?? item.status}
                 </Badge>
               </div>
