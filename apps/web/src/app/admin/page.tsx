@@ -654,13 +654,14 @@ function AnalyticsTab() {
 // ---------------------------------------------------------------------------
 // Main Admin Dashboard
 // ---------------------------------------------------------------------------
+// Ícones coloridos por aba (mesma paleta dos cards de estatística)
 const TABS = [
-  { value: 'overview', label: 'Visão Geral', icon: BarChart3 },
-  { value: 'users', label: 'Usuários', icon: Users },
-  { value: 'companies', label: 'Empresas', icon: Building2 },
-  { value: 'subscriptions', label: 'Assinaturas', icon: CreditCard },
-  { value: 'payments', label: 'Pagamentos', icon: DollarSign },
-  { value: 'analytics', label: 'Analytics', icon: TrendingUp },
+  { value: 'overview', label: 'Visão Geral', icon: BarChart3, color: 'text-cyan-500' },
+  { value: 'users', label: 'Usuários', icon: Users, color: 'text-blue-500' },
+  { value: 'companies', label: 'Empresas', icon: Building2, color: 'text-emerald-500' },
+  { value: 'subscriptions', label: 'Assinaturas', icon: CreditCard, color: 'text-violet-500' },
+  { value: 'payments', label: 'Pagamentos', icon: DollarSign, color: 'text-amber-500' },
+  { value: 'analytics', label: 'Analytics', icon: TrendingUp, color: 'text-rose-500' },
 ];
 
 export default function AdminDashboardPage() {
@@ -679,7 +680,7 @@ export default function AdminDashboardPage() {
         <TabsList className="w-full max-w-2xl grid grid-cols-3 md:grid-cols-6 h-auto">
           {TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value} className="gap-2">
-              <tab.icon className="h-4 w-4" />
+              <tab.icon className={cn('h-4 w-4', tab.color)} />
               <span className="hidden md:inline">{tab.label}</span>
             </TabsTrigger>
           ))}

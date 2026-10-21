@@ -75,19 +75,19 @@ export default function FinanceiroPage() {
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap h-auto justify-start gap-1">
-          <TabsTrigger value="resumo"><Wallet className="h-4 w-4 mr-1.5" />Resumo</TabsTrigger>
-          <TabsTrigger value="transacoes"><Receipt className="h-4 w-4 mr-1.5" />Transações</TabsTrigger>
-          <TabsTrigger value="faturas"><FileText className="h-4 w-4 mr-1.5" />Faturas pagas</TabsTrigger>
-          <TabsTrigger value="proximas"><CalendarClock className="h-4 w-4 mr-1.5" />Próximas cobranças</TabsTrigger>
+          <TabsTrigger value="resumo"><Wallet className="h-4 w-4 mr-1.5 text-emerald-500" />Resumo</TabsTrigger>
+          <TabsTrigger value="transacoes"><Receipt className="h-4 w-4 mr-1.5 text-blue-500" />Transações</TabsTrigger>
+          <TabsTrigger value="faturas"><FileText className="h-4 w-4 mr-1.5 text-violet-500" />Faturas pagas</TabsTrigger>
+          <TabsTrigger value="proximas"><CalendarClock className="h-4 w-4 mr-1.5 text-cyan-500" />Próximas cobranças</TabsTrigger>
           <TabsTrigger value="atrasadas">
-            <AlertTriangle className="h-4 w-4 mr-1.5" />Em atraso
+            <AlertTriangle className="h-4 w-4 mr-1.5 text-amber-500" />Em atraso
             {(overdue ?? []).length > 0 && (
               <span className="ml-1.5 rounded-full bg-destructive text-destructive-foreground text-[10px] px-1.5 py-0.5">
                 {(overdue ?? []).length}
               </span>
             )}
           </TabsTrigger>
-          <TabsTrigger value="assinatura"><CreditCard className="h-4 w-4 mr-1.5" />Assinatura</TabsTrigger>
+          <TabsTrigger value="assinatura"><CreditCard className="h-4 w-4 mr-1.5 text-rose-500" />Assinatura</TabsTrigger>
         </TabsList>
 
         <TabsContent value="resumo">

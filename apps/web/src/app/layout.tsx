@@ -8,6 +8,10 @@ import { Toaster } from 'sonner';
 import './globals.css';
 
 export const metadata: Metadata = {
+  // Base para resolver og:image/urls absolutas no preview de links
+  // (WhatsApp/redes ignoram URLs relativas). Em produção NEXT_PUBLIC_API_URL
+  // aponta para https://nutriguards.com.br (mesma origem do web).
+  metadataBase: new URL(process.env.NEXT_PUBLIC_API_URL || 'https://nutriguards.com.br'),
   title: {
     default: 'NutriGuards — Gestão de Segurança Alimentar',
     template: '%s | NutriGuards',
