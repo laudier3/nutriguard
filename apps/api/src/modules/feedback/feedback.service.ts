@@ -289,8 +289,10 @@ export class FeedbackService {
         title: true,
         category: true,
         status: true,
+        satisfaction: true,
         createdAt: true,
         author: { select: { name: true } },
+        company: { select: { name: true } },
         _count: { select: { votes: true, comments: true } },
       },
     });

@@ -25,6 +25,8 @@ interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
+  /** Cor do ícone quando inativo (classe tailwind text-*) */
+  color?: string;
   roles?: string[];
   /** Feature de plano necessária (null = sempre visível) */
   feature?: string | null;
@@ -33,36 +35,36 @@ interface NavItem {
 }
 
 const mainNavItems: NavItem[] = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { label: 'Clientes', href: '/clients', icon: Users },
-  { label: 'Pacientes', href: '/patients', icon: HeartPulse, paidOnly: true },
-  { label: 'Agenda', href: '/calendar', icon: CalendarDays },
-  { label: 'Checklists', href: '/checklists', icon: ClipboardCheck },
-  { label: 'Inspeções', href: '/inspections', icon: SearchCheck },
-  { label: 'Relatórios', href: '/reports', icon: FileText, feature: 'reports' },
-  { label: 'Documentos', href: '/documents', icon: FileCheck, feature: 'signature' },
-  { label: 'Planilhas', href: '/sheets', icon: Table2 },
-  { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet, paidOnly: true },
-  { label: 'Feedback', href: '/feedback', icon: MessageSquareHeart },
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, color: 'text-emerald-500' },
+  { label: 'Clientes', href: '/clients', icon: Users, color: 'text-blue-500' },
+  { label: 'Pacientes', href: '/patients', icon: HeartPulse, color: 'text-rose-500', paidOnly: true },
+  { label: 'Agenda', href: '/calendar', icon: CalendarDays, color: 'text-violet-500' },
+  { label: 'Checklists', href: '/checklists', icon: ClipboardCheck, color: 'text-amber-500' },
+  { label: 'Inspeções', href: '/inspections', icon: SearchCheck, color: 'text-orange-500' },
+  { label: 'Relatórios', href: '/reports', icon: FileText, color: 'text-cyan-500', feature: 'reports' },
+  { label: 'Documentos', href: '/documents', icon: FileCheck, color: 'text-indigo-500', feature: 'signature' },
+  { label: 'Planilhas', href: '/sheets', icon: Table2, color: 'text-teal-500' },
+  { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet, color: 'text-lime-600', paidOnly: true },
+  { label: 'Feedback', href: '/feedback', icon: MessageSquareHeart, color: 'text-fuchsia-500' },
 ];
 
 const toolsNavItems: NavItem[] = [
-  { label: 'Receitas', href: '/recipes', icon: ChefHat, feature: 'recipes' },
-  { label: 'Rotulagem', href: '/labeling', icon: Tag, feature: 'labeling' },
-  { label: 'Fornecedores', href: '/suppliers', icon: Truck },
-  { label: 'Estoque', href: '/inventory', icon: Package },
-  { label: 'Financeiro', href: '/financial', icon: DollarSign, feature: 'financial' },
-  { label: 'CRM', href: '/crm', icon: LineChart, feature: 'crm' },
-  { label: 'Contratos', href: '/contracts', icon: FileSignature, feature: 'contracts' },
-  { label: 'Treinamentos', href: '/training', icon: GraduationCap, feature: 'training' },
-  { label: 'Meu Financeiro', href: '/financeiro', icon: Wallet },
-  { label: 'Assinatura', href: '/subscriptions/plans', icon: CreditCard },
-  { label: 'Afiliados', href: '/affiliates', icon: Users2 },
+  { label: 'Receitas', href: '/recipes', icon: ChefHat, color: 'text-red-500', feature: 'recipes' },
+  { label: 'Rotulagem', href: '/labeling', icon: Tag, color: 'text-yellow-600', feature: 'labeling' },
+  { label: 'Fornecedores', href: '/suppliers', icon: Truck, color: 'text-sky-500' },
+  { label: 'Estoque', href: '/inventory', icon: Package, color: 'text-purple-500' },
+  { label: 'Financeiro', href: '/financial', icon: DollarSign, color: 'text-green-600', feature: 'financial' },
+  { label: 'CRM', href: '/crm', icon: LineChart, color: 'text-blue-600', feature: 'crm' },
+  { label: 'Contratos', href: '/contracts', icon: FileSignature, color: 'text-pink-500', feature: 'contracts' },
+  { label: 'Treinamentos', href: '/training', icon: GraduationCap, color: 'text-teal-600', feature: 'training' },
+  { label: 'Meu Financeiro', href: '/financeiro', icon: Wallet, color: 'text-emerald-600' },
+  { label: 'Assinatura', href: '/subscriptions/plans', icon: CreditCard, color: 'text-amber-600' },
+  { label: 'Afiliados', href: '/affiliates', icon: Users2, color: 'text-cyan-600' },
 ];
 
 const bottomNavItems: NavItem[] = [
-  { label: 'Notificações', href: '/notifications', icon: Bell },
-  { label: 'Configurações', href: '/settings', icon: Settings },
+  { label: 'Notificações', href: '/notifications', icon: Bell, color: 'text-yellow-500' },
+  { label: 'Configurações', href: '/settings', icon: Settings, color: 'text-slate-500' },
 ];
 
 export function Sidebar({ mobile = false }: { mobile?: boolean }) {
@@ -133,7 +135,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             )}
             title={collapsed ? 'Meu Portal' : undefined}
           >
-            <HeartPulse className={cn('h-5 w-5 flex-shrink-0', portalActive && 'drop-shadow-sm')} />
+            <HeartPulse className={cn('h-5 w-5 flex-shrink-0', portalActive ? 'drop-shadow-sm' : 'text-rose-500')} />
             {!collapsed && <span>Meu Portal</span>}
           </NavLink>
         </div>
@@ -191,7 +193,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                   )}
                   title={collapsed ? `${item.label} — atualize seu plano` : undefined}
                 >
-                  <item.icon className="h-5 w-5 flex-shrink-0 opacity-50" />
+                  <item.icon className={cn('h-5 w-5 flex-shrink-0 opacity-50', item.color)} />
                   {!collapsed && (
                     <>
                       <span className="flex-1">{item.label}</span>
@@ -215,7 +217,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 )}
                 title={collapsed ? item.label : undefined}
               >
-                <item.icon className={cn('h-5 w-5 flex-shrink-0', isActive && 'drop-shadow-sm')} />
+                <item.icon className={cn('h-5 w-5 flex-shrink-0', isActive ? 'drop-shadow-sm' : item.color)} />
                 {!collapsed && <span>{item.label}</span>}
               </NavLink>
             );

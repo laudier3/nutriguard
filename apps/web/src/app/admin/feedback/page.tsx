@@ -298,7 +298,7 @@ export default function AdminFeedbackPage() {
           }}
         />
 
-        <div className="mt-3">
+        <div className="mt-3 overflow-x-auto">
           {loading ? (
             <Skeleton className="h-64 w-full rounded-2xl" />
           ) : (
