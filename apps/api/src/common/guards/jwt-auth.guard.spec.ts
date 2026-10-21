@@ -182,9 +182,9 @@ describe('JwtAuthGuard — sessões', () => {
 });
 
 // ===================================================================
-// Plano do request.user — a assinatura é relida a cada requisição;
-// empresa em modo de teste (TRIALING, sem assinatura) recebe o plano
-// de teste com todas as abas liberadas.
+// Plano do request.user — a assinatura é relida a cada requisição.
+// Modo de teste = assinatura TRIALING (cartão validado) → todas as
+// abas. Sem assinatura com plano → fallback Free (abas bloqueadas).
 // ===================================================================
 
 describe('JwtAuthGuard — plano (modo de teste)', () => {
@@ -229,7 +229,8 @@ describe('JwtAuthGuard — plano (modo de teste)', () => {
       role: 'ADMIN',
       companyId: 'company-1',
     });
-    // Duas consultas a company: dono (ownerId) e depois status/trialEndsAt
+    // Consulta a company apenas para o dono (ownerId) — o modo de teste
+    // não depende mais do status da empresa, só da assinatura TRIALING.
     (prisma.company.findUnique as jest.Mock).mockImplementation((args: any) =>
       args?.select?.ownerId
         ? Promise.resolve({ ownerId: 'user-1' })
@@ -237,8 +238,11 @@ describe('JwtAuthGuard — plano (modo de teste)', () => {
     );
   });
 
-  it('empresa em teste sem assinatura → plano de teste com tudo liberado', async () => {
-    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
+  it('assinatura TRIALING (modo de teste) → plano de teste com tudo liberado', async () => {
+    (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      status: 'TRIALING',
+      plan: { id: 'p1', name: 'PRO', slug: 'pro', plan: 'PRO', features: { crm: false } },
+    });
 
     const { ctx, request } = makeCtx('tok-1');
     await guard.canActivate(ctx);
@@ -252,13 +256,8 @@ describe('JwtAuthGuard — plano (modo de teste)', () => {
     });
   });
 
-  it('período de teste expirado → sem plano (fallback Free)', async () => {
+  it('sem assinatura (empresa no teste de 7 dias) → sem plano (fallback Free)', async () => {
     (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
-    (prisma.company.findUnique as jest.Mock).mockImplementation((args: any) =>
-      args?.select?.ownerId
-        ? Promise.resolve({ ownerId: 'user-1' })
-        : Promise.resolve({ status: 'TRIALING', trialEndsAt: new Date(Date.now() - 60_000) }),
-    );
 
     const { ctx, request } = makeCtx('tok-1');
     await guard.canActivate(ctx);

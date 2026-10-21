@@ -241,12 +241,11 @@ describe('AuthService', () => {
       twoFactorEnabled: false,
     };
 
-    it('empresa TRIALING dentro dos 7 dias e sem assinatura → plano de teste (todas as abas)', async () => {
+    it('assinatura TRIALING (modo de teste) → plano de teste com todas as abas', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(USER_ROW);
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
-      (prisma.company.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
         status: 'TRIALING',
-        trialEndsAt: new Date(Date.now() + 60_000),
+        plan: { id: 'p1', name: 'PRO', slug: 'pro', plan: 'PRO', features: { crm: false }, order: 3 },
       });
 
       const me = await service.getMe('1');
@@ -258,17 +257,14 @@ describe('AuthService', () => {
       expect(plan.features.recipes).toBe(-1);
     });
 
-    it('período de teste expirado → sem plano (fallback Free)', async () => {
+    it('sem assinatura (empresa no teste de 7 dias) → sem plano (fallback Free)', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(USER_ROW);
       (prisma.subscription.findUnique as jest.Mock).mockResolvedValue(null);
-      (prisma.company.findUnique as jest.Mock).mockResolvedValue({
-        status: 'TRIALING',
-        trialEndsAt: new Date(Date.now() - 60_000),
-      });
 
       const me = await service.getMe('1');
 
       expect(me.plan).toBeNull();
+      expect(prisma.company.findUnique).not.toHaveBeenCalled();
     });
 
     it('assinatura ativa → plano da assinatura, não o de teste', async () => {
@@ -281,6 +277,18 @@ describe('AuthService', () => {
       const me = await service.getMe('1');
 
       expect((me.plan as any).plan).toBe('PRO');
+    });
+
+    it('assinatura cancelada → sem plano (fallback Free), mesmo no modo de teste da empresa', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(USER_ROW);
+      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+        status: 'CANCELLED',
+        plan: { id: 'p1', name: 'PRO', slug: 'pro', plan: 'PRO', features: { crm: true }, order: 3 },
+      });
+
+      const me = await service.getMe('1');
+
+      expect(me.plan).toBeNull();
     });
   });
 

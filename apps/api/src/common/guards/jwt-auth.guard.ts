@@ -101,15 +101,25 @@ export class JwtAuthGuard {
       }
 
       // Refresh plan info from DB (plan may have changed since token was issued).
-      // Assinatura CANCELLED/EXPIRED não concede features (fallback Free abaixo).
+      // Sem assinatura com plano NÃO há modo de teste — fallback Free abaixo
+      // (o teste de 7 dias da empresa sem assinatura não libera abas).
       if (user.companyId) {
         const subscription = await this.prisma.subscription.findUnique({
           where: { companyId: user.companyId },
           include: { plan: { select: { id: true, name: true, slug: true, plan: true, features: true } } },
         });
-        if (
+        if (subscription?.plan && subscription.status === 'TRIALING') {
+          // Plano em modo de teste (trial com cartão validado) → todas as abas
+          payload.plan = {
+            id: TRIAL_PLAN.id,
+            name: TRIAL_PLAN.name,
+            slug: TRIAL_PLAN.slug,
+            plan: TRIAL_PLAN.plan,
+            features: TRIAL_PLAN.features,
+          };
+        } else if (
           subscription?.plan &&
-          ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status)
+          ['ACTIVE', 'PAST_DUE'].includes(subscription.status)
         ) {
           payload.plan = {
             id: subscription.plan.id,
@@ -119,29 +129,9 @@ export class JwtAuthGuard {
             features: subscription.plan.features,
           };
         } else {
-          // Sem assinatura com plano: empresa no modo de teste (7 dias) recebe
-          // o plano de teste com todas as abas liberadas.
-          const company = await this.prisma.company.findUnique({
-            where: { id: user.companyId },
-            select: { status: true, trialEndsAt: true },
-          });
-          if (
-            company?.status === 'TRIALING' &&
-            company.trialEndsAt &&
-            company.trialEndsAt > new Date()
-          ) {
-            payload.plan = {
-              id: TRIAL_PLAN.id,
-              name: TRIAL_PLAN.name,
-              slug: TRIAL_PLAN.slug,
-              plan: TRIAL_PLAN.plan,
-              features: TRIAL_PLAN.features,
-            };
-          } else {
-            // Sem assinatura ativa e fora do modo de teste → remove plano
-            // "fantasma" do token (os guards aplicam o fallback do plano Free)
-            delete payload.plan;
-          }
+          // Sem assinatura ativa → remove plano "fantasma" do token
+          // (os guards aplicam o fallback do plano Free)
+          delete payload.plan;
         }
       } else {
         // Sem empresa → sem plano

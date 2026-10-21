@@ -34,9 +34,10 @@ export const FREE_PLAN_FEATURES: Record<string, any> = {
 };
 
 /**
- * Plano de TESTE — empresa no período de teste (7 dias, status TRIALING)
- * sem assinatura ativa. Todas as abas e módulos ficam liberados para o
- * usuário conhecer a plataforma por inteiro.
+ * Plano de TESTE — assinatura em período de teste (status TRIALING, trial
+ * com cartão validado). Todas as abas e módulos ficam liberados enquanto
+ * o teste estiver ativo. Sem assinatura com plano NÃO concede teste
+ * (o teste de 7 dias da empresa sem assinatura segue o fallback Free).
  */
 export const TRIAL_PLAN_FEATURES: Record<string, any> = {
   users: 20,
