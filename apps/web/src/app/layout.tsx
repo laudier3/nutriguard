@@ -4,6 +4,7 @@ import { AuthProvider } from '@/stores/auth-store';
 import { QueryProvider } from '@/components/shared/providers';
 import { ChatWidget } from '@/components/chat/chat-widget';
 import { FeedbackWidget } from '@/components/feedback/feedback-widget';
+import { ReviewPrompt } from '@/components/feedback/review-prompt';
 import { OfflineScreen } from '@/components/shared/offline-screen';
 import { ServiceWorkerRegister } from '@/components/shared/service-worker-register';
 import { Toaster } from 'sonner';
@@ -117,6 +118,7 @@ export default function RootLayout({
               />
               <ChatWidget />
               <FeedbackWidget />
+              <ReviewPrompt />
               <OfflineScreen />
               <ServiceWorkerRegister />
             </AuthProvider>

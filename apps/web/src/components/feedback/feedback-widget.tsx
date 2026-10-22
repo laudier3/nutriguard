@@ -9,13 +9,14 @@ import { FeedbackFormDialog } from './feedback-form-dialog';
 /**
  * Widget flutuante de feedback — botão fixo no canto inferior ESQUERDO
  * (o chat ocupa o direito) que abre o formulário sem sair da página.
- * Visível para usuários do SaaS; pacientes do portal (role CLIENT) não veem.
+ * Exclusivo do administrador do SaaS (SUPER_ADMIN): clientes enviam
+ * apenas a avaliação do ReviewPrompt, pacientes (CLIENT) não veem nada.
  */
 export function FeedbackWidget() {
   const { user, isLoading } = useAuth();
   const [open, setOpen] = useState(false);
 
-  const visible = !!user && user.role !== 'CLIENT';
+  const visible = !!user && user.role === 'SUPER_ADMIN';
 
   if (isLoading || !visible) return null;
 

@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Plus, MessageSquare, ThumbsUp, Bell, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/stores/auth-store';
 import { feedbackApi } from '@/lib/api-services';
 import {
   FEEDBACK_CATEGORY_LABELS, FEEDBACK_CATEGORY_ICONS,
@@ -28,6 +30,9 @@ interface Preferences {
 
 /** Acompanhamento dos próprios feedbacks + preferências de notificação. */
 export default function MyFeedbackPage() {
+  const { user, isLoading } = useAuth();
+  const router = useRouter();
+
   const [items, setItems] = useState<any[]>([]);
   const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
@@ -53,15 +58,28 @@ export default function MyFeedbackPage() {
   }, [search, page]);
 
   useEffect(() => {
+    if (user?.role !== 'SUPER_ADMIN') return;
     const timer = setTimeout(load, 300);
     return () => clearTimeout(timer);
-  }, [load]);
+  }, [load, user]);
 
   useEffect(() => {
+    if (user?.role !== 'SUPER_ADMIN') return;
     feedbackApi.getPreferences()
       .then(({ data }: any) => setPrefs(data))
       .catch(() => setPrefs(null));
-  }, []);
+  }, [user]);
+
+  // Sistema de feedback exclusivo do administrador do SaaS
+  useEffect(() => {
+    if (!isLoading && user && user.role !== 'SUPER_ADMIN') {
+      router.replace('/dashboard');
+    }
+  }, [isLoading, user, router]);
+
+  if (isLoading || !user || user.role !== 'SUPER_ADMIN') {
+    return <div className="mx-auto max-w-4xl text-muted-foreground">Carregando...</div>;
+  }
 
   const togglePref = async (key: keyof Preferences) => {
     if (!prefs) return;

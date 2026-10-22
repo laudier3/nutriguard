@@ -1,11 +1,11 @@
 import {
   Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException,
 } from '@nestjs/common';
-import { PrismaClient, FeedbackCategory, FeedbackStatus } from '@prisma/client';
+import { PrismaClient, FeedbackCategory, FeedbackKind, FeedbackStatus } from '@prisma/client';
 import { UploadService } from '../upload/upload.service';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import {
-  CreateFeedbackDto, UpdateFeedbackDto, CreateCommentDto, sanitizeFeedbackText,
+  CreateFeedbackDto, CreateReviewDto, UpdateFeedbackDto, CreateCommentDto, sanitizeFeedbackText,
 } from './dto/feedback.dto';
 
 // ===================================================================
@@ -55,6 +55,7 @@ const feedbackSelect = {
   title: true,
   description: true,
   category: true,
+  kind: true,
   priority: true,
   satisfaction: true,
   status: true,
@@ -138,7 +139,15 @@ export class FeedbackService {
   // CRIAÇÃO
   // ===================================================================
 
+  /**
+   * Feedback (sugestão/bug/elogio...) agora é exclusivo do administrador
+   * do SaaS. Clientes enviam apenas avaliações pelo modal (createReview).
+   */
   async create(user: JwtPayload, dto: CreateFeedbackDto) {
+    if (user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('O envio de feedback está disponível apenas para o administrador do SaaS.');
+    }
+
     const settings = await this.getSettings();
 
     if (!settings.categories.includes(dto.category)) {
@@ -180,6 +189,63 @@ export class FeedbackService {
         _count: { select: { votes: true, comments: true } },
       },
     });
+  }
+
+  // ===================================================================
+  // AVALIAÇÃO DO CLIENTE (modal — uma por usuário)
+  // ===================================================================
+
+  /**
+   * O modal de avaliação consulta este status antes de abrir: quem já
+   * avaliou nunca mais vê o pedido (regra vale em qualquer dispositivo).
+   */
+  async getReviewStatus(userId: string) {
+    const existing = await this.prisma.feedback.findFirst({
+      where: { authorId: userId, kind: FeedbackKind.REVIEW },
+      select: { id: true },
+    });
+    return { alreadyReviewed: !!existing };
+  }
+
+  /**
+   * Cria a avaliação do usuário como feedback `kind: REVIEW` (categoria
+   * PRAISE). Idempotente: se o usuário já avaliou, devolve o registro
+   * existente em vez de duplicar.
+   */
+  async createReview(user: JwtPayload, dto: CreateReviewDto) {
+    const existing = await this.prisma.feedback.findFirst({
+      where: { authorId: user.sub, kind: FeedbackKind.REVIEW },
+      select: { id: true },
+    });
+    if (existing) {
+      return { alreadyReviewed: true, id: existing.id };
+    }
+
+    const settings = await this.getSettings();
+    const satisfaction = Math.min(5, Math.max(1, Math.round(dto.satisfaction)));
+    const comment = dto.comment ? sanitizeFeedbackText(dto.comment).slice(0, 2000) : '';
+
+    // Moderação idêntica à do feedback comum: nasce privado até o admin
+    // aprovar (moderação ligada) — assim vira depoimento só com aval.
+    const isPublic = settings.portalEnabled && (settings.moderationEnabled ? false : settings.defaultPublic);
+
+    const review = await this.prisma.feedback.create({
+      data: {
+        companyId: user.companyId,
+        authorId: user.sub,
+        kind: FeedbackKind.REVIEW,
+        title: `Avaliação — nota ${satisfaction}/5`,
+        description: comment,
+        category: FeedbackCategory.PRAISE,
+        priority: 'MEDIUM',
+        satisfaction,
+        isPublic,
+        sourcePage: dto.sourcePage?.slice(0, 200) ?? null,
+      },
+      select: { ...feedbackSelect },
+    });
+
+    return { alreadyReviewed: false, id: review.id, review };
   }
 
   // ===================================================================
@@ -309,6 +375,8 @@ export class FeedbackService {
     const take = Math.min(24, Math.max(1, limit || 6));
     const where: any = {
       isPublic: true,
+      // Avaliações sem comentário não viram depoimento (texto vazio no card)
+      description: { not: '' },
       OR: [
         { category: FeedbackCategory.PRAISE },
         { satisfaction: { gte: 4 } },
@@ -420,9 +488,10 @@ export class FeedbackService {
   // VOTOS
   // ===================================================================
 
-  async vote(id: string, userId: string) {
+  async vote(id: string, user: JwtPayload) {
+    this.assertFeedbackAdmin(user);
     const feedback = await this.mustExist(id);
-    if (feedback.authorId === userId) {
+    if (feedback.authorId === user.sub) {
       throw new BadRequestException('Você não pode votar no próprio feedback.');
     }
     if (!feedback.isPublic) {
@@ -430,7 +499,7 @@ export class FeedbackService {
     }
 
     try {
-      await this.prisma.feedbackVote.create({ data: { feedbackId: id, userId } });
+      await this.prisma.feedbackVote.create({ data: { feedbackId: id, userId: user.sub } });
     } catch (error: any) {
       if (error?.code === 'P2002') {
         throw new BadRequestException('Você já votou neste feedback.');
@@ -441,9 +510,10 @@ export class FeedbackService {
     return { votes: await this.countVotes(id), voted: true };
   }
 
-  async unvote(id: string, userId: string) {
+  async unvote(id: string, user: JwtPayload) {
+    this.assertFeedbackAdmin(user);
     await this.mustExist(id);
-    const removed = await this.prisma.feedbackVote.deleteMany({ where: { feedbackId: id, userId } });
+    const removed = await this.prisma.feedbackVote.deleteMany({ where: { feedbackId: id, userId: user.sub } });
     if (removed.count === 0) {
       throw new BadRequestException('Você ainda não votou neste feedback.');
     }
@@ -471,6 +541,7 @@ export class FeedbackService {
   }
 
   async addComment(id: string, user: JwtPayload, dto: CreateCommentDto) {
+    this.assertFeedbackAdmin(user);
     const feedback = await this.mustExist(id);
     if (!feedback.isPublic && feedback.authorId !== user.sub && user.role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Este feedback é privado.');
@@ -488,6 +559,7 @@ export class FeedbackService {
   }
 
   async deleteComment(commentId: string, user: JwtPayload) {
+    this.assertFeedbackAdmin(user);
     const comment = await this.prisma.feedbackComment.findUnique({ where: { id: commentId } });
     if (!comment) throw new NotFoundException('Comentário não encontrado');
     if (comment.authorId !== user.sub && user.role !== 'SUPER_ADMIN') {
@@ -501,6 +573,13 @@ export class FeedbackService {
     const feedback = await this.prisma.feedback.findUnique({ where: { id } });
     if (!feedback) throw new NotFoundException('Feedback não encontrado');
     return feedback;
+  }
+
+  /** Participação no sistema de feedback (votos/comentários) é só do admin do SaaS. */
+  private assertFeedbackAdmin(user: JwtPayload) {
+    if (user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('O sistema de feedback está disponível apenas para o administrador do SaaS.');
+    }
   }
 
   // ===================================================================

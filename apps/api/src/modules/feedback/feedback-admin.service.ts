@@ -63,6 +63,7 @@ export class FeedbackAdminService {
           title: true,
           description: true,
           category: true,
+          kind: true,
           priority: true,
           satisfaction: true,
           status: true,

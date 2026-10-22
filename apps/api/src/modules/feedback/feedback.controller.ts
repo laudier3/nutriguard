@@ -8,7 +8,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
-  CreateFeedbackDto, UpdateFeedbackDto, CreateCommentDto, UpdatePreferencesDto,
+  CreateFeedbackDto, CreateReviewDto, UpdateFeedbackDto, CreateCommentDto, UpdatePreferencesDto,
 } from './dto/feedback.dto';
 
 @ApiTags('Feedback')
@@ -33,6 +33,23 @@ export class FeedbackController {
   @ApiOperation({ summary: 'Config do formulário do widget (categorias ativas e nota)' })
   async getFormConfig() {
     return this.feedback.getFormConfig();
+  }
+
+  // ===================================================================
+  // AVALIAÇÃO DO CLIENTE (modal — declarada antes de ':id')
+  // ===================================================================
+
+  @Get('review')
+  @ApiOperation({ summary: 'Status da avaliação do usuário — já avaliou? (o modal só abre se não)' })
+  async getReviewStatus(@CurrentUser() user: JwtPayload) {
+    return this.feedback.getReviewStatus(user.sub);
+  }
+
+  @Post('review')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Enviar avaliação (nota 1-5 + comentário opcional) — uma por usuário' })
+  async createReview(@CurrentUser() user: JwtPayload, @Body() dto: CreateReviewDto) {
+    return this.feedback.createReview(user, dto);
   }
 
   @Get('mine')
@@ -142,15 +159,15 @@ export class FeedbackController {
 
   @Post(':id/vote')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Votar em um feedback público (1 voto por usuário)' })
+  @ApiOperation({ summary: 'Votar em um feedback público (exclusivo do SUPER_ADMIN)' })
   async vote(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.feedback.vote(id, user.sub);
+    return this.feedback.vote(id, user);
   }
 
   @Delete(':id/vote')
-  @ApiOperation({ summary: 'Remover o próprio voto' })
+  @ApiOperation({ summary: 'Remover o próprio voto (exclusivo do SUPER_ADMIN)' })
   async unvote(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.feedback.unvote(id, user.sub);
+    return this.feedback.unvote(id, user);
   }
 
   // ===================================================================

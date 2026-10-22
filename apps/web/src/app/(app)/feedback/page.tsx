@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ThumbsUp, MessageSquare, Flame, Clock, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/stores/auth-store';
 import { feedbackApi } from '@/lib/api-services';
 import {
   FEEDBACK_CATEGORY_LABELS, FEEDBACK_CATEGORY_ICONS,
@@ -23,11 +25,14 @@ import { FeedbackDetailDialog } from '@/components/feedback/feedback-detail-dial
 const CATEGORIES = ['SUGGESTION', 'BUG', 'COMPLAINT', 'PRAISE'];
 
 /**
- * Portal público de feedback — roadmap de sugestões da comunidade.
- * Só exibe feedbacks aprovados (isPublic) pela moderação; qualquer usuário
- * autenticado pode votar e comentar.
+ * Portal de feedback — roadmap de sugestões da comunidade.
+ * O sistema de feedback agora é exclusivo do administrador do SaaS:
+ * clientes são redirecionados (só enviam avaliação pelo ReviewPrompt).
  */
 export default function FeedbackPortalPage() {
+  const { user, isLoading } = useAuth();
+  const router = useRouter();
+
   const [items, setItems] = useState<any[]>([]);
   const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
@@ -63,9 +68,21 @@ export default function FeedbackPortalPage() {
 
   // Debounce da busca para não disparar requisição a cada tecla
   useEffect(() => {
+    if (user?.role !== 'SUPER_ADMIN') return;
     const timer = setTimeout(load, 300);
     return () => clearTimeout(timer);
-  }, [load]);
+  }, [load, user]);
+
+  // Sistema de feedback exclusivo do administrador do SaaS
+  useEffect(() => {
+    if (!isLoading && user && user.role !== 'SUPER_ADMIN') {
+      router.replace('/dashboard');
+    }
+  }, [isLoading, user, router]);
+
+  if (isLoading || !user || user.role !== 'SUPER_ADMIN') {
+    return <div className="mx-auto max-w-4xl text-muted-foreground">Carregando...</div>;
+  }
 
   return (
     <div className="mx-auto max-w-4xl">

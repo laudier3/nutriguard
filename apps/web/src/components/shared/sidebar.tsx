@@ -45,7 +45,7 @@ const mainNavItems: NavItem[] = [
   { label: 'Documentos', href: '/documents', icon: FileCheck, color: 'text-indigo-500', feature: 'signature' },
   { label: 'Planilhas', href: '/sheets', icon: Table2, color: 'text-teal-500' },
   { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet, color: 'text-lime-600', paidOnly: true },
-  { label: 'Feedback', href: '/feedback', icon: MessageSquareHeart, color: 'text-fuchsia-500' },
+  { label: 'Feedback', href: '/feedback', icon: MessageSquareHeart, color: 'text-fuchsia-500', roles: ['SUPER_ADMIN'] },
 ];
 
 const toolsNavItems: NavItem[] = [

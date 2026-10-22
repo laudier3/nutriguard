@@ -2265,6 +2265,13 @@ enum FeedbackCategory {
   PRAISE
 }
 
+// Origem do registro: FEEDBACK = envio pelo painel (hoje só SUPER_ADMIN);
+// REVIEW = avaliação enviada pelo modal de clientes (uma por usuário).
+enum FeedbackKind {
+  FEEDBACK
+  REVIEW
+}
+
 enum FeedbackPriority {
   LOW
   MEDIUM
@@ -2290,6 +2297,7 @@ model Feedback {
   title        String
   description  String           @db.Text
   category     FeedbackCategory
+  kind         FeedbackKind     @default(FEEDBACK)
   priority     FeedbackPriority @default(MEDIUM)
   satisfaction Int?
   status       FeedbackStatus   @default(RECEIVED)
@@ -2310,6 +2318,7 @@ model Feedback {
   @@index([status, createdAt])
   @@index([category, createdAt])
   @@index([authorId])
+  @@index([authorId, kind])
   @@index([assignedToId])
 }
 

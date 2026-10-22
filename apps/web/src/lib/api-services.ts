@@ -918,6 +918,10 @@ export const feedbackApi = {
   getPreferences: () => api.get('/feedback/preferences'),
 
   updatePreferences: (data: any) => api.patch('/feedback/preferences', data),
+
+  reviewStatus: () => api.get('/feedback/review'),
+
+  submitReview: (data: any) => api.post('/feedback/review', data),
 };
 
 export const adminFeedbackApi = {

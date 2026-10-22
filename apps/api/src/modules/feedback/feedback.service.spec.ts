@@ -37,7 +37,7 @@ describe('FeedbackService', () => {
             systemConfig: { findUnique: jest.fn(), upsert: jest.fn() },
             feedback: {
               create: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(),
-              count: jest.fn(), update: jest.fn(), delete: jest.fn(),
+              findFirst: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn(),
             },
             feedbackVote: { create: jest.fn(), deleteMany: jest.fn(), count: jest.fn() },
             feedbackComment: { create: jest.fn(), findMany: jest.fn(), findUnique: jest.fn(), delete: jest.fn() },
@@ -57,14 +57,19 @@ describe('FeedbackService', () => {
 
   // ── CREATE ────────────────────────────────────────────────────
 
+  it('cliente (não SUPER_ADMIN) não pode criar feedback → 403', async () => {
+    await expect(service.create(user, baseDto)).rejects.toThrow(ForbiddenException);
+    expect(prisma.feedback.create).not.toHaveBeenCalled();
+  });
+
   it('cria feedback privado por padrão (moderação ligada)', async () => {
     (prisma.feedback.create as jest.Mock).mockResolvedValue({ id: 'f1', title: baseDto.title });
 
-    await service.create(user, baseDto);
+    await service.create(admin, baseDto);
 
     const args = (prisma.feedback.create as jest.Mock).mock.calls[0][0];
-    expect(args.data.authorId).toBe('user-1');
-    expect(args.data.companyId).toBe('company-1');
+    expect(args.data.authorId).toBe('admin-1');
+    expect(args.data.companyId).toBeNull();
     expect(args.data.isPublic).toBe(false);
     expect(args.data.priority).toBe('MEDIUM');
   });
@@ -75,7 +80,7 @@ describe('FeedbackService', () => {
       value: { categories: ['BUG', 'COMPLAINT'] },
     });
 
-    await expect(service.create(user, baseDto)).rejects.toThrow(BadRequestException);
+    await expect(service.create(admin, baseDto)).rejects.toThrow(BadRequestException);
     expect(prisma.feedback.create).not.toHaveBeenCalled();
   });
 
@@ -86,7 +91,7 @@ describe('FeedbackService', () => {
     });
     (prisma.feedback.create as jest.Mock).mockResolvedValue({ id: 'f1' });
 
-    await service.create(user, { ...baseDto, satisfaction: 5 });
+    await service.create(admin, { ...baseDto, satisfaction: 5 });
 
     const args = (prisma.feedback.create as jest.Mock).mock.calls[0][0];
     expect(args.data.satisfaction).toBeNull();
@@ -95,12 +100,57 @@ describe('FeedbackService', () => {
   it('valida anexos contra a empresa do usuário (IDOR)', async () => {
     (prisma.feedback.create as jest.Mock).mockResolvedValue({ id: 'f1' });
 
-    await service.create(user, {
+    await service.create({ ...admin, companyId: 'company-1' }, {
       ...baseDto,
       attachments: [{ objectKey: 'company-1/feedback/x.png', fileName: 'x.png', mimeType: 'image/png', sizeBytes: 100 }],
     });
 
     expect(upload.assertKeyOwnedByCompany).toHaveBeenCalledWith('company-1/feedback/x.png', 'company-1');
+  });
+
+  // ── AVALIAÇÃO DO CLIENTE (MODAL) ───────────────────────────────
+
+  it('cliente envia avaliação: kind REVIEW, categoria PRAISE, privada por padrão', async () => {
+    (prisma.feedback.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.feedback.create as jest.Mock).mockResolvedValue({ id: 'r1' });
+
+    const result = await service.createReview(user, { satisfaction: 5, comment: 'Muito bom!' });
+
+    const args = (prisma.feedback.create as jest.Mock).mock.calls[0][0];
+    expect(args.data.kind).toBe('REVIEW');
+    expect(args.data.category).toBe('PRAISE');
+    expect(args.data.satisfaction).toBe(5);
+    expect(args.data.description).toBe('Muito bom!');
+    expect(args.data.isPublic).toBe(false);
+    expect(result.alreadyReviewed).toBe(false);
+  });
+
+  it('avaliação sem comentário guarda descrição vazia (não vira depoimento)', async () => {
+    (prisma.feedback.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.feedback.create as jest.Mock).mockResolvedValue({ id: 'r2' });
+
+    await service.createReview(user, { satisfaction: 4 });
+
+    const args = (prisma.feedback.create as jest.Mock).mock.calls[0][0];
+    expect(args.data.description).toBe('');
+    expect(args.data.title).toContain('4/5');
+  });
+
+  it('segunda avaliação do mesmo usuário é idempotente (não duplica)', async () => {
+    (prisma.feedback.findFirst as jest.Mock).mockResolvedValue({ id: 'r1' });
+
+    const result = await service.createReview(user, { satisfaction: 1 });
+
+    expect(result).toEqual({ alreadyReviewed: true, id: 'r1' });
+    expect(prisma.feedback.create).not.toHaveBeenCalled();
+  });
+
+  it('status da avaliação reflete se o usuário já avaliou', async () => {
+    (prisma.feedback.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'r1' });
+    await expect(service.getReviewStatus('user-1')).resolves.toEqual({ alreadyReviewed: true });
+
+    (prisma.feedback.findFirst as jest.Mock).mockResolvedValueOnce(null);
+    await expect(service.getReviewStatus('user-2')).resolves.toEqual({ alreadyReviewed: false });
   });
 
   // ── PORTAL + PRIVACIDADE ──────────────────────────────────────
@@ -227,31 +277,34 @@ describe('FeedbackService', () => {
 
   // ── VOTOS ─────────────────────────────────────────────────────
 
-  it('autor não pode votar no próprio feedback', async () => {
-    (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({ id: 'f1', authorId: 'user-1', isPublic: true });
+  it('cliente (não SUPER_ADMIN) não pode votar → 403', async () => {
+    await expect(service.vote('f1', user)).rejects.toThrow(ForbiddenException);
+    expect(prisma.feedbackVote.create).not.toHaveBeenCalled();
+  });
 
-    await expect(service.vote('f1', 'user-1')).rejects.toThrow(BadRequestException);
+  it('autor não pode votar no próprio feedback', async () => {
+    (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({ id: 'f1', authorId: 'admin-1', isPublic: true });
+
+    await expect(service.vote('f1', admin)).rejects.toThrow(BadRequestException);
     expect(prisma.feedbackVote.create).not.toHaveBeenCalled();
   });
 
   it('voto em feedback privado → 403', async () => {
     (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({ id: 'f1', authorId: 'user-9', isPublic: false });
 
-    await expect(service.vote('f1', 'user-1')).rejects.toThrow(ForbiddenException);
+    await expect(service.vote('f1', admin)).rejects.toThrow(ForbiddenException);
   });
 
   it('voto duplicado (P2002) → 400 amigável', async () => {
     (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({ id: 'f1', authorId: 'user-9', isPublic: true });
     (prisma.feedbackVote.create as jest.Mock).mockRejectedValue({ code: 'P2002' });
 
-    await expect(service.vote('f1', 'user-1')).rejects.toThrow(BadRequestException);
+    await expect(service.vote('f1', admin)).rejects.toThrow(BadRequestException);
   });
 
   // ── COMENTÁRIOS ───────────────────────────────────────────────
 
-  it('comentar feedback privado de outro usuário → 403', async () => {
-    (prisma.feedback.findUnique as jest.Mock).mockResolvedValue({ id: 'f1', authorId: 'user-9', isPublic: false });
-
+  it('cliente (não SUPER_ADMIN) não pode comentar → 403', async () => {
     await expect(service.addComment('f1', user, { body: 'Oi!' })).rejects.toThrow(ForbiddenException);
     expect(prisma.feedbackComment.create).not.toHaveBeenCalled();
   });

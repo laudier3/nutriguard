@@ -330,6 +330,7 @@ export default function AdminFeedbackPage() {
                           <p className="truncate font-medium text-foreground">{item.title}</p>
                           <div className="mt-0.5 flex items-center gap-1.5">
                             <Badge variant="outline" size="sm">{FEEDBACK_CATEGORY_LABELS[item.category] ?? item.category}</Badge>
+                            {item.kind === 'REVIEW' && <Badge variant="info" size="sm">Avaliação</Badge>}
                             {item.isPublic && <Badge variant="success" size="sm">Público</Badge>}
                           </div>
                         </div>

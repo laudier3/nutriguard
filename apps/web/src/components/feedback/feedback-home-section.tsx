@@ -17,10 +17,9 @@ import { FeedbackDetailDialog } from './feedback-detail-dialog';
 
 /**
  * Destaque da home do SaaS: as avaliações públicas mais votadas da
- * comunidade (usuários e empresas). Só renderiza quando o admin habilitou
- * a exibição (configurações de feedback) — caso contrário não ocupa espaço
- * na página. A API devolve no máximo 6 itens; o botão "Ver mais" leva ao
- * portal completo.
+ * comunidade (usuários e empresas). O sistema de feedback agora é
+ * exclusivo do administrador do SaaS — clientes só enviam avaliação
+ * pelo ReviewPrompt —, então a seção só renderiza para SUPER_ADMIN.
  */
 export function FeedbackHomeSection() {
   const { user } = useAuth();
@@ -38,11 +37,11 @@ export function FeedbackHomeSection() {
   }, []);
 
   useEffect(() => {
-    if (user && user.role !== 'CLIENT') load();
+    if (user?.role === 'SUPER_ADMIN') load();
   }, [user, load]);
 
-  // Pacientes não veem a comunidade (mesma regra do widget flutuante)
-  if (!user || user.role === 'CLIENT' || !data?.enabled || data.items.length === 0) {
+  // Exclusivo do administrador do SaaS (mesma regra do widget flutuante)
+  if (user?.role !== 'SUPER_ADMIN' || !data?.enabled || data.items.length === 0) {
     return null;
   }
 

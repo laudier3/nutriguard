@@ -80,6 +80,31 @@ export class CreateFeedbackDto {
   attachments?: FeedbackAttachmentDto[];
 }
 
+/**
+ * Avaliação enviada pelo modal de clientes (uma vez por usuário).
+ * Guardada como feedback `kind: REVIEW` + categoria PRAISE, passando pela
+ * moderação normal — o admin pode aprovar para virar depoimento público.
+ */
+export class CreateReviewDto {
+  @ApiProperty({ description: 'Nota de 1 a 5 (obrigatória)' })
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  satisfaction: number;
+
+  @ApiPropertyOptional({ description: 'Comentário opcional do cliente' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+
+  @ApiPropertyOptional({ description: 'Página de origem (capturada pelo modal)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  sourcePage?: string;
+}
+
 export class UpdateFeedbackDto {
   @ApiPropertyOptional()
   @IsOptional()
