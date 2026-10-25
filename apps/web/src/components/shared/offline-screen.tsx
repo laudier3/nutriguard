@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/button';
 
 /**
  * Tela amigável de "sem conexão" — aparece quando o dispositivo fica
- * offline e some sozinha quando a conexão volta. O app é um PWA: as
- * inspeções offline e os dados locais continuam funcionando, esta tela
- * apenas avisa e tranquiliza o usuário.
+ * offline e some sozinha quando a conexão volta. Nada é exibido a partir
+ * de dados antigos do dispositivo: consultar e salvar exige conexão com o
+ * servidor (que valida tudo), então esta tela só avisa e tranquiliza.
  */
 export function OfflineScreen() {
   const [offline, setOffline] = useState(false);
@@ -65,9 +65,11 @@ export function OfflineScreen() {
         </h1>
 
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Não se preocupe — seus dados continuam seguros no dispositivo e as
-          inspeções offline seguem funcionando. Assim que a conexão voltar,
-          tudo é sincronizado automaticamente. ☁️
+          Não se preocupe — seus dados continuam seguros no servidor. Para
+          consultar ou salvar informações é preciso conexão: nada aqui é
+          exibido a partir de dados antigos do dispositivo. Assim que a
+          internet voltar, esta tela some sozinha e você continua de onde
+          parou. ☁️
         </p>
 
         {stillOffline && (

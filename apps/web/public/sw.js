@@ -5,7 +5,7 @@
 // - Assets versionados do Next (_next/static): cache-first (imutáveis)
 // - Offline: página /offline pré-cacheada no install
 
-const CACHE = 'nutriguards-v1';
+const CACHE = 'nutriguards-v2';
 const OFFLINE_URL = '/offline';
 
 // ── Install: pré-cache da página offline ────────────────────────────────
@@ -19,11 +19,19 @@ self.addEventListener('install', (event) => {
 });
 
 // ── Activate: limpa caches de versões antigas ───────────────────────────
+// Remove SOMENTE caches do próprio NutriGuards (prefixo "nutriguards-").
+// Caches de outras aplicações servidas na mesma origem ficam intactos.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith('nutriguards-') && key !== CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -51,7 +59,19 @@ self.addEventListener('push', (event) => {
 // ── Clique: foca janela aberta ou abre a url da notificação ─────────────
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const raw = (event.notification.data && event.notification.data.url) || '/';
+
+  // Só navega para rotas da própria aplicação — nunca abre domínio externo
+  // a partir do payload da notificação.
+  let url = '/';
+  try {
+    const parsed = new URL(raw, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      url = parsed.pathname + parsed.search + parsed.hash;
+    }
+  } catch {
+    // payload malformado: mantém '/'
+  }
 
   event.waitUntil(
     self.clients

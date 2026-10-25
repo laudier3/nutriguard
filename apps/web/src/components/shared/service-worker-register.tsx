@@ -10,7 +10,9 @@ export function ServiceWorkerRegister() {
     if (process.env.NODE_ENV !== 'production' || !('serviceWorker' in navigator)) return;
 
     const register = () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
+      // updateViaCache 'none': o navegador busca o sw.js novo direto na rede
+      // em cada checagem de atualização (não fica preso em cache HTTP).
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
         // Sem SW = sem PWA/push; o app segue funcionando normalmente
       });
     };
