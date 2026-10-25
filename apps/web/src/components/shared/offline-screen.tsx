@@ -1,48 +1,111 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WifiOff, RefreshCw, CloudOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
+// Probe de conexão: QUALQUER resposta HTTP (mesmo 404/500) prova que o
+// servidor está alcançável. HEAD + no-store mantém o tráfego mínimo e
+// garante ida real à rede (nada de cache).
+const PROBE_URL = '/manifest.webmanifest';
+const PROBE_TIMEOUT = 5000;
+const PROBE_INTERVAL = 15000;
+
 /**
  * Tela amigável de "sem conexão" — aparece quando o dispositivo fica
- * offline e some sozinha quando a conexão volta. Nada é exibido a partir
- * de dados antigos do dispositivo: consultar e salvar exige conexão com o
- * servidor (que valida tudo), então esta tela só avisa e tranquiliza.
+ * offline e some sozinha quando a conexão volta.
+ *
+ * Detecção em duas camadas:
+ * 1. Eventos online/offline do navegador (reação imediata no celular);
+ * 2. Probe periódico real na rede — cobre os casos em que o navegador NÃO
+ *    dispara o evento offline (DevTools em modo offline, desktop com cabo
+ *    de rede, VPN, Wi-Fi que cai sem avisar) e confirma o 'online' com uma
+ *    requisição real antes de esconder a tela.
+ * Só mostra após 2 falhas seguidas de probe (não alarma em oscilação de
+ * rede). Nada é exibido a partir de dados antigos do dispositivo: consultar
+ * e salvar exige conexão com o servidor (que valida tudo).
  */
 export function OfflineScreen() {
   const [offline, setOffline] = useState(false);
   const [checking, setChecking] = useState(false);
   const [stillOffline, setStillOffline] = useState(false);
+  const probeRef = useRef<() => Promise<boolean>>(async () => true);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const update = () => {
-      setOffline(!navigator.onLine);
-      if (navigator.onLine) setStillOffline(false);
+
+    let failures = 0;
+    let probing = false;
+
+    /** Retorna true se o servidor respondeu (online). */
+    const probe = async (): Promise<boolean> => {
+      if (probing) return true;
+      probing = true;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT);
+        await fetch(PROBE_URL, {
+          method: 'HEAD',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        failures = 0;
+        setOffline(false);
+        setStillOffline(false);
+        return true;
+      } catch {
+        failures += 1;
+        if (failures >= 2) setOffline(true);
+        return false;
+      } finally {
+        probing = false;
+      }
     };
-    update();
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
+    probeRef.current = probe;
+
+    const goOffline = () => {
+      // Evento do navegador é confiável: mostra na hora
+      failures = 2;
+      setOffline(true);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') probe();
+    };
+
+    // Estado inicial + eventos do navegador
+    if (!navigator.onLine) goOffline();
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', probe); // 'online' é confirmado com probe real
+    window.addEventListener('focus', probe);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // Probe periódico enquanto a aba está visível — garante que a tela
+    // apareça mesmo sem evento do navegador e suma sozinha na reconexão.
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') probe();
+    }, PROBE_INTERVAL);
+    probe();
+
     return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', probe);
+      window.removeEventListener('focus', probe);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(interval);
     };
   }, []);
 
-  const retry = () => {
+  const retry = async () => {
     if (checking) return;
     setChecking(true);
-    // Pequena pausa para o navegador atualizar o estado da conexão
-    setTimeout(() => {
-      if (navigator.onLine) {
-        setOffline(false);
-        setStillOffline(false);
-      } else {
-        setStillOffline(true);
-      }
-      setChecking(false);
-    }, 800);
+    const ok = await probeRef.current();
+    if (!ok) {
+      setOffline(true);
+      setStillOffline(true);
+    }
+    setChecking(false);
   };
 
   if (!offline) return null;
