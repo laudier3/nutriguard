@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  Plus, HeartPulse, Phone, Mail, Scale, KeyRound, Loader2,
+  Plus, HeartPulse, Phone, Mail, Scale, KeyRound, Loader2, Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -19,8 +19,10 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { patientsApi } from '@/lib/api-services';
 import { getInitials, formatDate } from '@/lib/utils';
+import { toast } from 'sonner';
 
 const genderLabels: Record<string, string> = {
   MALE: 'Masculino',
@@ -63,6 +65,8 @@ export default function PatientsPage() {
   const [form, setForm] = useState<PatientForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<any | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback((searchTerm?: string) => {
     setIsLoading(true);
@@ -106,6 +110,23 @@ export default function PatientsPage() {
     });
     setFormError(null);
     setDialogOpen(true);
+  };
+
+  // Exclusão é soft no backend (isActive = false) — o paciente some da
+  // lista, o acesso ao portal é bloqueado e o histórico é preservado.
+  const removePatient = async () => {
+    if (!confirmDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await patientsApi.delete(confirmDelete.id);
+      toast.success('Paciente excluído com sucesso');
+      setConfirmDelete(null);
+      load(search);
+    } catch {
+      toast.error('Não foi possível excluir o paciente');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const save = async () => {
@@ -281,6 +302,19 @@ export default function PatientsPage() {
                     >
                       Editar
                     </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="flex-shrink-0 text-muted-foreground hover:text-destructive"
+                      title="Excluir paciente"
+                      aria-label={`Excluir paciente ${patient.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDelete(patient);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -288,6 +322,21 @@ export default function PatientsPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        title="Excluir paciente"
+        description={
+          confirmDelete
+            ? `"${confirmDelete.name}" será removido da sua lista de pacientes e o acesso ao portal (se existir) será bloqueado.`
+            : ''
+        }
+        confirmLabel="Excluir"
+        variant="destructive"
+        onConfirm={removePatient}
+        loading={deleting}
+      />
 
       {/* Criar/editar paciente */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { patientsApi } from '@/lib/api-services';
 import { formatDate } from '@/lib/utils';
+import { toast } from 'sonner';
 
 const genderLabels: Record<string, string> = {
   MALE: 'Masculino',
@@ -43,6 +44,8 @@ export default function PatientDetailPage() {
   const [patient, setPatient] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
+  const [confirmDeletePatient, setConfirmDeletePatient] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(() => {
     setIsLoading(true);
@@ -60,6 +63,21 @@ export default function PatientDetailPage() {
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Exclusão é soft no backend (isActive = false): o paciente some da lista,
+  // o acesso ao portal é bloqueado e o histórico é preservado.
+  const removePatient = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await patientsApi.delete(id);
+      toast.success('Paciente excluído com sucesso');
+      router.push('/patients');
+    } catch {
+      toast.error('Não foi possível excluir o paciente');
+      setDeleting(false);
+    }
+  };
 
   if (error && !isLoading) {
     return (
@@ -111,7 +129,27 @@ export default function PatientDetailPage() {
           <ArrowLeft className="h-4 w-4 mr-2" />
           Voltar
         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-destructive hover:text-destructive hover:border-destructive/50"
+          onClick={() => setConfirmDeletePatient(true)}
+        >
+          <Trash2 className="h-4 w-4 mr-2" />
+          Excluir paciente
+        </Button>
       </PageHeader>
+
+      <ConfirmDialog
+        open={confirmDeletePatient}
+        onOpenChange={(open) => !open && setConfirmDeletePatient(false)}
+        title="Excluir paciente"
+        description={`"${patient.name}" será removido da sua lista de pacientes e o acesso ao portal (se existir) será bloqueado.`}
+        confirmLabel="Excluir"
+        variant="destructive"
+        onConfirm={removePatient}
+        loading={deleting}
+      />
 
       {/* Resumo rápido */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
