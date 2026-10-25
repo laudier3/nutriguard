@@ -670,10 +670,12 @@ export class AuthService {
     const resetToken = crypto.randomBytes(32).toString('hex');
     const resetExpires = new Date(Date.now() + 1 * 60 * 60 * 1000); // 1h
 
+    // O link leva o token único; no banco fica só o SHA-256 (mesmo padrão de
+    // refresh/session) — vazamento do banco não permite roubar a redefinição.
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        resetPasswordToken: resetToken,
+        resetPasswordToken: hashToken(resetToken),
         resetPasswordExpires: resetExpires,
       },
     });
@@ -692,9 +694,11 @@ export class AuthService {
   async resetPassword(dto: ResetPasswordDto) {
     const { token, password } = dto;
 
+    // Token é single-use: validado por hash (armazenado hasheado), e o campo
+    // é anulado logo abaixo no update — o mesmo link nunca funciona 2x.
     const user = await this.prisma.user.findFirst({
       where: {
-        resetPasswordToken: token,
+        resetPasswordToken: hashToken(token),
         resetPasswordExpires: { gt: new Date() },
       },
     });
