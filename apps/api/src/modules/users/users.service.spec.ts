@@ -90,11 +90,21 @@ describe('UsersService — assentos e convites', () => {
     permissions: { allow: ['clients'], deny: ['financial'] },
   });
 
-  // ── create: limite de assentos + rollback de cobrança ─────────────
+  // ── create: assentos automáticos (R$ 20/mês) + rollback de cobrança ──
 
-  it('limite atingido sem assento → 402 SEAT_REQUIRED (não cria nem cobra)', async () => {
+  it('assinatura ATIVA acima do limite → permite criar e cobra assento automaticamente', async () => {
     prisma.subscription.findFirst.mockResolvedValue({ status: 'ACTIVE', seatsQuantity: 0, plan: { features: { users: 1 } } });
-    prisma.user.count.mockResolvedValue(1); // dono já ocupa o único slot
+    prisma.user.count.mockResolvedValue(1); // dono já ocupa o slot incluído
+
+    await service.create(createData());
+
+    expect(prisma.user.create).toHaveBeenCalled();
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1'); // assento extra cobrado
+  });
+
+  it('sem assinatura (FREE) acima do limite → 402 SEAT_REQUIRED (não cria nem cobra)', async () => {
+    prisma.subscription.findFirst.mockResolvedValue(null); // plano Free: 1 usuário
+    prisma.user.count.mockResolvedValue(1);
 
     await expect(service.create(createData())).rejects.toMatchObject({
       status: 402,
@@ -102,6 +112,16 @@ describe('UsersService — assentos e convites', () => {
     });
     expect(prisma.user.create).not.toHaveBeenCalled();
     expect(payments.syncSeatQuantity).not.toHaveBeenCalled();
+  });
+
+  it('plano com usuários ilimitados (-1) nunca bloqueia', async () => {
+    prisma.subscription.findFirst.mockResolvedValue({ status: 'ACTIVE', seatsQuantity: 0, plan: { features: { users: -1 } } });
+    prisma.user.count.mockResolvedValue(50);
+
+    await service.create(createData());
+
+    expect(prisma.user.create).toHaveBeenCalled();
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1');
   });
 
   it('assento comprado amplia o limite (1 incluído + 1 assento)', async () => {
@@ -198,8 +218,20 @@ describe('UsersService — assentos e convites', () => {
     expect(result.status).toBe('PENDING_VERIFICATION');
   });
 
-  it('convite no limite sem assento → 402 SEAT_REQUIRED', async () => {
+  it('convite com assinatura ATIVA acima do limite → permitido (assento automático)', async () => {
     prisma.subscription.findFirst.mockResolvedValue({ status: 'ACTIVE', seatsQuantity: 0, plan: { features: { users: 1 } } });
+    prisma.user.count.mockResolvedValue(1);
+
+    const result = await service.invite({
+      email: 'a@example.com', role: 'EMPLOYEE', companyId: 'company-1', invitedById: 'u-owner',
+    });
+
+    expect(result.status).toBe('PENDING_VERIFICATION');
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1');
+  });
+
+  it('convite sem assinatura acima do limite → 402 SEAT_REQUIRED', async () => {
+    prisma.subscription.findFirst.mockResolvedValue(null); // Free: 1 usuário
     prisma.user.count.mockResolvedValue(1);
 
     await expect(

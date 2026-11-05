@@ -4,6 +4,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { ConfigService } from '../../config/config.service';
+import { AffiliatesModule } from '../affiliates/affiliates.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ConfigService } from '../../config/config.service';
       }),
       inject: [ConfigService],
     }),
+    AffiliatesModule,
   ],
   controllers: [AuthController],
   providers: [

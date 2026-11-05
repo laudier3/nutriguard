@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useChecklist, useUpdateChecklist, useUpdateSection, useUpdateQuestion, useDeleteSection, useAddSection, useDeleteQuestion, useAddQuestion, usePublishChecklist, useDuplicateChecklist, useReorderQuestions } from '@/hooks/use-checklists';
+import { QuestionOptionsEditor } from '@/components/features/question-options-editor';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -29,12 +30,19 @@ const questionTypeConfig: Record<string, { label: string; icon: any }> = {
   TEXT:             { label: 'Texto',            icon: Type },
   NUMERIC:          { label: 'Numérico',         icon: Hash },
   PHOTO:            { label: 'Foto',             icon: Camera },
+  FILE:             { label: 'Arquivo',          icon: FileText },
   RATING:           { label: 'Avaliação',        icon: Star },
   GPS:              { label: 'Localização',      icon: MapPin },
   SIGNATURE:        { label: 'Assinatura',       icon: FileSignature },
   DATE:             { label: 'Data',             icon: Calendar },
   TIME:             { label: 'Hora',             icon: Clock },
 };
+
+/** Todos os tipos disponíveis (para o seletor de tipo na edição). */
+const ALL_QUESTION_TYPES = Object.keys(questionTypeConfig);
+
+/** Tipos que usam alternativas (options) de resposta. */
+const OPTION_TYPES = ['MULTIPLE_CHOICE', 'SINGLE_CHOICE'];
 
 export default function ChecklistDetailPage() {
   const router = useRouter();
@@ -366,7 +374,7 @@ export default function ChecklistDetailPage() {
                           ) : (
                             <p className="text-sm font-medium text-foreground">{question.text}</p>
                           )}
-                          <div className="flex items-center gap-2 mt-0.5">
+                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                             <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary">
                               <TypeIcon className="h-3 w-3" />
                               {qType.label}
@@ -383,6 +391,62 @@ export default function ChecklistDetailPage() {
                               </span>
                             )}
                           </div>
+
+                          {/* Tipo da pergunta + alternativas — editável apenas em rascunho.
+                              O texto da pergunta acima continua sempre editável em rascunho,
+                              independente do tipo. */}
+                          {isDraft && (
+                            <div className="mt-2 space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs text-muted-foreground">Tipo:</span>
+                                <select
+                                  className="text-xs rounded-md border border-input bg-transparent px-2 py-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                  value={question.type || 'YES_NO'}
+                                  onChange={(e) =>
+                                    updateQuestion.mutate({
+                                      sectionId: section.id,
+                                      questionId: question.id,
+                                      type: e.target.value,
+                                    })
+                                  }
+                                >
+                                  {ALL_QUESTION_TYPES.map((t) => (
+                                    <option key={t} value={t}>
+                                      {questionTypeConfig[t]?.label ?? t}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {OPTION_TYPES.includes(question.type) && (
+                                <QuestionOptionsEditor
+                                  options={question.options}
+                                  onChange={(options) =>
+                                    updateQuestion.mutate({
+                                      sectionId: section.id,
+                                      questionId: question.id,
+                                      options,
+                                    })
+                                  }
+                                />
+                              )}
+                            </div>
+                          )}
+
+                          {/* Alternativas somente leitura em checklists publicados */}
+                          {!isDraft && OPTION_TYPES.includes(question.type) &&
+                            Array.isArray(question.options) && question.options.length > 0 && (
+                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              {question.options.map((opt: any, oi: number) => (
+                                <span
+                                  key={oi}
+                                  className="text-xs px-2 py-0.5 rounded bg-muted text-muted-foreground"
+                                >
+                                  {typeof opt === 'string' ? opt : (opt?.label ?? opt?.value ?? String(opt))}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         {isDraft && (
                           <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">

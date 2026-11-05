@@ -25,6 +25,7 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import { MailService } from '../../common/services/mail.service';
+import { AffiliatesService } from '../affiliates/affiliates.service';
 import { generateSlug } from '../../common/utils/slug.util';
 import { hashToken } from '../../common/utils/token-hash.util';
 import { TRIAL_PLAN } from '../../common/constants/free-plan';
@@ -39,14 +40,15 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly mailService: MailService,
     private readonly googleClient: OAuth2Client,
+    private readonly affiliates: AffiliatesService,
   ) {}
 
   // ===================================================================
   // REGISTRATION
   // ===================================================================
 
-  async register(dto: RegisterDto) {
-    const { email, password, name, companyName, ref } = dto;
+  async register(dto: RegisterDto, cookies?: Record<string, string>) {
+    const { email, password, name, companyName } = dto;
 
     // Check existing user
     const existingUser = await this.prisma.user.findUnique({
@@ -64,15 +66,12 @@ export class AuthService {
     const emailVerifyToken = crypto.randomBytes(32).toString('hex');
     const emailVerifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h
 
-    // Resolve affiliate referral (invalid/not-approved codes are silently ignored)
-    let referredByCode: string | undefined;
-    if (ref) {
-      const code = ref.trim();
-      const affiliate = await this.prisma.affiliate.findUnique({ where: { code } });
-      if (affiliate && affiliate.status === 'APPROVED') {
-        referredByCode = affiliate.code;
-      }
-    }
+    // Resolve affiliate referral: corpo (?ref=) OU cookie de atribuição
+    // (aff_ref/aff_ref_click gravado no clique). Códigos inválidos, cliques
+    // de outro afiliado e afiliados não aprovados são ignorados em silêncio.
+    const refCode = (dto.ref || cookies?.aff_ref || '').trim();
+    const clickId = (cookies?.aff_ref_click || '').trim() || undefined;
+    const referral = refCode ? await this.affiliates.validateReferral(refCode, clickId) : null;
 
     // Create company if name provided
     let companyId: string | null = null;
@@ -97,7 +96,8 @@ export class AuthService {
         passwordHash,
         role: companyId ? 'ADMIN' : 'CLIENT',
         companyId,
-        referredByCode,
+        referredByCode: referral?.code,
+        referredByClickId: referral?.clickId,
         emailVerifyToken,
         emailVerifyExpires,
       },
@@ -183,7 +183,7 @@ export class AuthService {
   // LOGIN COM GOOGLE (ID token do Google Identity Services)
   // ===================================================================
 
-  async googleLogin(credential: string, ip: string, userAgent: string) {
+  async googleLogin(credential: string, ip: string, userAgent: string, referral?: { code?: string; clickId?: string }) {
     const clientId = this.config.get('googleClientId');
     if (!clientId) {
       this.logger.error('googleLogin: GOOGLE_CLIENT_ID não configurado no servidor');
@@ -208,7 +208,7 @@ export class AuthService {
       throw new UnauthorizedException('Email do Google não verificado');
     }
 
-    const user = await this.resolveGoogleUser(payload);
+    const user = await this.resolveGoogleUser(payload, referral);
     return this.completeGoogleAuth(user, ip, userAgent);
   }
 
@@ -234,9 +234,10 @@ export class AuthService {
   /**
    * Troca o authorization code por tokens, valida o ID token e completa o
    * login (mesma esteira do googleLogin: cria/víncula conta, gate de status,
-   * 2FA e geração de tokens).
+   * 2FA e geração de tokens). O referral vem embutido no state (anti-CSRF)
+   * e é aplicado apenas quando a conta é CRIADA neste fluxo.
    */
-  async handleGoogleCallback(code: string, ip: string, userAgent: string) {
+  async handleGoogleCallback(code: string, ip: string, userAgent: string, referral?: { code?: string; clickId?: string }) {
     const clientId = this.config.get('googleClientId');
     const clientSecret = this.config.get('googleClientSecret');
     if (!clientId || !clientSecret) {
@@ -275,7 +276,7 @@ export class AuthService {
       throw new UnauthorizedException('Email do Google não verificado');
     }
 
-    const user = await this.resolveGoogleUser(payload);
+    const user = await this.resolveGoogleUser(payload, referral);
     return this.completeGoogleAuth(user, ip, userAgent);
   }
 
@@ -284,14 +285,21 @@ export class AuthService {
    * (conta criada por senha é vinculada ao Google automaticamente).
    * Cria a conta quando o email ainda não existe. Aplica o gate de status.
    * Compartilhado pelos dois fluxos Google (GIS e redirect).
+   *
+   * A indicação de afiliado é gravada APENAS na criação da conta e nunca
+   * sobrescreve um vínculo existente (o primeiro referenciador vence).
    */
-  private async resolveGoogleUser(payload: TokenPayload) {
+  private async resolveGoogleUser(payload: TokenPayload, referral?: { code?: string; clickId?: string }) {
     let user = await this.prisma.user.findUnique({ where: { googleId: payload.sub } });
     if (!user) {
       user = await this.prisma.user.findUnique({ where: { email: payload.email! } });
     }
 
     if (!user) {
+      // Referral válido apenas se o afiliado existe e está aprovado
+      const validReferral = referral?.code
+        ? await this.affiliates.validateReferral(referral.code, referral.clickId)
+        : null;
       user = await this.prisma.user.create({
         data: {
           email: payload.email!,
@@ -306,6 +314,8 @@ export class AuthService {
           role: 'ADMIN',
           status: 'ACTIVE', // email já verificado pelo Google
           emailVerified: true,
+          referredByCode: validReferral?.code,
+          referredByClickId: validReferral?.clickId,
         },
       });
     } else if (

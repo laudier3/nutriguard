@@ -1138,6 +1138,8 @@ export class PaymentsService {
       ? await this.prisma.invoice.findFirst({ where: { stripeInvoiceId: invoice.id } })
       : await this.prisma.invoice.findFirst({ where: { subscriptionId: sub.id, number: invoiceNumber } });
 
+    const breakdown = this.buildInvoiceBreakdown(invoice);
+
     if (existing) {
       await this.prisma.invoice.update({
         where: { id: existing.id },
@@ -1147,6 +1149,7 @@ export class PaymentsService {
           hostedInvoiceUrl: invoice.hosted_invoice_url ?? existing.hostedInvoiceUrl,
           stripeInvoiceId: invoice.id ?? existing.stripeInvoiceId,
           paymentDetails: details as any,
+          ...(breakdown && { breakdown: breakdown as any }),
         },
       });
     } else {
@@ -1161,6 +1164,7 @@ export class PaymentsService {
           stripeInvoiceId: invoice.id ?? null,
           hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
           paymentDetails: details as any,
+          breakdown: breakdown as any,
         },
       });
       this.logger.log(`Fatura pendente registrada: ${invoiceNumber} (${amount}) — sub ${sub.id}`);
@@ -1463,6 +1467,8 @@ export class PaymentsService {
     // caminho (PI avulso de regularização) — só sincroniza, não renotifica.
     const wasAlreadyPaid = existing?.status === 'PAID';
 
+    const breakdown = this.buildInvoiceBreakdown(invoice);
+
     let localInvoice;
     if (existing) {
       localInvoice = await this.prisma.invoice.update({
@@ -1475,6 +1481,7 @@ export class PaymentsService {
           hostedInvoiceUrl: invoice.hosted_invoice_url ?? existing.hostedInvoiceUrl,
           stripeInvoiceId: invoice.id ?? existing.stripeInvoiceId,
           dueDate: invoice.due_date ? new Date(invoice.due_date * 1000) : existing.dueDate,
+          ...(breakdown && { breakdown: breakdown as any }),
         },
       });
     } else {
@@ -1492,6 +1499,7 @@ export class PaymentsService {
           hostedInvoiceUrl: invoice.hosted_invoice_url ?? null,
           stripeInvoiceId: invoice.id ?? null,
           paymentDetails: { billingReason: invoice.billing_reason ?? null, methods },
+          breakdown: breakdown as any,
         },
       });
       this.logger.log(`Fatura real criada: ${invoiceNumber} (${amount})`);
@@ -1891,7 +1899,9 @@ export class PaymentsService {
         ? (sub.plan.features as any).users
         : FREE_PLAN_FEATURES.users;
     const billedSeats = sub?.seatsQuantity ?? 0;
-    const extraUsers = Math.max(0, activeUsers - included);
+    // -1 (ilimitado) não gera excedente: usuários acima do limite "infinito"
+    // não existem e não são cobrados.
+    const extraUsers = included < 0 ? 0 : Math.max(0, activeUsers - included);
 
     return {
       included,
@@ -1910,6 +1920,54 @@ export class PaymentsService {
         estimatedYearly: (extraUsers * SEAT_UNIT_PRICE_YEARLY_CENTS) / 100,
       },
     };
+  }
+
+  /**
+   * Extrai das linhas do invoice Stripe a composição da fatura (plano +
+   * assentos extras) para exibição transparente na área de assinatura e na
+   * fatura do cliente. Assentos são identificados por price.metadata.kind =
+   * 'seat' (ou descrição contendo "assento"). Retorna null quando o evento
+   * não traz linhas — faturas antigas permanecem sem breakdown.
+   */
+  private buildInvoiceBreakdown(invoice: any): Record<string, any> | null {
+    const lines: any[] = invoice?.lines?.data ?? [];
+    if (!lines.length) return null;
+    const breakdown: Record<string, any> = {
+      currency: invoice.currency ?? 'brl',
+      items: [],
+      planAmount: 0,
+      seatsQuantity: 0,
+      seatUnitPrice: 0,
+      seatsAmount: 0,
+    };
+    for (const line of lines) {
+      const qty = Math.max(0, Number(line.quantity ?? 0));
+      const lineAmount = (line.amount ?? 0) / 100;
+      const unitAmount = (line.price?.unit_amount ?? 0) / 100;
+      const isSeat =
+        line.price?.metadata?.kind === 'seat' ||
+        (typeof line.description === 'string' && /assento/i.test(line.description));
+      breakdown.items.push({
+        description:
+          line.description ?? line.price?.nickname ?? (isSeat ? 'Assentos extras' : 'Plano'),
+        quantity: qty,
+        unitAmount,
+        amount: lineAmount,
+        kind: isSeat ? 'seat' : 'plan',
+      });
+      if (isSeat) {
+        breakdown.seatsQuantity += qty;
+        breakdown.seatUnitPrice = unitAmount || breakdown.seatUnitPrice;
+        breakdown.seatsAmount += lineAmount;
+      } else {
+        breakdown.planAmount += lineAmount;
+      }
+    }
+    // Arredonda para 2 casas (evita ruído de ponto flutuante)
+    for (const key of ['planAmount', 'seatUnitPrice', 'seatsAmount'] as const) {
+      breakdown[key] = Math.round((breakdown[key] as number) * 100) / 100;
+    }
+    return breakdown;
   }
 
   /**
@@ -1967,7 +2025,9 @@ export class PaymentsService {
     });
     // Sem target explícito (convite/criação/remoção), o desejado é o uso real;
     // com target (pré-compra), respeita o valor pedido pelo dono.
-    const desired = target ?? Math.max(0, activeUsers - included);
+    // Planos ilimitados (-1) nunca cobram assento.
+    const desired =
+      target ?? (included < 0 ? 0 : Math.max(0, activeUsers - included));
 
     if (desired === sub.seatsQuantity) {
       return { changed: false, seats: desired };

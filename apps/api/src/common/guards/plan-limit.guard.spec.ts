@@ -160,19 +160,20 @@ describe('PlanLimitGuard', () => {
     }
   });
 
-  it('limite de users: assentos comprados ampliam o limite do plano', async () => {
-    // Sem assento: 1 usuário com limite 1 estaria no teto (bloqueado).
-    // Com 1 assento comprado, o limite sobe para 2 — há vaga para mais um.
-    (prisma.user.count as jest.Mock).mockResolvedValue(1);
+  it('limite de users: assinatura vigente → sem limite máximo (assentos são cobrados automaticamente)', async () => {
+    // Com assinatura ATIVA não há teto de usuários: o guard libera direto e
+    // a cobrança do excedente fica a cargo do syncSeatQuantity no UsersService.
+    (prisma.user.count as jest.Mock).mockResolvedValue(50);
     (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
       status: 'ACTIVE',
-      seatsQuantity: 1,
+      seatsQuantity: 0,
     });
     const ctx = makeCtx(userWith(), 'users');
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(prisma.user.count).not.toHaveBeenCalled(); // nem chega a contar
   });
 
-  it('limite de users: assinatura CANCELLED não concede assentos', async () => {
+  it('limite de users: assinatura CANCELLED aplica o limite do plano (sem assentos)', async () => {
     (prisma.user.count as jest.Mock).mockResolvedValue(1);
     (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
       status: 'CANCELLED',

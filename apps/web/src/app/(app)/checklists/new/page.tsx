@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useCreateChecklist } from '@/hooks/use-checklists';
+import { QuestionOptionsEditor } from '@/components/features/question-options-editor';
 import { toast } from 'sonner';
 
 const CATEGORIES = [
@@ -29,7 +30,12 @@ const QUESTION_TYPES = [
   { value: 'FILE', label: 'Arquivo' },
   { value: 'DATE', label: 'Data' },
   { value: 'TIME', label: 'Hora' },
+  { value: 'GPS', label: 'Localização (GPS)' },
+  { value: 'SIGNATURE', label: 'Assinatura' },
 ];
+
+/** Tipos que usam alternativas (options) de resposta. */
+const OPTION_TYPES = ['MULTIPLE_CHOICE', 'SINGLE_CHOICE'];
 
 interface Section {
   tempId: string;
@@ -45,6 +51,8 @@ interface Question {
   required: boolean;
   weight: number;
   order: number;
+  /** Alternativas de MULTIPLE_CHOICE / SINGLE_CHOICE (lista de strings). */
+  options: string[];
 }
 
 let tempIdCounter = 0;
@@ -65,7 +73,7 @@ export default function NewChecklistPage() {
       name: 'Seção 1',
       order: 0,
       questions: [
-        { tempId: nextTempId(), text: '', type: 'YES_NO', required: true, weight: 1, order: 0 },
+        { tempId: nextTempId(), text: '', type: 'YES_NO', required: true, weight: 1, order: 0, options: [] },
       ],
     },
   ]);
@@ -117,6 +125,7 @@ export default function NewChecklistPage() {
               required: true,
               weight: 1,
               order: s.questions.length,
+              options: [],
             },
           ],
         };
@@ -227,13 +236,23 @@ export default function NewChecklistPage() {
         sections: validSections.map((s, si) => ({
           title: s.name,
           order: si,
-          questions: s.questions.map((q, qi) => ({
-            text: q.text.trim(),
-            type: q.type,
-            required: q.required,
-            weight: q.weight,
-            order: qi,
-          })),
+          questions: s.questions.map((q, qi) => {
+            const payload: Record<string, any> = {
+              text: q.text.trim(),
+              type: q.type,
+              required: q.required,
+              weight: q.weight,
+              order: qi,
+            };
+            // Alternativas só para múltipla escolha / escolha única
+            if (OPTION_TYPES.includes(q.type)) {
+              const options = (q.options || [])
+                .map((o) => (o ?? '').trim())
+                .filter((o) => o.length > 0);
+              if (options.length > 0) payload.options = options;
+            }
+            return payload;
+          }),
         })),
       },
       {
@@ -410,6 +429,15 @@ export default function NewChecklistPage() {
                             Obrigatória
                           </label>
                         </div>
+
+                        {/* Alternativas — o texto da pergunta acima continua sempre editável,
+                            independente do tipo selecionado */}
+                        {OPTION_TYPES.includes(q.type) && (
+                          <QuestionOptionsEditor
+                            options={q.options || []}
+                            onChange={(options) => updateQuestion(section.tempId, q.tempId, 'options', options)}
+                          />
+                        )}
                       </div>
                       <Button
                         variant="ghost"

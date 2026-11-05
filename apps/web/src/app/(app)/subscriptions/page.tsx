@@ -561,13 +561,17 @@ export default function SubscriptionsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Assentos Extras</CardTitle>
-                <CardDescription>Usuários além dos incluídos no plano</CardDescription>
+                <CardDescription>
+                  Usuários além dos incluídos no plano são cobrados automaticamente ({formatCurrency(seats.pricing.monthlyUnit)}/mês por assento, anual proporcional)
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Incluídos no plano</span>
-                    <span className="font-medium text-foreground">{seats.included}</span>
+                    <span className="font-medium text-foreground">
+                      {seats.included === -1 || seats.included === null ? 'Ilimitado' : seats.included}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Usuários ativos</span>
@@ -582,15 +586,23 @@ export default function SubscriptionsPage() {
                 {seats.pendingSeats > 0 && (
                   <p className="text-xs px-2 py-1.5 rounded-lg bg-amber-500/10 text-amber-500 flex items-center gap-1">
                     <AlertTriangle className="h-3 w-3 flex-shrink-0" />
-                    {seats.pendingSeats} assento(s) em uso ainda não cobrado(s).
+                    {seats.pendingSeats} assento(s) em uso ainda não cobrado(s) — serão lançados na próxima fatura.
                   </p>
                 )}
 
                 <div className="text-xs text-muted-foreground border-t pt-2">
-                  {formatCurrency(seats.pricing.monthlyUnit)}/mês por assento
+                  {seats.hasActiveSubscription ? (
+                    <>
+                      Sem limite máximo de usuários: cada usuário acima do incluído entra
+                      automaticamente na fatura, sem necessidade de compra antecipada.
+                    </>
+                  ) : (
+                    <>Assentos extras exigem uma assinatura ativa.</>
+                  )}
                   {seats.pricing.estimatedMonthly > 0 && (
                     <span className="block mt-0.5">
-                      Cobrança mensal estimada: <strong className="text-foreground">{formatCurrency(seats.pricing.estimatedMonthly)}</strong>
+                      Cobrança mensal estimada:{' '}
+                      <strong className="text-foreground">{formatCurrency(seats.pricing.estimatedMonthly)}</strong>
                     </span>
                   )}
                 </div>
@@ -603,7 +615,7 @@ export default function SubscriptionsPage() {
                     disabled={!seats.hasActiveSubscription}
                     onClick={() => setBuySeatOpen(true)}
                   >
-                    <UserPlus className="h-4 w-4 mr-2" /> Comprar assento
+                    <UserPlus className="h-4 w-4 mr-2" /> Antecipar cobrança de assento
                   </Button>
                   <Button
                     variant="outline"
@@ -630,10 +642,10 @@ export default function SubscriptionsPage() {
       <ConfirmDialog
         open={buySeatOpen}
         onOpenChange={setBuySeatOpen}
-        title="Comprar um assento extra?"
+        title="Antecipar cobrança de um assento extra?"
         description={
           seats
-            ? `Será cobrado ${formatCurrency(seats.pricing.monthlyUnit)}/mês proporcional ao período atual. O assento libera a criação de mais um usuário imediatamente.`
+            ? `Será cobrado ${formatCurrency(seats.pricing.monthlyUnit)}/mês proporcional ao período atual, antecipando a cobrança do assento. Lembre-se: adicionar usuários já cobra assentos automaticamente na fatura.`
             : 'Será cobrado um valor proporcional na sua próxima fatura.'
         }
         confirmLabel="Confirmar compra"

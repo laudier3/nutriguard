@@ -54,8 +54,8 @@ export class AuthController {
   @ApiOperation({ summary: 'Registrar novo usuário' })
   @ApiResponse({ status: 201, description: 'Usuário registrado com sucesso' })
   @ApiResponse({ status: 409, description: 'Email já cadastrado' })
-  async register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  async register(@Body() dto: RegisterDto, @Req() req: Request) {
+    return this.authService.register(dto, req.cookies as Record<string, string>);
   }
 
   @Post('login')
@@ -87,7 +87,12 @@ export class AuthController {
   async googleLogin(@Body() dto: GoogleLoginDto, @Req() req: Request) {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
-    return this.authService.googleLogin(dto.credential, ip, userAgent);
+    const cookies = req.cookies as Record<string, string> | undefined;
+    const referral = {
+      code: dto.ref || cookies?.aff_ref || undefined,
+      clickId: cookies?.aff_ref_click || undefined,
+    };
+    return this.authService.googleLogin(dto.credential, ip, userAgent, referral);
   }
 
   // ===================================================================
@@ -102,8 +107,15 @@ export class AuthController {
   @Public()
   @ApiOperation({ summary: 'Inicia login com Google (OAuth authorization code)' })
   @ApiResponse({ status: 302, description: 'Redireciona para o consentimento do Google' })
-  async googleAuth(@Res({ passthrough: false }) res: Response) {
-    const state = randomBytes(24).toString('hex');
+  async googleAuth(@Req() req: Request, @Res({ passthrough: false }) res: Response) {
+    // O state anti-CSRF carrega também a atribuição de afiliado (cookies
+    // aff_ref/aff_ref_click): o código e o clique sobrevivem à ida ao Google
+    // e são aplicados no cadastro (apenas criação de conta nova).
+    const cookies = req.cookies as Record<string, string> | undefined;
+    const state =
+      randomBytes(24).toString('hex') +
+      '.' + this.b64url(cookies?.aff_ref ?? '') +
+      '.' + this.b64url(cookies?.aff_ref_click ?? '');
     res.cookie('google_oauth_state', state, {
       httpOnly: true,
       secure: this.config.get('nodeEnv') === 'production',
@@ -139,10 +151,13 @@ export class AuthController {
     // Consome o state imediatamente (evita replay do code)
     res.clearCookie('google_oauth_state', { path: '/' });
 
+    // Recupera a atribuição de afiliado embutida no state validado
+    const referral = this.parseOauthReferral(state);
+
     try {
       const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
       const userAgent = req.headers['user-agent'] || 'unknown';
-      const result = await this.authService.handleGoogleCallback(code, ip, userAgent);
+      const result = await this.authService.handleGoogleCallback(code, ip, userAgent, referral);
 
       if ('requiresTwoFactor' in result && result.requiresTwoFactor) {
         return res.redirect(
@@ -307,6 +322,30 @@ export class AuthController {
   private safeEqual(a: string, b: string): boolean {
     if (a.length !== b.length) return false;
     return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  }
+
+  private b64url(value: string): string {
+    return Buffer.from(value, 'utf8').toString('base64url');
+  }
+
+  private unb64url(value: string): string {
+    try {
+      return Buffer.from(value, 'base64url').toString('utf8');
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Extrai a atribuição de afiliado do state OAuth (formato
+   * `${random}.${b64url(ref)}.${b64url(clickId)}`). Malformado → vazio.
+   */
+  private parseOauthReferral(state: string): { code?: string; clickId?: string } {
+    const parts = state.split('.');
+    if (parts.length !== 3) return {};
+    const code = this.unb64url(parts[1]).trim();
+    const clickId = this.unb64url(parts[2]).trim();
+    return { code: code || undefined, clickId: clickId || undefined };
   }
 
   @Post('2fa/enable')

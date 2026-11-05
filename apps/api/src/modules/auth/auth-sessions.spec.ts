@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
+import { AffiliatesService } from '../affiliates/affiliates.service';
 import { ForbiddenException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import { hashToken } from '../../common/utils/token-hash.util';
@@ -21,6 +22,10 @@ describe('AuthService — sessões', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        {
+          provide: AffiliatesService,
+          useValue: { validateReferral: jest.fn().mockResolvedValue(null) },
+        },
         {
           provide: PrismaClient,
           useValue: {

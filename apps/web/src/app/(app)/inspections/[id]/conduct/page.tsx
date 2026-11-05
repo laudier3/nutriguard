@@ -138,6 +138,10 @@ export default function InspectionConductPage() {
   const renderQuestionInput = (question: any) => {
     const state = answers[question.id];
     const value = state?.value;
+    // Alternativas: formato canônico é lista de strings; aceita legado {label, value}
+    const options: string[] = (Array.isArray(question.options) ? question.options : [])
+      .map((o: any) => (typeof o === 'string' ? o : o?.label ?? o?.value ?? ''))
+      .filter((o: string) => o.length > 0);
 
     switch (question.type) {
       case 'YES_NO':
@@ -165,6 +169,86 @@ export default function InspectionConductPage() {
             >
               <XCircle className="h-5 w-5" /> Não / Não Conforme
             </button>
+          </div>
+        );
+
+      // Múltipla escolha — marcar várias alternativas (valor = JSON array)
+      case 'MULTIPLE_CHOICE': {
+        let selected: string[] = [];
+        try {
+          const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+          if (Array.isArray(parsed)) selected = parsed;
+        } catch { selected = []; }
+        return (
+          <div className="space-y-2">
+            {options.length === 0 && (
+              <p className="text-xs text-muted-foreground text-center py-2">
+                Nenhuma alternativa cadastrada para esta pergunta.
+              </p>
+            )}
+            {options.map((opt) => {
+              const checked = selected.includes(opt);
+              return (
+                <label
+                  key={opt}
+                  className={cn(
+                    'flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all',
+                    checked
+                      ? 'border-primary bg-primary/10'
+                      : 'border-border hover:border-primary/30',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded accent-primary"
+                    checked={checked}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? [...selected, opt]
+                        : selected.filter((s) => s !== opt);
+                      answerQuestion(section!.id, question, JSON.stringify(next));
+                    }}
+                  />
+                  <span className="text-sm text-foreground">{opt}</span>
+                </label>
+              );
+            })}
+          </div>
+        );
+      }
+
+      // Escolha única — marcar uma alternativa (valor = string)
+      case 'SINGLE_CHOICE':
+        return (
+          <div className="space-y-2">
+            {options.length === 0 && (
+              <p className="text-xs text-muted-foreground text-center py-2">
+                Nenhuma alternativa cadastrada para esta pergunta.
+              </p>
+            )}
+            {options.map((opt) => {
+              const checked = value === opt;
+              return (
+                <label
+                  key={opt}
+                  className={cn(
+                    'flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all',
+                    checked
+                      ? 'border-primary bg-primary/10'
+                      : 'border-border hover:border-primary/30',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`question-${question.id}`}
+                    className="h-4 w-4 accent-primary"
+                    checked={checked}
+                    onChange={() => answerQuestion(section!.id, question, opt)}
+                  />
+                  <span className="text-sm text-foreground">{opt}</span>
+                </label>
+              );
+            })}
           </div>
         );
 
@@ -208,6 +292,59 @@ export default function InspectionConductPage() {
             placeholder="Digite sua observação..."
             rows={4}
             className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all resize-none"
+          />
+        );
+
+      case 'DATE':
+        return (
+          <input
+            type="date"
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
+            className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all"
+          />
+        );
+
+      case 'TIME':
+        return (
+          <input
+            type="time"
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
+            className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all"
+          />
+        );
+
+      case 'GPS':
+        return (
+          <input
+            type="text"
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
+            placeholder="Latitude, Longitude (ex.: -23.5505, -46.6333)"
+            className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all"
+          />
+        );
+
+      case 'SIGNATURE':
+        return (
+          <input
+            type="text"
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
+            placeholder="Nome do responsável (assinatura)"
+            className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all"
+          />
+        );
+
+      case 'FILE':
+        return (
+          <input
+            type="text"
+            value={value || ''}
+            onChange={(e) => answerQuestion(section!.id, question, e.target.value)}
+            placeholder="Nome ou URL do arquivo anexado"
+            className="w-full rounded-xl border-2 border-border bg-background p-4 focus:border-primary focus:outline-none transition-all"
           />
         );
 

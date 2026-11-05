@@ -8,7 +8,7 @@ import { z } from 'zod';
 import {
   Link as LinkIcon, Copy, TrendingUp, DollarSign,
   MousePointer, CheckCircle2, Wallet, QrCode,
-  Loader2, AlertCircle, RefreshCw, PiggyBank, Send, Ban, Share2, Mail,
+  Loader2, AlertCircle, RefreshCw, PiggyBank, Send, Ban, Share2, Mail, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +23,9 @@ import { cn, formatCurrency } from '@/lib/utils';
 import { affiliatesApi } from '@/lib/api-services';
 import { toast } from 'sonner';
 
-const AFFILIATE_FIXED_COMMISSION = 50; // R$ 50 por indicação
+// Comissão padrão (% sobre o valor da fatura paga) quando o afiliado não
+// tem taxa configurada — a taxa REAL vem do backend no dashboard.
+const AFFILIATE_DEFAULT_RATE = 10;
 
 // ---------------------------------------------------------------------------
 // Form
@@ -170,12 +172,21 @@ export default function AffiliatesPage() {
     );
   }
 
+  // Taxa de comissão REAL configurada para este afiliado (padrão 10%)
+  const commissionRate =
+    typeof affiliate?.commissionRate === 'number' && affiliate.commissionRate >= 0
+      ? affiliate.commissionRate
+      : AFFILIATE_DEFAULT_RATE;
+  const referredUsers: any[] = affiliate?.referredUsers ?? [];
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold text-foreground">Afiliados</h1>
         <p className="text-muted-foreground mt-1">
-          Indique clientes e ganhe <span className="font-semibold text-primary">{formatCurrency(AFFILIATE_FIXED_COMMISSION)}</span> por cada um que ativar um plano pago
+          Indique clientes e ganhe{' '}
+          <span className="font-semibold text-primary">{commissionRate}%</span>{' '}
+          de comissão sobre cada plano pago ativado
         </p>
       </div>
 
@@ -199,7 +210,7 @@ export default function AffiliatesPage() {
               { label: 'Cliques', value: affiliate.stats?.clicksCount ?? 0, icon: MousePointer, color: 'text-blue-500', bg: 'bg-blue-500/10' },
               { label: 'Conversões', value: affiliate.stats?.conversionsCount ?? 0, icon: CheckCircle2, color: 'text-success', bg: 'bg-success/10' },
               { label: 'Taxa Conv.', value: affiliate.stats?.conversionRate ?? '0%', icon: TrendingUp, color: 'text-violet-500', bg: 'bg-violet-500/10' },
-              { label: 'Comissão', value: `+${formatCurrency(AFFILIATE_FIXED_COMMISSION)}`, icon: DollarSign, color: 'text-amber-500', bg: 'bg-amber-500/10' },
+              { label: 'Comissão', value: `+${commissionRate}%`, icon: DollarSign, color: 'text-amber-500', bg: 'bg-amber-500/10' },
             ].map((s) => (
               <Card key={s.label}><CardContent className="p-4 text-center">
                 <div className={cn('inline-flex items-center justify-center w-8 h-8 rounded-lg mb-2', s.bg)}><s.icon className={cn('h-4 w-4', s.color)} /></div>
@@ -225,7 +236,7 @@ export default function AffiliatesPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><LinkIcon className="h-5 w-5 text-primary" /> Seu Link</CardTitle>
-                <CardDescription>Compartilhe e ganhe {formatCurrency(AFFILIATE_FIXED_COMMISSION)} por indicação</CardDescription>
+                <CardDescription>Compartilhe e ganhe {commissionRate}% de comissão por indicação</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50 mb-3">
@@ -241,7 +252,7 @@ export default function AffiliatesPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Share2 className="h-5 w-5 text-primary" /> Compartilhar seu link</CardTitle>
-              <CardDescription>Envie por email, WhatsApp ou redes sociais e ganhe {formatCurrency(AFFILIATE_FIXED_COMMISSION)} por cada cliente que ativar um plano pago</CardDescription>
+              <CardDescription>Envie por email, WhatsApp ou redes sociais e ganhe {commissionRate}% de comissão por cada cliente que ativar um plano pago</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-4 gap-4 sm:grid-cols-8">
@@ -277,6 +288,53 @@ export default function AffiliatesPage() {
             </CardContent>
           </Card>
 
+          {/* Clientes indicados — cadastro, plano contratado e status da conversão */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" /> Clientes Indicados</CardTitle>
+              <CardDescription>Quem se cadastrou com o seu link, o plano contratado e a comissão</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {referredUsers.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">
+                  Nenhum cliente indicado ainda. Compartilhe seu link para começar!
+                </p>
+              ) : referredUsers.map((u: any) => {
+                const sub = u.company?.subscriptions?.[0];
+                const conversion = sub?.affiliateConversions?.[0];
+                return (
+                  <div key={u.id} className="flex items-center justify-between p-3 rounded-lg hover:bg-muted/50 transition-colors">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary text-sm font-semibold flex-shrink-0">
+                        {(u.name || u.email || '?').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">{u.name || '—'}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {u.email} · {new Date(u.createdAt).toLocaleDateString('pt-BR')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      {conversion ? (
+                        <>
+                          <p className="text-sm font-bold text-success">+{formatCurrency(conversion.commission)}</p>
+                          <p className={cn('text-xs', conversion.status === 'approved' ? 'text-amber-500' : conversion.status === 'paid' ? 'text-success' : 'text-muted-foreground')}>
+                            {conversion.status === 'approved' ? 'Aguardando saque' : conversion.status === 'paid' ? 'Pago' : 'Pendente'}
+                          </p>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          {sub ? `Plano: ${sub.plan?.name ?? '—'} (${sub.status === 'TRIALING' ? 'em teste' : sub.status})` : 'Sem plano contratado'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
           {/* Recent commissions */}
           <Card>
             <CardHeader><CardTitle>Comissões Recentes</CardTitle></CardHeader>
@@ -289,7 +347,12 @@ export default function AffiliatesPage() {
                     <CheckCircle2 className="h-4 w-4 text-success" />
                     <div>
                       <p className="text-sm font-medium text-foreground">Venda: {formatCurrency(c.amount)}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(c.convertedAt).toLocaleDateString('pt-BR')}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(c.convertedAt).toLocaleDateString('pt-BR')}
+                        {typeof c.commissionRate === 'number' && c.commissionRate > 0 && (
+                          <> · {c.commissionRate}% de comissão</>
+                        )}
+                      </p>
                     </div>
                   </div>
                   <div className="text-right">

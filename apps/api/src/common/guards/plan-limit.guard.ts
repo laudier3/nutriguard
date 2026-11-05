@@ -47,20 +47,21 @@ export class PlanLimitGuard {
 
     let max = features[resource];
 
-    // Assentos extras: cada assento comprado (R$ 20/mês) amplia o limite de
-    // usuários do plano. Assinaturas CANCELLED/EXPIRED não contam assentos —
-    // a sincronização devolve seatsQuantity para 0 nesses casos.
+    // Assentos extras: com assinatura vigente (TRIALING/ACTIVE/PAST_DUE) NÃO
+    // há limite máximo de usuários — cada usuário acima do incluído no plano
+    // vira um assento cobrado automaticamente (R$ 20/mês) pelo syncSeatQuantity
+    // no UsersService (com rollback se a cobrança falhar). O limite só vale
+    // sem assinatura (Free/CANCELLED/EXPIRED), quando não há como cobrar.
     if (resource === 'users') {
       const subscription = await this.prisma.subscription.findUnique({
         where: { companyId },
-        select: { status: true, seatsQuantity: true },
+        select: { status: true },
       });
       if (
         subscription &&
-        ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status) &&
-        typeof max === 'number'
+        ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(subscription.status)
       ) {
-        max = max + subscription.seatsQuantity;
+        return true;
       }
     }
 

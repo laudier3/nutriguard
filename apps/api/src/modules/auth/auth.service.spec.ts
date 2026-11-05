@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
+import { AffiliatesService } from '../affiliates/affiliates.service';
 import { BadRequestException, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcryptjs';
@@ -14,11 +15,17 @@ describe('AuthService', () => {
   let prisma: PrismaClient;
   let jwt: JwtService;
   let module: TestingModule;
+  let affiliatesMock: { validateReferral: jest.Mock };
 
   beforeEach(async () => {
+    affiliatesMock = { validateReferral: jest.fn().mockResolvedValue(null) };
     module = await Test.createTestingModule({
       providers: [
         AuthService,
+        {
+          provide: AffiliatesService,
+          useValue: affiliatesMock,
+        },
         {
           provide: PrismaClient,
           useValue: {
@@ -152,10 +159,7 @@ describe('AuthService', () => {
 
     it('should set referredByCode when ref belongs to an approved affiliate', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
-      (prisma.affiliate.findUnique as jest.Mock).mockResolvedValue({
-        code: 'AFF-TESTE-123',
-        status: 'APPROVED',
-      });
+      affiliatesMock.validateReferral.mockResolvedValue({ code: 'AFF-TESTE-123', clickId: undefined });
       (prisma.user.create as jest.Mock).mockResolvedValue({
         id: 'user-2',
         email: 'indicado@email.com',
@@ -171,6 +175,7 @@ describe('AuthService', () => {
         ref: 'AFF-TESTE-123',
       });
 
+      expect(affiliatesMock.validateReferral).toHaveBeenCalledWith('AFF-TESTE-123', undefined);
       expect(prisma.user.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ referredByCode: 'AFF-TESTE-123' }),
@@ -180,7 +185,7 @@ describe('AuthService', () => {
 
     it('should silently ignore an invalid or non-approved ref', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
-      (prisma.affiliate.findUnique as jest.Mock).mockResolvedValue(null);
+      affiliatesMock.validateReferral.mockResolvedValue(null);
       (prisma.user.create as jest.Mock).mockResolvedValue({
         id: 'user-3',
         email: 'indicado2@email.com',
@@ -198,7 +203,27 @@ describe('AuthService', () => {
 
       expect(prisma.user.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ referredByCode: undefined }),
+          data: expect.objectContaining({ referredByCode: undefined, referredByClickId: undefined }),
+        }),
+      );
+    });
+
+    it('usa o cookie de atribuição (aff_ref/aff_ref_click) quando o corpo não traz ref', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      affiliatesMock.validateReferral.mockResolvedValue({ code: 'AFF-X', clickId: 'click-9' });
+      (prisma.user.create as jest.Mock).mockResolvedValue({
+        id: 'user-4', email: 'c@email.com', name: 'C', role: 'CLIENT', companyId: null,
+      });
+
+      await service.register(
+        { email: 'c@email.com', password: 'Test@123', name: 'C' },
+        { aff_ref: 'AFF-X', aff_ref_click: 'click-9' },
+      );
+
+      expect(affiliatesMock.validateReferral).toHaveBeenCalledWith('AFF-X', 'click-9');
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ referredByCode: 'AFF-X', referredByClickId: 'click-9' }),
         }),
       );
     });

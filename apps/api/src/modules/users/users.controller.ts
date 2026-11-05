@@ -40,9 +40,10 @@ export class UsersController {
   }
 
   // O limite de usuários é aplicado no service (não via @CheckPlanLimit):
-  // quando o limite é atingido, o dono pode pré-comprar um assento extra
-  // (POST /payments/seats/add) e repetir a criação — o guard 402 da rota
-  // não conseguiria distinguir "faça upgrade" de "compre assento".
+  // com assinatura vigente NÃO há teto — cada usuário acima do incluído no
+  // plano vira um assento cobrado automaticamente (R$ 20/mês), com rollback
+  // se a cobrança falhar. Sem assinatura (Free), vale o limite do plano e o
+  // 402 traz o CTA de upgrade.
 
   @Post()
   @CanManage('users')

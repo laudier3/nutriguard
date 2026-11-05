@@ -57,9 +57,14 @@ export class UsersService {
   }
 
   /**
-   * Limite efetivo de usuários = incluídos no plano + assentos cobrados.
-   * Lança 402 com código SEAT_REQUIRED quando não há slot disponível
-   * (o dono pode pré-comprar um assento em POST /payments/seats/add).
+   * Regra de assentos (R$ 20/mês por usuário além do incluído no plano):
+   *
+   * - Com assinatura vigente (TRIALING/ACTIVE/PAST_DUE) NÃO há limite máximo:
+   *   cada usuário acima do incluído gera assento extra cobrado automaticamente
+   *   pelo syncSeatQuantity (com rollback do usuário se a cobrança falhar).
+   * - Sem assinatura vigente (FREE/CANCELLED/EXPIRED), vale o limite incluído
+   *   no plano — assento extra não pode ser cobrado sem assinatura.
+   * - Planos com usuários ilimitados (-1/null) nunca bloqueiam.
    */
   private async assertSeatAvailable(companyId: string): Promise<void> {
     const sub = await this.prisma.subscription.findFirst({
@@ -70,25 +75,28 @@ export class UsersService {
       sub?.plan && typeof (sub.plan.features as any)?.users === 'number'
         ? (sub.plan.features as any).users
         : FREE_PLAN_FEATURES.users;
-    // Assentos só contam com assinatura vigente (mesma regra do PlanLimitGuard:
-    // CANCELLED/EXPIRED não concedem assentos — o webhook zera seatsQuantity).
-    const seats =
-      sub && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status)
-        ? (sub.seatsQuantity ?? 0)
-        : 0;
-    // Pacientes do portal (role CLIENT) não consomem assento de equipe
+
+    // ENTERPRISE e planos sem limite de usuários nunca bloqueiam
+    if (included === -1 || included === null || included === undefined) return;
+
+    // Assinatura vigente: usuários ilimitados, excedente cobrado via assento
+    const hasActiveSubscription =
+      !!sub && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status);
+    if (hasActiveSubscription) return;
+
+    // Sem assinatura vigente: aplica o limite incluído do plano
+    // (pacientes do portal — role CLIENT — não consomem assento de equipe)
     const activeUsers = await this.prisma.user.count({
       where: { companyId, status: { not: 'INACTIVE' }, role: { not: 'CLIENT' } },
     });
-    const max = included + seats;
 
-    if (activeUsers >= max) {
+    if (activeUsers >= included) {
       throw new HttpException(
         {
           message:
-            'Limite de usuários do plano atingido. Adicione um assento extra (R$ 20/mês por usuário) ou faça upgrade do plano.',
+            'Limite de usuários do plano atingido. Faça upgrade do plano para adicionar mais usuários.',
           current: activeUsers,
-          max,
+          max: included,
           resource: 'users',
           code: 'SEAT_REQUIRED',
         },

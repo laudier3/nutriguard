@@ -1,8 +1,8 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Request } from 'express';
-import { AffiliatesService } from './affiliates.service';
+import { Request, Response } from 'express';
+import { AffiliatesService, AFFILIATE_ATTRIBUTION_WINDOW_DAYS } from './affiliates.service';
 import { ApplyAffiliateDto } from './dto/apply.dto';
 import { ShareEmailDto } from './dto/share-email.dto';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
@@ -16,10 +16,42 @@ import { Public } from '../../common/decorators/public.decorator';
 export class AffiliatesController {
   constructor(private readonly svc: AffiliatesService) {}
 
-  // Public click tracking
+  // Public click tracking — registra o clique e grava a atribuição em
+  // cookies (aff_ref + aff_ref_click, 30 dias, SameSite=Lax): o vínculo de
+  // indicação sobrevive mesmo se o visitante sair e voltar depois.
+  // Rate limit por IP: impede inflar cliques com chamadas automáticas.
   @Get('click/:code') @Public()
-  async trackClick(@Param('code') code: string, @Req() req: Request, @Query('ref') ref?: string) {
-    return this.svc.trackClick(code, req.ip, req.headers['user-agent'], ref);
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async trackClick(
+    @Param('code') code: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Query('ref') ref?: string,
+    @Query('source') source?: string,
+  ) {
+    const result = await this.svc.trackClick(
+      code,
+      req.ip,
+      req.headers['user-agent'],
+      ref,
+      source,
+      req.headers.referer,
+    );
+
+    if (result) {
+      const maxAge = AFFILIATE_ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+      const cookieBase = {
+        maxAge,
+        sameSite: 'lax' as const,
+        path: '/',
+        // Cookies de atribuição não são segredo — o frontend pode lê-los
+        httpOnly: false,
+      };
+      res.cookie('aff_ref', result.code, cookieBase);
+      res.cookie('aff_ref_click', result.clickId, cookieBase);
+    }
+
+    return result ?? { tracked: false };
   }
 
   // Authenticated

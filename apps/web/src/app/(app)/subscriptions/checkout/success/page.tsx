@@ -15,6 +15,7 @@ import { CheckCircle2, Loader2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { paymentsApi } from '@/lib/api-services';
+import { useAuth } from '@/stores/auth-store';
 
 function SuccessInner() {
   const router = useRouter();
@@ -24,6 +25,7 @@ function SuccessInner() {
   const [phase, setPhase] = useState<'checking' | 'success' | 'error'>('checking');
   const [message, setMessage] = useState<string | null>(null);
   const [isTrial, setIsTrial] = useState(false);
+  const { refreshUser } = useAuth();
 
   const check = useCallback(async () => {
     if (!paymentId) {
@@ -45,6 +47,9 @@ function SuccessInner() {
       if (status === 'APPROVED' || stripe === 'succeeded') {
         setIsTrial((data?.paymentDetails as any)?.mode === 'trial-setup');
         setPhase('success');
+        // Atualiza o usuário no store AGORA: o plano recém-ativado desbloqueia
+        // todos os recursos contratados sem precisar recarregar a página.
+        refreshUser().catch(() => undefined);
         return;
       }
       if (['REJECTED', 'CANCELLED', 'CHARGED_BACK', 'REFUNDED'].includes(status)) {
@@ -61,7 +66,7 @@ function SuccessInner() {
         'Não foi possível consultar o status do pagamento. Verifique Meu Financeiro em instantes.',
       );
     }
-  }, [paymentId, setupIntentId, router]);
+  }, [paymentId, setupIntentId, router, refreshUser]);
 
   useEffect(() => {
     check();

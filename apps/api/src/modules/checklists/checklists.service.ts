@@ -15,6 +15,30 @@ export class ChecklistsService {
 
   constructor(private readonly prisma: PrismaClient) {}
 
+  /**
+   * Normaliza as alternativas de MULTIPLE_CHOICE/SINGLE_CHOICE para o
+   * formato canônico: lista de strings não vazias (trim). Aceita o formato
+   * legado de objetos {label, value}. Sem alternativas → undefined.
+   */
+  private normalizeOptions(
+    type: QuestionType | string | undefined,
+    options: any,
+  ): string[] | undefined {
+    if (type !== 'MULTIPLE_CHOICE' && type !== 'SINGLE_CHOICE') return undefined;
+    if (!Array.isArray(options)) return undefined;
+    const normalized = options
+      .map((o: any) => {
+        if (typeof o === 'string') return o.trim();
+        if (typeof o === 'object' && o !== null) {
+          const label = o?.label ?? o?.value;
+          return typeof label === 'string' ? label.trim() : '';
+        }
+        return '';
+      })
+      .filter((o: string) => o.length > 0);
+    return normalized.length > 0 ? normalized : undefined;
+  }
+
   // ===================================================================
   // CHECKLIST CRUD
   // ===================================================================
@@ -121,7 +145,7 @@ export class ChecklistsService {
                 type: (question.type as QuestionType) ?? 'YES_NO',
                 weight: question.weight ?? 1,
                 required: question.required ?? true,
-                options: question.options ?? undefined,
+                options: this.normalizeOptions(question.type, question.options),
                 helpText: question.helpText,
                 reference: question.reference,
                 minValue: question.minValue,
@@ -315,7 +339,7 @@ export class ChecklistsService {
         type: (dto.type as QuestionType) ?? 'YES_NO',
         weight: dto.weight ?? 1,
         required: dto.required ?? true,
-        options: dto.options,
+        options: this.normalizeOptions(dto.type, dto.options),
         helpText: dto.helpText,
         reference: dto.reference,
         minValue: dto.minValue,
@@ -337,12 +361,27 @@ export class ChecklistsService {
       throw new NotFoundException('Seção não encontrada');
     }
 
+    const existing = await this.prisma.checklistQuestion.findFirst({
+      where: { id: questionId, sectionId },
+      select: { type: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Pergunta não encontrada');
+    }
+
+    // O tipo efetivo após a atualização define se options é normalizado;
+    // trocar o tipo para outro que não usa alternativas limpa o campo.
+    const effectiveType = (dto.type ?? existing.type) as QuestionType;
+    const data: Record<string, any> = { ...dto, type: dto.type as QuestionType | undefined };
+    if (dto.options !== undefined) {
+      data.options = this.normalizeOptions(effectiveType, dto.options);
+    } else if (dto.type !== undefined && dto.type !== 'MULTIPLE_CHOICE' && dto.type !== 'SINGLE_CHOICE') {
+      data.options = undefined;
+    }
+
     return this.prisma.checklistQuestion.updateMany({
       where: { id: questionId, sectionId },
-      data: {
-        ...dto,
-        type: dto.type as QuestionType | undefined,
-      } as any,
+      data,
     });
   }
 

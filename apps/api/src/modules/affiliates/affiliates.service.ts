@@ -4,8 +4,12 @@ import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import * as crypto from 'crypto';
 
-// Recompensa fixa por cliente indicado que ativar um plano pago
-export const AFFILIATE_FIXED_COMMISSION = 50; // R$ 50,00
+// Janela de atribuição: o vínculo de indicação sobrevive por 30 dias
+// (cookie aff_ref/aff_ref_click), mesmo que o usuário saia e volte.
+export const AFFILIATE_ATTRIBUTION_WINDOW_DAYS = 30;
+
+// Comissão padrão quando o afiliado não tem taxa configurada (%)
+export const AFFILIATE_DEFAULT_COMMISSION_RATE = 10;
 
 @Injectable()
 export class AffiliatesService {
@@ -15,6 +19,33 @@ export class AffiliatesService {
     private readonly config: ConfigService,
     private readonly mail: MailService,
   ) {}
+
+  // ===================================================================
+  // REFERRAL VALIDATION (compartilhada com o AuthService)
+  // ===================================================================
+
+  /**
+   * Valida um código de afiliado (e opcionalmente o clique) de forma
+   * segura: só códigos de afiliados APROVADOS contam, e o clickId — quando
+   * presente — precisa pertencer ao MESMO afiliado. Retorna os dados
+   * normalizados ou null (indicação inválida é ignorada silenciosamente).
+   */
+  async validateReferral(code: string, clickId?: string) {
+    const clean = code?.trim();
+    if (!clean) return null;
+    const affiliate = await this.prisma.affiliate.findUnique({ where: { code: clean } });
+    if (!affiliate || affiliate.status !== 'APPROVED') return null;
+
+    let validClickId: string | undefined;
+    if (clickId) {
+      const click = await this.prisma.affiliateClick.findFirst({
+        where: { id: clickId, affiliateId: affiliate.id },
+      });
+      if (click) validClickId = click.id;
+    }
+
+    return { code: affiliate.code, clickId: validClickId };
+  }
 
   // ===================================================================
   // APPLICATION
@@ -71,11 +102,44 @@ export class AffiliatesService {
     }
 
     const clicksCount = await this.prisma.affiliateClick.count({ where: { affiliateId: affiliate.id } });
-    const conversionsCount = await this.prisma.affiliateConversion.count({ where: { affiliateId: affiliate.id, status: 'approved' } });
+    // Conversão conta TODAS (pendente/aprovada/paga) — é o total de clientes
+    // que ativaram plano via indicação, não apenas as já sacadas.
+    const conversionsCount = await this.prisma.affiliateConversion.count({ where: { affiliateId: affiliate.id } });
+
+    // Clientes indicados: usuários que se cadastraram com este código,
+    // com a assinatura contratada e o status da conversão (quando houver).
+    const referredUsers = await this.prisma.user.findMany({
+      where: { referredByCode: affiliate.code },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        createdAt: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            subscriptions: {
+              select: {
+                id: true,
+                status: true,
+                plan: { select: { name: true } },
+                affiliateConversions: {
+                  where: { affiliateId: affiliate.id },
+                  select: { id: true, status: true, commission: true, convertedAt: true },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
 
     return {
       ...affiliate,
       stats: { clicksCount, conversionsCount, conversionRate: clicksCount > 0 ? ((conversionsCount / clicksCount) * 100).toFixed(1) + '%' : '0%' },
+      referredUsers,
     };
   }
 
@@ -114,12 +178,12 @@ export class AffiliatesService {
   // CLICK TRACKING (Public)
   // ===================================================================
 
-  async trackClick(code: string, ip?: string, userAgent?: string, referrer?: string) {
+  async trackClick(code: string, ip?: string, userAgent?: string, referrer?: string, source?: string, landedOn?: string) {
     const affiliate = await this.prisma.affiliate.findUnique({ where: { code } });
     if (!affiliate || affiliate.status !== 'APPROVED') return null;
 
     const click = await this.prisma.affiliateClick.create({
-      data: { affiliateId: affiliate.id, code, ip, userAgent, referrer },
+      data: { affiliateId: affiliate.id, code, ip, userAgent, referrer, source, landedOn },
     });
 
     this.logger.log(`Affiliate click tracked: ${code} from ${ip}`);
@@ -145,7 +209,7 @@ export class AffiliatesService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: referredUserId },
-      select: { id: true, referredByCode: true },
+      select: { id: true, referredByCode: true, referredByClickId: true },
     });
     if (!user?.referredByCode) return null;
 
@@ -155,31 +219,66 @@ export class AffiliatesService {
     // Anti auto-indicação
     if (affiliate.userId === user.id) return null;
 
-    // Uma conversão por assinatura (unique index também protege)
+    // Idempotência prévia: uma conversão por assinatura (unique index também
+    // protege contra corrida) — reenvio do webhook NUNCA duplica comissão.
     const existing = await this.prisma.affiliateConversion.findFirst({
       where: { affiliateId: affiliate.id, subscriptionId },
     });
     if (existing) return existing;
 
-    const conversion = await this.prisma.affiliateConversion.create({
-      data: {
-        affiliateId: affiliate.id,
-        subscriptionId,
-        amount,
-        commission: AFFILIATE_FIXED_COMMISSION,
-        commissionRate: 0,
-        status: 'pending',
-      },
-    });
+    // Comissão percentual conforme a taxa configurada do afiliado
+    // (padrão 10%), arredondada para centavos.
+    const rate =
+      typeof affiliate.commissionRate === 'number' && affiliate.commissionRate >= 0
+        ? affiliate.commissionRate
+        : AFFILIATE_DEFAULT_COMMISSION_RATE;
+    const commission = Math.round(amount * rate) / 100; // amount * rate% com 2 casas
 
-    // Update affiliate balance
-    await this.prisma.affiliate.update({
-      where: { id: affiliate.id },
-      data: { balance: { increment: AFFILIATE_FIXED_COMMISSION }, totalEarned: { increment: AFFILIATE_FIXED_COMMISSION } },
-    });
+    // Liga a conversão ao clique que originou o cadastro (atribuição),
+    // apenas quando o clique realmente pertence a este afiliado.
+    let clickId: string | null = null;
+    if (user.referredByClickId) {
+      const click = await this.prisma.affiliateClick.findFirst({
+        where: { id: user.referredByClickId, affiliateId: affiliate.id },
+      });
+      if (click) clickId = click.id;
+    }
 
-    this.logger.log(`Conversion registered: R$${AFFILIATE_FIXED_COMMISSION} fixed commission for affiliate ${affiliate.code} (subscription ${subscriptionId})`);
-    return conversion;
+    try {
+      const conversion = await this.prisma.affiliateConversion.create({
+        data: {
+          affiliateId: affiliate.id,
+          subscriptionId,
+          clickId,
+          amount,
+          commission,
+          commissionRate: rate,
+          status: 'pending',
+        },
+      });
+
+      // Update affiliate balance (saldo disponível para saque)
+      await this.prisma.affiliate.update({
+        where: { id: affiliate.id },
+        data: { balance: { increment: commission }, totalEarned: { increment: commission } },
+      });
+
+      this.logger.log(
+        `Conversion registered: R$${commission.toFixed(2)} (${rate}% de R$${amount.toFixed(2)}) ` +
+        `for affiliate ${affiliate.code} (subscription ${subscriptionId})`,
+      );
+      return conversion;
+    } catch (err: any) {
+      // Corrida: outro webhook processou o mesmo evento antes — retorna a
+      // conversão existente sem incrementar saldo de novo.
+      if (err?.code === 'P2002') {
+        const raced = await this.prisma.affiliateConversion.findFirst({
+          where: { affiliateId: affiliate.id, subscriptionId },
+        });
+        if (raced) return raced;
+      }
+      throw err;
+    }
   }
 
   async getCommissions(userId: string) {
@@ -214,13 +313,30 @@ export class AffiliatesService {
       data: { balance: { decrement: amount } },
     });
 
-    // Mark conversions as paid
-    await this.prisma.affiliateConversion.updateMany({
+    // FIFO: marca como aprovadas as conversões pendentes MAIS ANTIGAS até
+    // cobrir o valor sacado (apenas as que cabem no saque, na ordem).
+    const pending = await this.prisma.affiliateConversion.findMany({
       where: { affiliateId: affiliate.id, status: 'pending' },
-      data: { status: 'approved', payoutId: payout.id },
+      orderBy: { convertedAt: 'asc' },
     });
+    let covered = 0;
+    const coveredIds: string[] = [];
+    for (const conv of pending) {
+      if (covered + conv.commission > amount + 0.001) break;
+      covered += conv.commission;
+      coveredIds.push(conv.id);
+    }
+    if (coveredIds.length > 0) {
+      await this.prisma.affiliateConversion.updateMany({
+        where: { id: { in: coveredIds } },
+        data: { status: 'approved', payoutId: payout.id },
+      });
+    }
 
-    this.logger.log(`Payout requested: R$${amount} for affiliate ${affiliate.code}`);
+    this.logger.log(
+      `Payout requested: R$${amount} for affiliate ${affiliate.code} ` +
+      `(covered ${coveredIds.length} conversions, R$${covered.toFixed(2)})`,
+    );
     return payout;
   }
 
@@ -260,9 +376,32 @@ export class AffiliatesService {
     return this.prisma.affiliate.update({ where: { id }, data: { status: 'REJECTED' } });
   }
 
+  /**
+   * Aprovação/rejeição do saque pelo admin:
+   * - PAID: conversões vinculadas passam para 'paid' e registra a data;
+   * - REJECTED: devolve o saldo ao afiliado e as conversões voltam para
+   *   'pending' (não perde a comissão — pode sacar de novo).
+   */
   async processPayout(id: string, status: string) {
     const payout = await this.prisma.affiliatePayout.findUnique({ where: { id } });
     if (!payout) throw new NotFoundException('Saque não encontrado');
+
+    if (status === 'PAID') {
+      await this.prisma.affiliateConversion.updateMany({
+        where: { payoutId: id },
+        data: { status: 'paid' },
+      });
+    } else if (status === 'REJECTED') {
+      // Devolve o valor ao saldo e libera as conversões para um novo saque
+      await this.prisma.affiliate.update({
+        where: { id: payout.affiliateId },
+        data: { balance: { increment: payout.amount } },
+      });
+      await this.prisma.affiliateConversion.updateMany({
+        where: { payoutId: id },
+        data: { status: 'pending', payoutId: null },
+      });
+    }
 
     return this.prisma.affiliatePayout.update({
       where: { id },

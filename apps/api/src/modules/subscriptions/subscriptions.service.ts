@@ -166,7 +166,11 @@ export class SubscriptionsService {
         included: includedUsers,
         activeUsers,
         billedSeats: sub.seatsQuantity,
-        extraUsers: includedUsers === null ? 0 : Math.max(0, activeUsers - includedUsers),
+        // -1 = usuários ilimitados (ENTERPRISE) → nunca há excedente cobrável
+        extraUsers:
+          includedUsers === null || includedUsers < 0
+            ? 0
+            : Math.max(0, activeUsers - includedUsers),
       },
     };
   }
