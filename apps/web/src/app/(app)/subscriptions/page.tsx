@@ -77,6 +77,9 @@ interface SeatSummary {
     yearlyUnit: number;
     estimatedMonthly: number;
     estimatedYearly: number;
+    planMonthlyPrice: number;
+    seatsMonthlyTotal: number;
+    monthlyTotal: number;
   };
 }
 
@@ -568,7 +571,7 @@ export default function SubscriptionsPage() {
               <CardContent className="space-y-3">
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Incluídos no plano</span>
+                    <span className="text-muted-foreground">Limite do plano (usuários incluídos)</span>
                     <span className="font-medium text-foreground">
                       {seats.included === -1 || seats.included === null ? 'Ilimitado' : seats.included}
                     </span>
@@ -578,7 +581,13 @@ export default function SubscriptionsPage() {
                     <span className="font-medium text-foreground">{seats.activeUsers}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Assentos cobrados</span>
+                    <span className="text-muted-foreground">Assentos extras em uso</span>
+                    <span className={cn('font-semibold', seats.extraUsers > 0 ? 'text-amber-500' : 'text-foreground')}>
+                      {seats.extraUsers}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Assentos cobrados na assinatura</span>
                     <span className="font-medium text-foreground">{seats.billedSeats}</span>
                   </div>
                 </div>
@@ -590,7 +599,31 @@ export default function SubscriptionsPage() {
                   </p>
                 )}
 
-                <div className="text-xs text-muted-foreground border-t pt-2">
+                {/* Composição mensal: plano + extras (R$ 20 por assento) */}
+                <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Valor por assento extra</span>
+                    <span className="font-medium text-foreground">{formatCurrency(seats.pricing.monthlyUnit)}/mês</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Total mensal dos assentos extras</span>
+                    <span className="font-medium text-foreground">
+                      {seats.extraUsers > 0
+                        ? `${seats.extraUsers} × ${formatCurrency(seats.pricing.monthlyUnit)} = ${formatCurrency(seats.pricing.seatsMonthlyTotal)}/mês`
+                        : formatCurrency(0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Plano</span>
+                    <span className="font-medium text-foreground">{formatCurrency(seats.pricing.planMonthlyPrice)}/mês</span>
+                  </div>
+                  <div className="flex justify-between border-t border-border pt-1.5">
+                    <span className="font-semibold text-foreground">Total da assinatura (plano + extras)</span>
+                    <span className="font-bold text-foreground">{formatCurrency(seats.pricing.monthlyTotal)}/mês</span>
+                  </div>
+                </div>
+
+                <div className="text-xs text-muted-foreground">
                   {seats.hasActiveSubscription ? (
                     <>
                       Sem limite máximo de usuários: cada usuário acima do incluído entra
@@ -598,12 +631,6 @@ export default function SubscriptionsPage() {
                     </>
                   ) : (
                     <>Assentos extras exigem uma assinatura ativa.</>
-                  )}
-                  {seats.pricing.estimatedMonthly > 0 && (
-                    <span className="block mt-0.5">
-                      Cobrança mensal estimada:{' '}
-                      <strong className="text-foreground">{formatCurrency(seats.pricing.estimatedMonthly)}</strong>
-                    </span>
                   )}
                 </div>
 

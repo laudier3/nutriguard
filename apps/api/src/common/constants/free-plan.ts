@@ -74,3 +74,46 @@ export const TRIAL_PLAN = {
   features: TRIAL_PLAN_FEATURES,
   order: 99,
 };
+
+/**
+ * Regra "plano ativo = acesso completo": qualquer assinatura vigente
+ * (ACTIVE/PAST_DUE/TRIALING com plano) libera TODAS as abas e módulos.
+ * Os planos se diferenciam SOMENTE pela quantidade de usuários incluídos —
+ * o excedente vira assento de R$ 20/mês (cobrado automaticamente no Stripe).
+ * `users` é preenchido pelo limite original do plano vigente na hora de
+ * montar o payload (JwtAuthGuard / AuthService.getUserPlan).
+ */
+export const ACTIVE_PLAN_FEATURES: Record<string, any> = {
+  users: 1, // sobrescrito pelo plano vigente — apenas fallback
+  clients: -1,
+  patients: -1,
+  checklists: -1,
+  inspections: -1,
+  companies: -1,
+  storage: '100GB',
+  reports: 'full',
+  signature: true,
+  photos: true,
+  offline: true,
+  recipes: -1,
+  labeling: true,
+  financial: true,
+  crm: true,
+  contracts: true,
+  training: true,
+  api: true,
+  whiteLabel: true,
+  whatsapp: true,
+  automations: true,
+  support: 'priority',
+};
+
+/**
+ * Monta as features efetivas de um plano ativo: acesso completo + limite
+ * ORIGINAL de usuários do plano (a única diferença entre planos).
+ */
+export function buildActivePlanFeatures(planFeatures: any): Record<string, any> {
+  const users =
+    typeof planFeatures?.users === 'number' ? planFeatures.users : ACTIVE_PLAN_FEATURES.users;
+  return { ...ACTIVE_PLAN_FEATURES, users };
+}

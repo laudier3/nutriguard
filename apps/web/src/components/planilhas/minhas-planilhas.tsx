@@ -118,7 +118,7 @@ function parsearCsv(texto: string): Grade {
 }
 
 /**
- * Planilhas geradas em "Gerar Planilha Pronta" e salvas no armazenamento:
+ * Planilhas geradas em "Gerar Planilha Exemplo" e salvas no armazenamento:
  * lista, visualização (pdf/xlsx/csv), edição (xlsx e pdf) e exclusão.
  */
 export function MinhasPlanilhas() {
@@ -436,7 +436,7 @@ export function MinhasPlanilhas() {
       <CardContent className="p-4 space-y-3">
         <h2 className="text-lg font-semibold text-foreground">Minhas Planilhas Salvas</h2>
         <p className="text-sm text-muted-foreground">
-          Toda planilha gerada em “Gerar Planilha Pronta” fica guardada aqui — abra para
+          Toda planilha gerada em “Gerar Planilha Exemplo” fica guardada aqui — abra para
           ver como está, edite (Excel e PDF) ou baixe quando quiser.
         </p>
 
@@ -447,7 +447,7 @@ export function MinhasPlanilhas() {
           </div>
         ) : salvas.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Nenhuma planilha salva ainda. Gere uma planilha em “Gerar Planilha Pronta” e ela aparecerá aqui.
+            Nenhuma planilha salva ainda. Gere uma planilha em “Gerar Planilha Exemplo” e ela aparecerá aqui.
           </p>
         ) : (
           <ul className="space-y-2">

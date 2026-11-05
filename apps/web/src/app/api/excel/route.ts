@@ -89,11 +89,11 @@ export async function POST(request: NextRequest) {
   if ('erro' in auth) return auth.erro;
   const { userId } = auth;
 
-  // Gerar Planilha Pronta é exclusivo de planos pagos
+  // Gerar Planilha Exemplo é exclusivo de planos pagos
   // (ver/editar planilhas já salvas continua disponível no GET/PUT).
   if (!auth.planoPago) {
     return json(
-      { error: 'O Gerador de Planilha Pronta está disponível apenas para planos pagos.' },
+      { error: 'O Gerador de Planilha Exemplo está disponível apenas para planos pagos.' },
       403
     );
   }

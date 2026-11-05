@@ -284,7 +284,7 @@ export default function SheetsPage() {
         </CardContent>
       </Card>
 
-      {/* ── Planilhas geradas e salvas (Gerar Planilha Pronta) ─────── */}
+      {/* ── Planilhas geradas e salvas (Gerar Planilha Exemplo) ─────── */}
       <MinhasPlanilhas />
 
       <GenerateSheetModal open={generateOpen} onOpenChange={setGenerateOpen} />

@@ -108,4 +108,14 @@ export class AffiliatesController {
   @Post('admin/payouts/:id/process')
   @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
   async processPayout(@Param('id') id: string, @Body('status') status: string) { return this.svc.processPayout(id, status); }
+
+  // Executa imediatamente a liberação das comissões cujo prazo de 37 dias
+  // venceu (o cron faz isso de hora em hora — este endpoint é o gatilho
+  // manual/operacional; idempotente, nunca credita duas vezes).
+  @Post('admin/process-releases')
+  @ApiBearerAuth() @UseGuards(JwtAuthGuard, PermissionsGuard) @CanManage('admin')
+  async processReleases() {
+    const released = await this.svc.releaseDueConversions();
+    return { released };
+  }
 }

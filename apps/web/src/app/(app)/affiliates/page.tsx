@@ -27,6 +27,19 @@ import { toast } from 'sonner';
 // tem taxa configurada — a taxa REAL vem do backend no dashboard.
 const AFFILIATE_DEFAULT_RATE = 10;
 
+// Regra dos 37 dias: pending = aguardando o período de retenção;
+// released = liberada (disponível para saque); paid = sacada; cancelled = bloqueada.
+const conversionStatusLabel = (status?: string) =>
+  status === 'released' ? 'Liberada'
+  : status === 'paid' ? 'Paga'
+  : status === 'cancelled' ? 'Cancelada'
+  : 'Aguardando 37 dias';
+
+const conversionStatusColor = (status?: string) =>
+  status === 'released' || status === 'paid' ? 'text-success'
+  : status === 'cancelled' ? 'text-destructive'
+  : 'text-amber-500';
+
 // ---------------------------------------------------------------------------
 // Form
 // ---------------------------------------------------------------------------
@@ -208,13 +221,50 @@ export default function AffiliatesPage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
               { label: 'Cliques', value: affiliate.stats?.clicksCount ?? 0, icon: MousePointer, color: 'text-blue-500', bg: 'bg-blue-500/10' },
-              { label: 'Conversões', value: affiliate.stats?.conversionsCount ?? 0, icon: CheckCircle2, color: 'text-success', bg: 'bg-success/10' },
+              { label: 'Indicações', value: affiliate.stats?.totalReferrals ?? 0, icon: Users, color: 'text-cyan-600', bg: 'bg-cyan-500/10' },
+              { label: 'Compraram plano', value: affiliate.stats?.clientsWithPlans ?? 0, icon: CheckCircle2, color: 'text-success', bg: 'bg-success/10' },
               { label: 'Taxa Conv.', value: affiliate.stats?.conversionRate ?? '0%', icon: TrendingUp, color: 'text-violet-500', bg: 'bg-violet-500/10' },
-              { label: 'Comissão', value: `+${commissionRate}%`, icon: DollarSign, color: 'text-amber-500', bg: 'bg-amber-500/10' },
             ].map((s) => (
               <Card key={s.label}><CardContent className="p-4 text-center">
                 <div className={cn('inline-flex items-center justify-center w-8 h-8 rounded-lg mb-2', s.bg)}><s.icon className={cn('h-4 w-4', s.color)} /></div>
                 <p className="text-xl font-bold text-foreground">{s.value}</p><p className="text-xs text-muted-foreground">{s.label}</p>
+              </CardContent></Card>
+            ))}
+          </div>
+
+          {/* Regra dos 37 dias — comissões por estágio */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              {
+                label: 'Aguardando 37 dias',
+                count: affiliate.stats?.conversionsAwaiting37d ?? 0,
+                amount: affiliate.stats?.awaitingAmount ?? 0,
+                color: 'text-amber-500', bg: 'bg-amber-500/10',
+              },
+              {
+                label: 'Liberadas (saldo)',
+                count: affiliate.stats?.commissionsReleased ?? 0,
+                amount: affiliate.stats?.releasedAmount ?? 0,
+                color: 'text-success', bg: 'bg-success/10',
+              },
+              {
+                label: 'Pagas (sacadas)',
+                count: affiliate.stats?.commissionsPaid ?? 0,
+                amount: affiliate.stats?.paidAmount ?? 0,
+                color: 'text-emerald-600', bg: 'bg-emerald-500/10',
+              },
+              {
+                label: 'Canceladas',
+                count: affiliate.stats?.commissionsCancelled ?? 0,
+                amount: affiliate.stats?.cancelledAmount ?? 0,
+                color: 'text-destructive', bg: 'bg-destructive/10',
+              },
+            ].map((s) => (
+              <Card key={s.label}><CardContent className="p-4 text-center">
+                <div className={cn('inline-flex items-center justify-center w-8 h-8 rounded-lg mb-2', s.bg)}><DollarSign className={cn('h-4 w-4', s.color)} /></div>
+                <p className="text-xl font-bold text-foreground">{s.count}</p>
+                <p className="text-xs text-muted-foreground">{s.label}</p>
+                <p className={cn('text-sm font-semibold mt-1', s.color)}>{formatCurrency(s.amount)}</p>
               </CardContent></Card>
             ))}
           </div>
@@ -319,9 +369,22 @@ export default function AffiliatesPage() {
                       {conversion ? (
                         <>
                           <p className="text-sm font-bold text-success">+{formatCurrency(conversion.commission)}</p>
-                          <p className={cn('text-xs', conversion.status === 'approved' ? 'text-amber-500' : conversion.status === 'paid' ? 'text-success' : 'text-muted-foreground')}>
-                            {conversion.status === 'approved' ? 'Aguardando saque' : conversion.status === 'paid' ? 'Pago' : 'Pendente'}
+                          <p className={cn('text-xs', conversionStatusColor(conversion.status))}>
+                            {conversionStatusLabel(conversion.status)}
                           </p>
+                          {conversion.status === 'pending' && conversion.releaseDueAt && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Libera em {new Date(conversion.releaseDueAt).toLocaleDateString('pt-BR')}
+                            </p>
+                          )}
+                          {conversion.status === 'released' && conversion.releasedAt && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Liberada em {new Date(conversion.releasedAt).toLocaleDateString('pt-BR')}
+                            </p>
+                          )}
+                          {conversion.status === 'cancelled' && conversion.cancelledReason && (
+                            <p className="text-[11px] text-muted-foreground">{conversion.cancelledReason}</p>
+                          )}
                         </>
                       ) : (
                         <span className="text-xs text-muted-foreground">
@@ -357,9 +420,22 @@ export default function AffiliatesPage() {
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-bold text-success">+{formatCurrency(c.commission)}</p>
-                    <p className={cn('text-xs', c.status === 'approved' ? 'text-amber-500' : c.status === 'paid' ? 'text-success' : 'text-muted-foreground')}>
-                      {c.status === 'approved' ? 'Aguardando saque' : c.status === 'paid' ? 'Pago' : 'Pendente'}
+                    <p className={cn('text-xs', conversionStatusColor(c.status))}>
+                      {conversionStatusLabel(c.status)}
                     </p>
+                    {c.status === 'pending' && c.releaseDueAt && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Libera em {new Date(c.releaseDueAt).toLocaleDateString('pt-BR')}
+                      </p>
+                    )}
+                    {c.status === 'released' && c.releasedAt && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Liberada em {new Date(c.releasedAt).toLocaleDateString('pt-BR')}
+                      </p>
+                    )}
+                    {c.status === 'cancelled' && c.cancelledReason && (
+                      <p className="text-[11px] text-muted-foreground">{c.cancelledReason}</p>
+                    )}
                   </div>
                 </div>
               ))}

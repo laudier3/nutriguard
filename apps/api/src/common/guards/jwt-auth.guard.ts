@@ -10,7 +10,7 @@ import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '../../config/config.service';
 import { JwtPayload } from '../decorators/current-user.decorator';
 import { hashToken } from '../utils/token-hash.util';
-import { TRIAL_PLAN } from '../constants/free-plan';
+import { TRIAL_PLAN, buildActivePlanFeatures } from '../constants/free-plan';
 
 export const IS_PUBLIC_KEY = 'isPublic';
 
@@ -121,12 +121,15 @@ export class JwtAuthGuard {
           subscription?.plan &&
           ['ACTIVE', 'PAST_DUE'].includes(subscription.status)
         ) {
+          // Plano ativo = acesso COMPLETO a todas as abas e módulos. A única
+          // diferença entre planos é a quantidade de usuários incluídos
+          // (o excedente é cobrado como assento de R$ 20/mês no Stripe).
           payload.plan = {
             id: subscription.plan.id,
             name: subscription.plan.name,
             slug: subscription.plan.slug,
             plan: subscription.plan.plan,
-            features: subscription.plan.features,
+            features: buildActivePlanFeatures(subscription.plan.features),
           };
         } else {
           // Sem assinatura ativa → remove plano "fantasma" do token

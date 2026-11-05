@@ -752,6 +752,9 @@ export class PaymentsService {
         case 'charge.refunded':
           await this.handleChargeRefunded(event.data.object);
           break;
+        case 'charge.dispute.created':
+          await this.handleChargeDisputeCreated(event.data.object);
+          break;
         case 'customer.subscription.updated':
           await this.handleSubscriptionUpdated(event.data.object);
           break;
@@ -1075,11 +1078,41 @@ export class PaymentsService {
       include: { invoice: true, subscription: true },
     });
     if (!payment?.subscription?.companyId) return;
+
+    // Afiliados: reembolso/chargeback dentro dos 37 dias bloqueia a comissão
+    // (comissões já liberadas não são afetadas — regra do período de espera).
+    await this.affiliates
+      .cancelPendingConversions(payment.subscription.id, 'reembolso/chargeback')
+      .catch((err: any) =>
+        this.logger.warn(`Falha ao cancelar comissões de afiliado no reembolso: ${err?.message || err}`),
+      );
+
     await this.billingNotifications.paymentRefunded(payment.subscription.companyId, {
       amount: refundAmount,
       invoiceNumber: payment.invoice?.number ?? undefined,
       dedupKey: `refund:${charge.id}`,
     });
+  }
+
+  /**
+   * Chargeback (disputa): bloqueia IMEDIATAMENTE a comissão de afiliado ainda
+   * no período de retenção. O evento charge.refunded que costuma acompanhar a
+   * disputa é idempotente com este handler (updateMany por status pending).
+   */
+  private async handleChargeDisputeCreated(dispute: any) {
+    const paymentIntentId = dispute?.payment_intent ?? dispute?.charge?.payment_intent;
+    if (!paymentIntentId) return;
+    try {
+      const payment = await this.prisma.payment.findFirst({
+        where: { stripePaymentIntentId: paymentIntentId },
+        select: { subscriptionId: true },
+      });
+      if (payment?.subscriptionId) {
+        await this.affiliates.cancelPendingConversions(payment.subscriptionId, 'chargeback (disputa)');
+      }
+    } catch (err: any) {
+      this.logger.warn(`Falha ao tratar disputa para afiliados: ${err?.message || err}`);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -1194,6 +1227,19 @@ export class PaymentsService {
     });
     if (!local) return;
     await this.prisma.invoice.update({ where: { id: local.id }, data: { status: 'VOID' } });
+
+    // Afiliados: se a fatura anulada era a única/primeira da assinatura
+    // (nenhuma outra fatura paga), a comissão pendente fica bloqueada.
+    if (local.subscriptionId) {
+      const priorPaid = await this.prisma.invoice.count({
+        where: { subscriptionId: local.subscriptionId, status: 'PAID', id: { not: local.id } },
+      });
+      if (priorPaid === 0) {
+        await this.affiliates
+          .cancelPendingConversions(local.subscriptionId, 'fatura anulada')
+          .catch((err: any) => this.logger.warn(`Falha ao cancelar comissões (voided): ${err?.message || err}`));
+      }
+    }
   }
 
   private async handleInvoiceMarkedUncollectible(invoice: any) {
@@ -1205,6 +1251,19 @@ export class PaymentsService {
         where: { id: local.id },
         data: { status: 'UNCOLLECTIBLE' },
       });
+
+      // Afiliados: fatura incobrável sem outra fatura paga anterior = a
+      // primeira cobrança nunca se confirmou → comissão pendente bloqueada.
+      if (local.subscriptionId) {
+        const priorPaid = await this.prisma.invoice.count({
+          where: { subscriptionId: local.subscriptionId, status: 'PAID', id: { not: local.id } },
+        });
+        if (priorPaid === 0) {
+          await this.affiliates
+            .cancelPendingConversions(local.subscriptionId, 'fatura incobrável')
+            .catch((err: any) => this.logger.warn(`Falha ao cancelar comissões (uncollectible): ${err?.message || err}`));
+        }
+      }
     }
     const sub = await this.prisma.subscription.findFirst({
       where: { stripeSubscriptionId: this.eventSubscriptionId(invoice) },
@@ -1391,7 +1450,16 @@ export class PaymentsService {
           data: { currentUses: { increment: 1 } },
         });
       }
-      await this.affiliates.registerConversionForSubscription(sub.id, chargedAmount ?? 0);
+      // Comissão de afiliado: apenas na PRIMEIRA cobrança real da assinatura.
+      // Se outra fatura paga já existia (ex.: invoice.paid processado antes),
+      // a comissão já foi criada — a unique [affiliateId, subscriptionId]
+      // protege contra duplicidade de qualquer forma.
+      const priorPaid = await this.prisma.invoice.count({
+        where: { subscriptionId: sub.id, status: 'PAID' },
+      });
+      if (priorPaid === 0) {
+        await this.affiliates.registerConversionForSubscription(sub.id, chargedAmount ?? 0);
+      }
     }
 
     // Notificação de assinatura criada (trial ou já paga)
@@ -1568,8 +1636,16 @@ export class PaymentsService {
       }
     }
 
-    // Comissão de afiliado: cobre trial→pago e é idempotente (uma por assinatura)
-    await this.affiliates.registerConversionForSubscription(sub.id, amount);
+    // Comissão de afiliado: apenas na PRIMEIRA cobrança real da assinatura
+    // (cobre trial→pago; renovações e faturas de assentos NÃO geram comissão).
+    // O guard conta as faturas pagas ANTERIORES a esta; a unique
+    // [affiliateId, subscriptionId] protege contra duplicidade em corridas.
+    const priorPaid = await this.prisma.invoice.count({
+      where: { subscriptionId: sub.id, status: 'PAID', id: { not: localInvoice.id } },
+    });
+    if (priorPaid === 0) {
+      await this.affiliates.registerConversionForSubscription(sub.id, amount);
+    }
 
     // Snapshot do método de pagamento (sem PI no evento: lê o padrão do customer)
     await this.refreshPaymentMethodSnapshot({
@@ -1665,6 +1741,14 @@ export class PaymentsService {
       },
     });
 
+    // Afiliados: assinatura cancelada/inadimplente definitiva bloqueia as
+    // comissões ainda dentro do período de retenção de 37 dias.
+    if (newStatus === 'CANCELLED') {
+      await this.affiliates
+        .cancelPendingConversions(sub.id, 'assinatura cancelada')
+        .catch((err: any) => this.logger.warn(`Falha ao cancelar comissões (sub cancelada): ${err?.message || err}`));
+    }
+
     // Método de pagamento padrão mudou? Atualiza o snapshot + notifica
     const defaultPmId = subscription.default_payment_method ?? null;
     if (defaultPmId && defaultPmId !== (sub.paymentMethodSnapshot as any)?.id) {
@@ -1716,6 +1800,11 @@ export class PaymentsService {
         where: { id: sub.id },
         data: { status: 'CANCELLED', cancelledAt: new Date(), seatsQuantity: 0 },
       });
+
+      // Afiliados: assinatura encerrada bloqueia comissões pendentes (37 dias).
+      await this.affiliates
+        .cancelPendingConversions(sub.id, 'assinatura cancelada')
+        .catch((err: any) => this.logger.warn(`Falha ao cancelar comissões (sub deletada): ${err?.message || err}`));
       if (!wasAlreadyCancelled) {
         const plan = await this.prisma.plan.findUnique({ where: { id: sub.planId } });
         await this.billingNotifications.subscriptionCancelled(sub.companyId, {
@@ -1891,8 +1980,11 @@ export class PaymentsService {
       where: { companyId },
       include: { plan: true },
     });
+    // MESMA contagem da cobrança (performSeatSync) e do bloqueio
+    // (assertSeatAvailable): pacientes do portal (CLIENT) não consomem
+    // assento de equipe e usuários INACTIVE não são cobrados.
     const activeUsers = await this.prisma.user.count({
-      where: { companyId, status: { not: 'INACTIVE' } },
+      where: { companyId, status: { not: 'INACTIVE' }, role: { not: 'CLIENT' } },
     });
     const included =
       sub?.plan && typeof (sub.plan.features as any)?.users === 'number'
@@ -1902,6 +1994,15 @@ export class PaymentsService {
     // -1 (ilimitado) não gera excedente: usuários acima do limite "infinito"
     // não existem e não são cobrados.
     const extraUsers = included < 0 ? 0 : Math.max(0, activeUsers - included);
+
+    const yearly = sub?.billingCycle === 'YEARLY';
+    const planMonthlyPrice =
+      yearly && sub?.plan?.yearlyPrice != null
+        ? Math.round(sub.plan.yearlyPrice * 100) / 100
+        : Math.round((sub?.plan?.monthlyPrice ?? 0) * 100) / 100;
+    const seatsMonthlyTotal = yearly
+      ? (extraUsers * SEAT_UNIT_PRICE_YEARLY_CENTS) / 100 / 12
+      : (extraUsers * SEAT_UNIT_PRICE_MONTHLY_CENTS) / 100;
 
     return {
       included,
@@ -1916,8 +2017,11 @@ export class PaymentsService {
         currency: 'BRL',
         monthlyUnit: SEAT_UNIT_PRICE_MONTHLY_CENTS / 100,
         yearlyUnit: SEAT_UNIT_PRICE_YEARLY_CENTS / 100,
-        estimatedMonthly: (extraUsers * SEAT_UNIT_PRICE_MONTHLY_CENTS) / 100,
-        estimatedYearly: (extraUsers * SEAT_UNIT_PRICE_YEARLY_CENTS) / 100,
+        estimatedMonthly: Math.round((extraUsers * SEAT_UNIT_PRICE_MONTHLY_CENTS) / 100 * 100) / 100,
+        estimatedYearly: Math.round((extraUsers * SEAT_UNIT_PRICE_YEARLY_CENTS) / 100 * 100) / 100,
+        planMonthlyPrice,
+        seatsMonthlyTotal: Math.round(seatsMonthlyTotal * 100) / 100,
+        monthlyTotal: Math.round((planMonthlyPrice + seatsMonthlyTotal) * 100) / 100,
       },
     };
   }

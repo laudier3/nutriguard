@@ -11,7 +11,7 @@ import {
   LineChart, FileSignature, GraduationCap, CreditCard,
   Bell, Settings, ChevronLeft, ChevronRight,
   Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse, MessageSquareHeart,
-  Wallet, type LucideIcon
+  Wallet, Scale, type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
@@ -44,7 +44,7 @@ const mainNavItems: NavItem[] = [
   { label: 'Relatórios', href: '/reports', icon: FileText, color: 'text-cyan-500', feature: 'reports' },
   { label: 'Documentos', href: '/documents', icon: FileCheck, color: 'text-indigo-500', feature: 'signature' },
   { label: 'Planilhas', href: '/sheets', icon: Table2, color: 'text-teal-500' },
-  { label: 'Gerar Planilha Pronta', href: '/planilhas', icon: FileSpreadsheet, color: 'text-lime-600', paidOnly: true },
+  { label: 'Gerar Planilha Exemplo', href: '/planilhas', icon: FileSpreadsheet, color: 'text-lime-600', paidOnly: true },
   { label: 'Feedback', href: '/feedback', icon: MessageSquareHeart, color: 'text-fuchsia-500', roles: ['SUPER_ADMIN'] },
 ];
 
@@ -58,6 +58,7 @@ const toolsNavItems: NavItem[] = [
   { label: 'Contratos', href: '/contracts', icon: FileSignature, color: 'text-pink-500', feature: 'contracts' },
   { label: 'Treinamentos', href: '/training', icon: GraduationCap, color: 'text-teal-600', feature: 'training' },
   { label: 'Meu Financeiro', href: '/financeiro', icon: Wallet, color: 'text-emerald-600' },
+  { label: 'LEIS', href: '/laws', icon: Scale, color: 'text-indigo-500' },
   { label: 'Assinatura', href: '/subscriptions/plans', icon: CreditCard, color: 'text-amber-600' },
   { label: 'Afiliados', href: '/affiliates', icon: Users2, color: 'text-cyan-600' },
 ];

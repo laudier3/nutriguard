@@ -268,10 +268,11 @@ describe('SubscriptionsService', () => {
       );
     });
 
-    it('downgrade PRO → START com 80 clientes é BLOQUEADO (PLAN_DOWNGRADE_LIMIT_EXCEEDED)', async () => {
+    it('downgrade PRO → START com 3 usuários é BLOQUEADO (PLAN_DOWNGRADE_LIMIT_EXCEEDED) — clientes não contam mais', async () => {
       (prisma.subscription.findFirst as jest.Mock).mockResolvedValue(mockSubscription(proPlan));
       mockPlanLookup();
-      // Uso atual: 80 clientes (START permite 20) e 3 usuários (START permite 1)
+      // Uso atual: 80 clientes (não bloqueia mais — qualquer plano ativo tem
+      // clientes ilimitados) e 3 usuários (START inclui 1 → excedente é assento)
       (prisma.client.count as jest.Mock).mockResolvedValue(80);
       (prisma.user.count as jest.Mock).mockResolvedValue(3);
       (prisma.checklist.count as jest.Mock).mockResolvedValue(10);
@@ -286,12 +287,9 @@ describe('SubscriptionsService', () => {
         const body = err.getResponse();
         expect(body.code).toBe('PLAN_DOWNGRADE_LIMIT_EXCEEDED');
         expect(body.message).toContain('downgrade para o plano START');
-        expect(body.violations).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ resource: 'clients', current: 80, max: 20 }),
-            expect.objectContaining({ resource: 'users', current: 3, max: 1 }),
-          ]),
-        );
+        expect(body.violations).toEqual([
+          expect.objectContaining({ resource: 'users', current: 3, max: 1 }),
+        ]);
       }
       expect(prisma.subscription.update).not.toHaveBeenCalled();
     });
@@ -377,10 +375,11 @@ describe('SubscriptionsService', () => {
       expect(preview.unlockedFeatures).toContain('crm'); // PRO tem, START não
       expect(preview.newLimits).toEqual({
         users: 5,
-        clients: 200,
-        inspections: 100,
-        checklists: 100,
-        storage: '10GB',
+        // plano ativo = acesso completo: só usuários têm limite (assentos)
+        clients: -1,
+        inspections: -1,
+        checklists: -1,
+        storage: '100GB',
       });
       expect(preview.validation.ok).toBe(true);
     });

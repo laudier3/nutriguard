@@ -140,7 +140,7 @@ describe('formatPlanFeature — labels PT-BR', () => {
 });
 
 describe('hasPaidPlan — módulos exclusivos de planos pagos', () => {
-  it('planilhas (Gerar Planilha Pronta) é paidOnly', () => {
+  it('planilhas (Gerar Planilha Exemplo) é paidOnly', () => {
     expect(MODULE_ACCESS.planilhas).toEqual({ feature: null, always: false, paidOnly: true });
   });
 

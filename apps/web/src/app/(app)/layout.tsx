@@ -47,7 +47,7 @@ function usePlanGate() {
     const access = MODULE_ACCESS[moduleName];
     if (!access || access.always) return;
 
-    // Módulo exclusivo de plano pago (ex.: Gerar Planilha Pronta)
+    // Módulo exclusivo de plano pago (ex.: Gerar Planilha Exemplo)
     if (access.paidOnly) {
       if (!hasPaidPlan(user.plan, user.role)) {
         toast.error('Este módulo requer um plano pago.', { id: 'plan-gate' });

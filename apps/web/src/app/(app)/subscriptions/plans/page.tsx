@@ -11,8 +11,15 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { subscriptionsApi } from '@/lib/api-services';
-import { planFeatures, annualTotal, annualSavings } from '@/lib/plan-display';
+import { annualTotal, annualSavings } from '@/lib/plan-display';
 import { cn, formatCurrency } from '@/lib/utils';
+
+// Usuários incluídos no plano (a única diferença entre planos)
+const usersIncludedLabel = (plan: any) => {
+  const users = plan?.features?.users;
+  if (users === -1 || users === null || users === undefined) return 'Usuários ilimitados';
+  return `${users} usuário${users === 1 ? '' : 's'} incluído${users === 1 ? '' : 's'}`;
+};
 
 const PLAN_ICONS: Record<string, any> = {
   FREE: Zap,
@@ -31,41 +38,29 @@ const PLAN_COLORS: Record<string, string> = {
 };
 
 // ── Tabela comparativa ──────────────────────────────────────────────────────
-// Categorias: Gestão, Inspeções, Relatórios, Suporte.
-// (Itens sem implementação real — API, WhatsApp, automações, white label,
-// SSO — ficam fora do pricing até existirem de verdade.)
+// Regra atual: TODO plano pago libera TODAS as abas e módulos — a única
+// diferença entre os planos é a quantidade de usuários incluídos (o
+// excedente é cobrado automaticamente como assento de R$ 20/mês).
 // Indicadores: '✓' | '—' | texto (limite) | objeto { text, included }
 interface CompareCell { text: string; included: boolean }
 type Cell = string | CompareCell;
 
 const COMPARE_ROWS: Array<{ category: string; rows: Array<{ label: string; cells: Cell[] }> }> = [
   {
-    category: 'Gestão',
+    category: 'Equipe',
     rows: [
-      { label: 'Clientes', cells: ['20', '200', 'Ilimitados', 'Ilimitados'] },
-      { label: 'Usuários da equipe', cells: ['1', '5', '20', 'Ilimitados'] },
-      { label: 'CRM e funil de vendas', cells: ['—', '✓', '✓', '✓'] },
-      { label: 'Financeiro', cells: ['—', '✓', '✓', '✓'] },
-      { label: 'Contratos digitais', cells: ['—', '—', '✓', '✓'] },
-      { label: 'Gestão de equipe e permissões', cells: ['—', 'Básica', 'Avançada', 'Avançada'] },
+      { label: 'Usuários incluídos', cells: ['1', '5', '20', 'Ilimitados'] },
+      { label: 'Usuário extra (cobrança automática)', cells: ['+ R$ 20/mês', '+ R$ 20/mês', '+ R$ 20/mês', 'Sob medida'] },
     ],
   },
   {
-    category: 'Inspeções',
+    category: 'Acesso',
     rows: [
-      { label: 'Inspeções por mês', cells: ['20', '100', '500', 'Ilimitadas'] },
-      { label: 'Checklists', cells: ['20', '100', 'Ilimitados', 'Ilimitados'] },
-      { label: 'Fotos e geolocalização', cells: ['✓', '✓', '✓', '✓'] },
-      { label: 'Modo offline (PWA)', cells: ['✓', '✓', '✓', '✓'] },
-      { label: 'Planos de ação', cells: ['Básicos', 'Avançados', 'Avançados', 'Avançados'] },
-    ],
-  },
-  {
-    category: 'Relatórios',
-    rows: [
-      { label: 'Relatórios em PDF', cells: ['Básicos', 'Profissionais', 'Profissionais', 'Profissionais'] },
-      { label: 'Assinatura digital', cells: ['—', '✓', '✓', '✓'] },
-      { label: 'QR Code de validação', cells: ['✓', '✓', '✓', '✓'] },
+      { label: 'Todas as abas e módulos', cells: ['✓', '✓', '✓', '✓'] },
+      { label: 'Clientes, inspeções e checklists', cells: ['Ilimitados', 'Ilimitados', 'Ilimitados', 'Ilimitados'] },
+      { label: 'Relatórios profissionais e assinatura digital', cells: ['✓', '✓', '✓', '✓'] },
+      { label: 'Fotos, modo offline e QR Code', cells: ['✓', '✓', '✓', '✓'] },
+      { label: 'Rotulagem, CRM e financeiro', cells: ['✓', '✓', '✓', '✓'] },
     ],
   },
   {
@@ -196,7 +191,6 @@ export default function PlansPage() {
             const monthly = plan.monthlyPrice || 0;
             const yearly = annualTotal(plan);
             const savings = annualSavings(plan);
-            const features = planFeatures(plan);
 
             const handleCta = () => {
               if (isEnterprise) {
@@ -274,14 +268,28 @@ export default function PlansPage() {
                     )}
                   </div>
 
-                  {/* Features */}
+                  {/* Features — regra atual: todo plano pago libera TODAS as
+                      abas; a única diferença é a quantidade de usuários
+                      incluídos (excedente = R$ 20/mês automático). */}
                   <ul className="space-y-2 mb-6 flex-1">
-                    {features.map((f: string, idx: number) => (
-                      <li key={idx} className="flex items-start gap-2 text-sm">
+                    <li className="flex items-start gap-2 text-sm">
+                      <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
+                      <span className="text-muted-foreground">
+                        {usersIncludedLabel(plan)}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2 text-sm">
+                      <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
+                      <span className="text-muted-foreground">Todas as abas e funcionalidades liberadas</span>
+                    </li>
+                    {!isEnterprise && (
+                      <li className="flex items-start gap-2 text-sm">
                         <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
-                        <span className="text-muted-foreground">{f}</span>
+                        <span className="text-muted-foreground">
+                          Usuário extra: <span className="font-medium text-foreground">+R$ 20/mês</span> (cobrança automática)
+                        </span>
                       </li>
-                    ))}
+                    )}
                     {plan.trialDays > 0 && (
                       <li className="flex items-start gap-2 text-sm">
                         <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />

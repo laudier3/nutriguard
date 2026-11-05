@@ -257,7 +257,7 @@ export default function GeradorPlanilhas() {
 
   return (
     <div className="p-4 sm:p-6 max-w-3xl mx-auto bg-white text-gray-900 shadow-md rounded-xl space-y-6">
-      <h1 className="text-2xl font-bold text-gray-800">Gerar Planilha Pronta</h1>
+      <h1 className="text-2xl font-bold text-gray-800">Gerar Planilha Exemplo</h1>
 
       {/* Opções de Personalização */}
       <div className="space-y-4 border-b pb-4">

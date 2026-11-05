@@ -8,6 +8,7 @@ import {
 import { MailService } from '../../common/services/mail.service';
 import { PlanLimitsService } from '../../common/services/plan-limits.service';
 import { ConfigService } from '../../config/config.service';
+import { buildActivePlanFeatures } from '../../common/constants/free-plan';
 import { CreateEnterpriseLeadDto } from './dto/create-enterprise-lead.dto';
 
 @Injectable()
@@ -292,12 +293,21 @@ export class SubscriptionsService {
     // Prisma tipa features como JsonValue — para acessar chaves, tratamos como objeto
     const targetFeatures = (target.features || {}) as Record<string, any>;
 
+    // Regra "plano ativo = acesso completo": o plano de destino libera TODAS
+    // as abas — a única diferença entre planos é a quantidade de usuários
+    // incluídos (excedente = assento de R$ 20/mês).
+    const targetEffective = buildActivePlanFeatures(targetFeatures);
+
     // Funcionalidades que o plano de destino libera e o atual não tem
     const unlockedFeatures: string[] = [];
     if (current) {
       const currentFeatures = (current.features || {}) as Record<string, any>;
-      for (const [key, value] of Object.entries(targetFeatures)) {
-        const before = currentFeatures[key];
+      const currentEffective =
+        sub && ['TRIALING', 'ACTIVE', 'PAST_DUE'].includes(sub.status)
+          ? buildActivePlanFeatures(currentFeatures)
+          : currentFeatures;
+      for (const [key, value] of Object.entries(targetEffective)) {
+        const before = currentEffective[key];
         const enabled = (v: any) =>
           v === true || v === -1 || (typeof v === 'number' && v > 0) ||
           (typeof v === 'string' && v.length > 0 && v !== 'none');
@@ -306,11 +316,11 @@ export class SubscriptionsService {
     }
 
     const newLimits = {
-      users: targetFeatures.users ?? null,
-      clients: targetFeatures.clients ?? null,
-      inspections: targetFeatures.inspections ?? null,
-      checklists: targetFeatures.checklists ?? null,
-      storage: targetFeatures.storage ?? null,
+      users: targetEffective.users ?? null,
+      clients: -1,
+      inspections: -1,
+      checklists: -1,
+      storage: '100GB',
     };
 
     const validation = sub
@@ -330,8 +340,8 @@ export class SubscriptionsService {
 
   /**
    * Troca o plano da empresa. Downgrade é bloqueado quando o uso atual
-   * ultrapassa os limites do plano de destino (usuários, clientes,
-   * inspeções do mês, checklists, armazenamento).
+   * ultrapassa os limites do plano de destino. Pela regra "plano ativo =
+   * acesso completo", a única limitação é a de usuários incluídos.
    */
   async changePlan(companyId: string, newPlanId: string, userId?: string) {
     const sub = await this.getCurrentSubscription(companyId);

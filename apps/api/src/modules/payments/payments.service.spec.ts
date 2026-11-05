@@ -108,6 +108,7 @@ describe('PaymentsService — webhooks', () => {
               findFirst: jest.fn().mockResolvedValue(null),
               create: jest.fn().mockResolvedValue({ id: 'inv-1' }),
               update: jest.fn().mockResolvedValue({}),
+              count: jest.fn().mockResolvedValue(0),
             },
             user: { count: jest.fn() },
             client: { count: jest.fn() },
@@ -237,7 +238,9 @@ describe('PaymentsService — webhooks', () => {
       await (service as any).handleCheckoutCompleted(sessionPaid);
 
       expect(prisma.invoice.create).not.toHaveBeenCalled();
-      expect(prisma.invoice.count).toBeUndefined(); // método generateInvoice removido
+      // a comissão de afiliado só nasce no PRIMEIRO pagamento real —
+      // verificado via contagem de faturas PAID anteriores (priorPaid)
+      expect(prisma.invoice.count).toHaveBeenCalled();
     });
 
     it('pagamento real (paid) → payment APPROVED com valor cobrado + afiliado', async () => {
@@ -479,9 +482,11 @@ describe('PaymentsService — webhooks', () => {
       expect(stripe.createCheckoutSession).not.toHaveBeenCalled();
     });
 
-    it('downgrade via checkout com excesso de dados é bloqueado (80 clientes PRO→START)', async () => {
+    it('downgrade via checkout com excesso de USUÁRIOS é bloqueado (3 usuários PRO→START de 1)', async () => {
       prisma.plan.findUnique.mockResolvedValue(startPlan);
       prisma.subscription.findFirst.mockResolvedValue({ id: 'sub-1', planId: plan.id, plan });
+      // regra atual: só usuários limitam o downgrade — clientes/inspeções
+      // não bloqueiam mais (excedente não vira assento nesses recursos)
       prisma.client.count.mockResolvedValue(80);
       prisma.user.count.mockResolvedValue(3);
       prisma.checklist.count.mockResolvedValue(10);
@@ -493,7 +498,7 @@ describe('PaymentsService — webhooks', () => {
       } catch (err: any) {
         expect(err.getResponse().code).toBe('PLAN_DOWNGRADE_LIMIT_EXCEEDED');
         expect(err.getResponse().violations).toEqual(
-          expect.arrayContaining([expect.objectContaining({ resource: 'clients', current: 80, max: 20 })]),
+          expect.arrayContaining([expect.objectContaining({ resource: 'users', current: 3, max: 1 })]),
         );
       }
       expect(stripe.createCheckoutSession).not.toHaveBeenCalled();

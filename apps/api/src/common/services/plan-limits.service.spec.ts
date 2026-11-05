@@ -190,15 +190,14 @@ describe('PlanLimitsService', () => {
     expect(result.violations).toHaveLength(0);
   });
 
-  it('validatePlanFit: 80 clientes não cabem no START (20) → violação', async () => {
+  it('validatePlanFit: 80 clientes NÃO bloqueiam downgrade — só usuários contam', async () => {
     (prisma.client.count as jest.Mock).mockResolvedValue(80);
     (prisma.user.count as jest.Mock).mockResolvedValue(3);
     (prisma.checklist.count as jest.Mock).mockResolvedValue(10);
     (prisma.inspection.count as jest.Mock).mockResolvedValue(10);
     (prisma.company.count as jest.Mock).mockResolvedValue(1);
-    const result = await service.validatePlanFit('company-1', { clients: 20, users: 1, checklists: 20, inspections: 20, storage: '5GB' });
-    expect(result.ok).toBe(false);
-    expect(result.violations).toContainEqual({ resource: 'clients', current: 80, max: 20 });
+    const result = await service.validatePlanFit('company-1', { clients: 20, users: 5, checklists: 20, inspections: 20, storage: '5GB' });
+    expect(result.ok).toBe(true); // clientes/inspeções não limitam mais: excedente vira assento só em usuários
   });
 
   it('validatePlanFit: usuários acima do limite → violação de users', async () => {
@@ -212,15 +211,14 @@ describe('PlanLimitsService', () => {
     expect(result.violations).toContainEqual({ resource: 'users', current: 3, max: 1 });
   });
 
-  it('validatePlanFit: inspeções do mês acima do limite → violação de inspections', async () => {
+  it('validatePlanFit: 35 inspeções no mês não geram violação — só usuários contam', async () => {
     (prisma.client.count as jest.Mock).mockResolvedValue(1);
     (prisma.user.count as jest.Mock).mockResolvedValue(1);
     (prisma.checklist.count as jest.Mock).mockResolvedValue(1);
     (prisma.inspection.count as jest.Mock).mockResolvedValue(35);
     (prisma.company.count as jest.Mock).mockResolvedValue(1);
-    const result = await service.validatePlanFit('company-1', { clients: 20, users: 1, checklists: 20, inspections: 20 });
-    expect(result.ok).toBe(false);
-    expect(result.violations).toContainEqual({ resource: 'inspections', current: 35, max: 20 });
+    const result = await service.validatePlanFit('company-1', { clients: 20, users: 2, checklists: 20, inspections: 20 });
+    expect(result.ok).toBe(true);
   });
 
   it('validatePlanFit: limites -1 (ilimitado) não geram violação', async () => {

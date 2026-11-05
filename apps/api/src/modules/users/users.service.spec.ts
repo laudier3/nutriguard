@@ -307,6 +307,15 @@ describe('UsersService — assentos e convites', () => {
     expect(result.status).toBe('INACTIVE'); // loga warn e segue
   });
 
+  it('reativação (ACTIVE) volta a ocupar o slot e sincroniza o assento', async () => {
+    prisma.user.findFirst.mockResolvedValue({ id: 'u-1', companyId: 'company-1' });
+
+    const result = await service.update('u-1', 'company-1', { status: 'ACTIVE' });
+
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1');
+    expect(result.status).toBe('ACTIVE');
+  });
+
   it('delete: falha do Stripe reverte o status e propaga o erro', async () => {
     prisma.user.findFirst.mockResolvedValue({ id: 'u-1', companyId: 'company-1', status: 'ACTIVE' });
     payments.syncSeatQuantity.mockRejectedValueOnce(new Error('stripe down'));

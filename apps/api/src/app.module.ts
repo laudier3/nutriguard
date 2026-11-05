@@ -36,6 +36,7 @@ import { NewsletterModule } from './modules/newsletter/newsletter.module';
 import { SheetsModule } from './modules/sheets/sheets.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
+import { LawsModule } from './modules/laws/laws.module';
 
 @Module({
   imports: [
@@ -77,6 +78,7 @@ import { FeedbackModule } from './modules/feedback/feedback.module';
     SheetsModule,
     PatientsModule,
     FeedbackModule,
+    LawsModule,
   ],
   providers: [
     {

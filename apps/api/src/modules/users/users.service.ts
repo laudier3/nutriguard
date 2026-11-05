@@ -345,12 +345,13 @@ export class UsersService {
     });
 
     // Desativação libera o slot de assento (a cobrança é rebaixada no Stripe).
+    // Reativação volta a ocupar o slot (a cobrança sobe automaticamente).
     // Suspensão mantém o slot cobrado (o assento continua reservado).
-    if (data.status === 'INACTIVE') {
+    if (data.status === 'INACTIVE' || data.status === 'ACTIVE') {
       try {
         await this.payments.syncSeatQuantity(companyId);
       } catch (err: any) {
-        this.logger.warn(`Assento não rebaixado no Stripe: ${err?.message}`);
+        this.logger.warn(`Assento não sincronizado no Stripe: ${err?.message}`);
       }
     }
     return updated;

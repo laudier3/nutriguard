@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, Logger } from '@nes
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
+import { EmailService } from '../notifications/email.service';
 import * as crypto from 'crypto';
 
 // Janela de atribuição: o vínculo de indicação sobrevive por 30 dias
@@ -11,6 +12,11 @@ export const AFFILIATE_ATTRIBUTION_WINDOW_DAYS = 30;
 // Comissão padrão quando o afiliado não tem taxa configurada (%)
 export const AFFILIATE_DEFAULT_COMMISSION_RATE = 10;
 
+// Regra dos 37 dias: a comissão só é LIBERADA (crédito no saldo) 37 dias
+// após a confirmação do 1º pagamento — período de retenção contra
+// reembolsos/chargebacks/cancelamentos. A liberação é automática (cron).
+export const AFFILIATE_COMMISSION_HOLDING_DAYS = 37;
+
 @Injectable()
 export class AffiliatesService {
   private readonly logger = new Logger(AffiliatesService.name);
@@ -18,6 +24,7 @@ export class AffiliatesService {
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
     private readonly mail: MailService,
+    private readonly emailService: EmailService,
   ) {}
 
   // ===================================================================
@@ -102,9 +109,23 @@ export class AffiliatesService {
     }
 
     const clicksCount = await this.prisma.affiliateClick.count({ where: { affiliateId: affiliate.id } });
-    // Conversão conta TODAS (pendente/aprovada/paga) — é o total de clientes
-    // que ativaram plano via indicação, não apenas as já sacadas.
+    // Conversão conta TODAS (pendente/liberada/paga/cancelada) — é o total de
+    // clientes que ativaram plano via indicação, não apenas as já sacadas.
     const conversionsCount = await this.prisma.affiliateConversion.count({ where: { affiliateId: affiliate.id } });
+
+    // Métricas por status (regra dos 37 dias):
+    // pending = aguardando liberação; released = liberada (saldo disponível);
+    // paid = já sacada; cancelled = bloqueada (reembolso/cancelamento).
+    const byStatus = await this.prisma.affiliateConversion.groupBy({
+      by: ['status'],
+      where: { affiliateId: affiliate.id },
+      _count: { _all: true },
+      _sum: { commission: true },
+    });
+    const sumOf = (status: string) =>
+      byStatus.find((g) => g.status === status)?._sum?.commission ?? 0;
+    const countOf = (status: string) =>
+      byStatus.find((g) => g.status === status)?._count?._all ?? 0;
 
     // Clientes indicados: usuários que se cadastraram com este código,
     // com a assinatura contratada e o status da conversão (quando houver).
@@ -126,7 +147,17 @@ export class AffiliatesService {
                 plan: { select: { name: true } },
                 affiliateConversions: {
                   where: { affiliateId: affiliate.id },
-                  select: { id: true, status: true, commission: true, convertedAt: true },
+                  select: {
+                    id: true,
+                    status: true,
+                    commission: true,
+                    convertedAt: true,
+                    firstPaidAt: true,
+                    releaseDueAt: true,
+                    releasedAt: true,
+                    cancelledAt: true,
+                    cancelledReason: true,
+                  },
                 },
               },
             },
@@ -138,7 +169,21 @@ export class AffiliatesService {
 
     return {
       ...affiliate,
-      stats: { clicksCount, conversionsCount, conversionRate: clicksCount > 0 ? ((conversionsCount / clicksCount) * 100).toFixed(1) + '%' : '0%' },
+      stats: {
+        clicksCount,
+        conversionsCount,
+        conversionRate: clicksCount > 0 ? ((conversionsCount / clicksCount) * 100).toFixed(1) + '%' : '0%',
+        totalReferrals: referredUsers.length,
+        clientsWithPlans: referredUsers.filter((u) => (u.company?.subscriptions?.length ?? 0) > 0).length,
+        conversionsAwaiting37d: countOf('pending'),
+        commissionsReleased: countOf('released'),
+        commissionsPaid: countOf('paid'),
+        commissionsCancelled: countOf('cancelled'),
+        awaitingAmount: sumOf('pending'),
+        releasedAmount: sumOf('released'),
+        paidAmount: sumOf('paid'),
+        cancelledAmount: sumOf('cancelled'),
+      },
       referredUsers,
     };
   }
@@ -254,18 +299,18 @@ export class AffiliatesService {
           commission,
           commissionRate: rate,
           status: 'pending',
+          // Regra dos 37 dias: a comissão NÃO entra no saldo agora — só após
+          // o período de retenção, liberada automaticamente pelo cron
+          // (releaseDueConversions), salvo cancelamento/reembolso no período.
+          firstPaidAt: new Date(),
+          releaseDueAt: new Date(Date.now() + AFFILIATE_COMMISSION_HOLDING_DAYS * 86400000),
         },
       });
 
-      // Update affiliate balance (saldo disponível para saque)
-      await this.prisma.affiliate.update({
-        where: { id: affiliate.id },
-        data: { balance: { increment: commission }, totalEarned: { increment: commission } },
-      });
-
       this.logger.log(
-        `Conversion registered: R$${commission.toFixed(2)} (${rate}% de R$${amount.toFixed(2)}) ` +
-        `for affiliate ${affiliate.code} (subscription ${subscriptionId})`,
+        `Conversion registered (pending 37d): R$${commission.toFixed(2)} ` +
+        `(${rate}% de R$${amount.toFixed(2)}) for affiliate ${affiliate.code} ` +
+        `(subscription ${subscriptionId})`,
       );
       return conversion;
     } catch (err: any) {
@@ -278,6 +323,124 @@ export class AffiliatesService {
         if (raced) return raced;
       }
       throw err;
+    }
+  }
+
+  /**
+   * Bloqueia as comissões ainda dentro do período de retenção (37 dias) de
+   * uma assinatura. Usado quando o pagamento é reembolsado/contestado
+   * (chargeback) ou a assinatura é cancelada/anulada durante a espera.
+   * Comissões já LIBERADAS não são afetadas (regra do período de espera).
+   */
+  async cancelPendingConversions(subscriptionId: string, reason: string) {
+    if (!subscriptionId) return 0;
+    const res = await this.prisma.affiliateConversion.updateMany({
+      where: { subscriptionId, status: 'pending' },
+      data: { status: 'cancelled', cancelledAt: new Date(), cancelledReason: reason },
+    });
+    if (res.count > 0) {
+      this.logger.log(
+        `${res.count} comissão(ões) de afiliado cancelada(s) — ${reason} ` +
+        `(subscription ${subscriptionId})`,
+      );
+    }
+    return res.count;
+  }
+
+  /**
+   * Cron: libera as comissões cujo prazo de 37 dias venceu. Idempotente —
+   * o guard `status = 'pending'` no updateMany garante que reexecuções
+   * (cron, retry, trigger manual) nunca creditem duas vezes. O crédito no
+   * saldo e a liberação acontecem na MESMA transação.
+   */
+  async releaseDueConversions() {
+    const due = await this.prisma.affiliateConversion.findMany({
+      where: { status: 'pending', releaseDueAt: { not: null, lte: new Date() } },
+      include: {
+        affiliate: { include: { user: { select: { id: true, email: true, name: true } } } },
+      },
+    });
+
+    let released = 0;
+    for (const conv of due) {
+      try {
+        const credited = await this.prisma.$transaction(async (tx) => {
+          const res = await tx.affiliateConversion.updateMany({
+            where: { id: conv.id, status: 'pending' },
+            data: { status: 'released', releasedAt: new Date() },
+          });
+          if (res.count === 0) return false;
+          await tx.affiliate.update({
+            where: { id: conv.affiliateId },
+            data: {
+              balance: { increment: conv.commission },
+              totalEarned: { increment: conv.commission },
+            },
+          });
+          return true;
+        });
+
+        if (credited) {
+          released++;
+          await this.notifyCommissionReleased(conv);
+        }
+      } catch (err: any) {
+        // Uma falha individual nunca interrompe as demais liberações
+        this.logger.error(
+          `Falha ao liberar comissão ${conv.id}: ${err?.message || err}`,
+        );
+      }
+    }
+    if (released > 0) {
+      this.logger.log(`${released} comissão(ões) de afiliado liberada(s) após 37 dias`);
+    }
+    return released;
+  }
+
+  /**
+   * Notifica o afiliado quando a comissão é liberada (in-app + email).
+   * Idempotente por dedupKey — o afiliado recebe UMA notificação por comissão.
+   */
+  private async notifyCommissionReleased(conv: any) {
+    const user = conv.affiliate?.user;
+    if (!user) return;
+    const dedupKey = `affiliate-release:${conv.id}`;
+    try {
+      const notification = await this.prisma.notification.create({
+        data: {
+          userId: user.id,
+          type: 'AFFILIATE_COMMISSION_RELEASED',
+          title: 'Comissão liberada 🎉',
+          body:
+            `Sua comissão de R$ ${Number(conv.commission).toFixed(2)} foi liberada ` +
+            `(37 dias confirmados) e já está disponível para saque.`,
+          channel: 'EMAIL',
+          metadata: { conversionId: conv.id, commission: conv.commission },
+          actionUrl: '/affiliates',
+          dedupKey,
+        },
+      });
+
+      try {
+        const sent = await this.emailService.send({
+          to: user.email,
+          subject: 'NutriGuards — sua comissão de afiliado foi liberada',
+          html:
+            `<p>Olá, ${user.name ?? 'afiliado'}!</p>` +
+            `<p>Sua comissão de <strong>R$ ${Number(conv.commission).toFixed(2)}</strong> ` +
+            `foi liberada e já está disponível para saque.</p>` +
+            `<p>Acompanhe no seu painel de afiliados.</p>`,
+        });
+        await this.prisma.notification.update({
+          where: { id: notification.id },
+          data: { emailSent: sent },
+        });
+      } catch (err: any) {
+        this.logger.warn(`Email de comissão ${conv.id} falhou: ${err?.message || err}`);
+      }
+    } catch (err: any) {
+      if (err?.code === 'P2002') return; // já notificada — reexecução ignorada
+      this.logger.error(`Falha ao notificar comissão ${conv.id}: ${err?.message || err}`);
     }
   }
 
@@ -313,15 +476,16 @@ export class AffiliatesService {
       data: { balance: { decrement: amount } },
     });
 
-    // FIFO: marca como aprovadas as conversões pendentes MAIS ANTIGAS até
-    // cobrir o valor sacado (apenas as que cabem no saque, na ordem).
-    const pending = await this.prisma.affiliateConversion.findMany({
-      where: { affiliateId: affiliate.id, status: 'pending' },
-      orderBy: { convertedAt: 'asc' },
+    // FIFO: reserva no saque as comissões LIBERADAS mais antigas até cobrir o
+    // valor (apenas as que cabem, na ordem). Comissões ainda no período de
+    // retenção (pending) nunca entram em saque.
+    const released = await this.prisma.affiliateConversion.findMany({
+      where: { affiliateId: affiliate.id, status: 'released', payoutId: null },
+      orderBy: { releasedAt: 'asc' },
     });
     let covered = 0;
     const coveredIds: string[] = [];
-    for (const conv of pending) {
+    for (const conv of released) {
       if (covered + conv.commission > amount + 0.001) break;
       covered += conv.commission;
       coveredIds.push(conv.id);
@@ -329,7 +493,7 @@ export class AffiliatesService {
     if (coveredIds.length > 0) {
       await this.prisma.affiliateConversion.updateMany({
         where: { id: { in: coveredIds } },
-        data: { status: 'approved', payoutId: payout.id },
+        data: { payoutId: payout.id },
       });
     }
 
@@ -380,7 +544,7 @@ export class AffiliatesService {
    * Aprovação/rejeição do saque pelo admin:
    * - PAID: conversões vinculadas passam para 'paid' e registra a data;
    * - REJECTED: devolve o saldo ao afiliado e as conversões voltam para
-   *   'pending' (não perde a comissão — pode sacar de novo).
+   *   'released' sem vínculo (não perde a comissão — pode sacar de novo).
    */
   async processPayout(id: string, status: string) {
     const payout = await this.prisma.affiliatePayout.findUnique({ where: { id } });
@@ -399,7 +563,7 @@ export class AffiliatesService {
       });
       await this.prisma.affiliateConversion.updateMany({
         where: { payoutId: id },
-        data: { status: 'pending', payoutId: null },
+        data: { status: 'released', payoutId: null },
       });
     }
 

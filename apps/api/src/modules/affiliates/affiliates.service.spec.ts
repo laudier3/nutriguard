@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { AffiliatesService } from './affiliates.service';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
+import { EmailService } from '../notifications/email.service';
 
 // ===================================================================
 // Testes do AffiliatesService — indicação ponta a ponta: validação de
@@ -16,7 +17,7 @@ describe('AffiliatesService: shareLinkByEmail', () => {
   let prisma: {
     affiliate: { findUnique: jest.Mock; create: jest.Mock; count: jest.Mock };
     affiliateClick: { count: jest.Mock };
-    affiliateConversion: { count: jest.Mock };
+    affiliateConversion: { count: jest.Mock; groupBy: jest.Mock };
     user: { findUnique: jest.Mock; findMany: jest.Mock };
   };
   let mail: { sendAffiliateInvite: jest.Mock };
@@ -37,7 +38,7 @@ describe('AffiliatesService: shareLinkByEmail', () => {
     prisma = {
       affiliate: { findUnique: jest.fn(), create: jest.fn(), count: jest.fn() },
       affiliateClick: { count: jest.fn() },
-      affiliateConversion: { count: jest.fn() },
+      affiliateConversion: { count: jest.fn(), groupBy: jest.fn() },
       user: { findUnique: jest.fn(), findMany: jest.fn() },
     };
     mail = { sendAffiliateInvite: jest.fn() };
@@ -51,6 +52,7 @@ describe('AffiliatesService: shareLinkByEmail', () => {
         { provide: PrismaClient, useValue: prisma },
         { provide: ConfigService, useValue: { get: configGet } },
         { provide: MailService, useValue: mail },
+        { provide: EmailService, useValue: { send: jest.fn() } },
       ],
     }).compile();
     svc = module.get(AffiliatesService);
@@ -59,6 +61,7 @@ describe('AffiliatesService: shareLinkByEmail', () => {
     prisma.affiliate.count.mockResolvedValue(0);
     prisma.affiliateClick.count.mockResolvedValue(0);
     prisma.affiliateConversion.count.mockResolvedValue(0);
+    prisma.affiliateConversion.groupBy.mockResolvedValue([]);
     prisma.user.findUnique.mockResolvedValue({ name: 'João' });
     prisma.user.findMany.mockResolvedValue([]);
     mail.sendAffiliateInvite.mockResolvedValue({ sent: true });
@@ -132,6 +135,9 @@ describe('AffiliatesService: conversões e saques', () => {
       affiliatePayout: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
       subscription: { findUnique: jest.fn() },
       user: { findUnique: jest.fn(), findMany: jest.fn() },
+      notification: { create: jest.fn(), update: jest.fn() },
+      // $transaction executa a função com o próprio mock de prisma
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
     };
     configGet = jest.fn((key: string) => (key === 'appUrl' ? 'https://nutriguards.com.br' : ''));
 
@@ -141,6 +147,7 @@ describe('AffiliatesService: conversões e saques', () => {
         { provide: PrismaClient, useValue: prisma },
         { provide: ConfigService, useValue: { get: configGet } },
         { provide: MailService, useValue: { sendAffiliateInvite: jest.fn() } },
+        { provide: EmailService, useValue: { send: jest.fn().mockResolvedValue(true) } },
       ],
     }).compile();
     svc = module.get(AffiliatesService);
@@ -189,22 +196,27 @@ describe('AffiliatesService: conversões e saques', () => {
       prisma.affiliateClick.findFirst.mockResolvedValue({ id: 'click-1', affiliateId: 'aff-1' });
     });
 
-    it('calcula comissão pela taxa configurada (10% de R$ 99,90 = R$ 9,99)', async () => {
+    it('calcula comissão pela taxa configurada (10% de R$ 99,90 = R$ 9,99) e fica PENDENTE 37 dias (sem crédito no saldo)', async () => {
+      const before = Date.now();
       await svc.registerConversionForSubscription('sub-1', 99.9);
 
-      expect(prisma.affiliateConversion.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
+      const createCall = prisma.affiliateConversion.create.mock.calls[0][0];
+      expect(createCall.data).toEqual(
+        expect.objectContaining({
           amount: 99.9,
           commission: 9.99,
           commissionRate: 10,
           clickId: 'click-1',
           status: 'pending',
+          firstPaidAt: expect.any(Date),
         }),
-      });
-      expect(prisma.affiliate.update).toHaveBeenCalledWith({
-        where: { id: 'aff-1' },
-        data: { balance: { increment: 9.99 }, totalEarned: { increment: 9.99 } },
-      });
+      );
+      // releaseDueAt = 1ª cobrança + 37 dias (regra de retenção)
+      const releaseDue = createCall.data.releaseDueAt as Date;
+      expect(releaseDue.getTime() - before).toBeGreaterThanOrEqual(37 * 86400000 - 5000);
+      expect(releaseDue.getTime() - before).toBeLessThanOrEqual(37 * 86400000 + 5000);
+      // Saldo só é creditado na LIBERAÇÃO (após os 37 dias), nunca na criação
+      expect(prisma.affiliate.update).not.toHaveBeenCalled();
     });
 
     it('taxa padrão de 10% quando a taxa não está definida', async () => {
@@ -263,6 +275,86 @@ describe('AffiliatesService: conversões e saques', () => {
     });
   });
 
+  describe('releaseDueConversions (regra dos 37 dias)', () => {
+    const conv = {
+      id: 'conv-1',
+      affiliateId: 'aff-1',
+      commission: 9.99,
+      affiliate: { user: { id: 'user-2', email: 'aff@email.com', name: 'Afiliado' } },
+    };
+
+    beforeEach(() => {
+      prisma.affiliateConversion.findMany.mockResolvedValue([conv]);
+      prisma.affiliateConversion.updateMany.mockResolvedValue({ count: 1 });
+      prisma.affiliate.update.mockResolvedValue({});
+      prisma.notification.create.mockResolvedValue({ id: 'notif-1' });
+      prisma.notification.update.mockResolvedValue({});
+    });
+
+    it('libera a comissão vencida, credita o saldo e notifica o afiliado', async () => {
+      const released = await svc.releaseDueConversions();
+
+      expect(released).toBe(1);
+      // Guard idempotente: só libera se ainda estiver pending
+      expect(prisma.affiliateConversion.updateMany).toHaveBeenCalledWith({
+        where: { id: 'conv-1', status: 'pending' },
+        data: { status: 'released', releasedAt: expect.any(Date) },
+      });
+      expect(prisma.affiliate.update).toHaveBeenCalledWith({
+        where: { id: 'aff-1' },
+        data: { balance: { increment: 9.99 }, totalEarned: { increment: 9.99 } },
+      });
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'user-2',
+          type: 'AFFILIATE_COMMISSION_RELEASED',
+          dedupKey: 'affiliate-release:conv-1',
+        }),
+      });
+    });
+
+    it('reexecução NUNCA credita duas vezes (guard status pending)', async () => {
+      prisma.affiliateConversion.updateMany.mockResolvedValue({ count: 0 });
+
+      const released = await svc.releaseDueConversions();
+
+      expect(released).toBe(0);
+      expect(prisma.affiliate.update).not.toHaveBeenCalled();
+      expect(prisma.notification.create).not.toHaveBeenCalled();
+    });
+
+    it('só busca comissões cujo prazo de 37 dias venceu', async () => {
+      await svc.releaseDueConversions();
+
+      expect(prisma.affiliateConversion.findMany).toHaveBeenCalledWith({
+        where: { status: 'pending', releaseDueAt: { not: null, lte: expect.any(Date) } },
+        include: expect.objectContaining({ affiliate: expect.anything() }),
+      });
+    });
+  });
+
+  describe('cancelPendingConversions', () => {
+    it('bloqueia apenas comissões pending da assinatura, com motivo e data', async () => {
+      prisma.affiliateConversion.updateMany.mockResolvedValue({ count: 1 });
+
+      const count = await svc.cancelPendingConversions('sub-1', 'reembolso/chargeback');
+
+      expect(count).toBe(1);
+      expect(prisma.affiliateConversion.updateMany).toHaveBeenCalledWith({
+        where: { subscriptionId: 'sub-1', status: 'pending' },
+        data: { status: 'cancelled', cancelledAt: expect.any(Date), cancelledReason: 'reembolso/chargeback' },
+      });
+    });
+
+    it('comissões já liberadas NÃO são afetadas pelo cancelamento', async () => {
+      prisma.affiliateConversion.updateMany.mockResolvedValue({ count: 0 });
+
+      const count = await svc.cancelPendingConversions('sub-1', 'assinatura cancelada');
+
+      expect(count).toBe(0);
+    });
+  });
+
   describe('requestPayout (FIFO parcial)', () => {
     beforeEach(() => {
       prisma.affiliate.findUnique.mockResolvedValue({
@@ -273,19 +365,24 @@ describe('AffiliatesService: conversões e saques', () => {
       prisma.affiliateConversion.updateMany.mockResolvedValue({ count: 2 });
     });
 
-    it('marca como aprovadas apenas as conversões MAIS ANTIGAS que cabem no valor', async () => {
+    it('reserva no saque apenas comissões LIBERADAS mais antigas que cabem no valor', async () => {
       prisma.affiliateConversion.findMany.mockResolvedValue([
-        { id: 'c1', commission: 30, convertedAt: new Date('2026-01-01') },
-        { id: 'c2', commission: 30, convertedAt: new Date('2026-02-01') },
-        { id: 'c3', commission: 40, convertedAt: new Date('2026-03-01') },
+        { id: 'c1', commission: 30, releasedAt: new Date('2026-01-01') },
+        { id: 'c2', commission: 30, releasedAt: new Date('2026-02-01') },
+        { id: 'c3', commission: 40, releasedAt: new Date('2026-03-01') },
       ]);
 
       await svc.requestPayout('user-1', 60);
 
-      // 30 + 30 = 60 → c1 e c2 cobertos; c3 (40) não cabe e fica pendente
+      // só comissões released (nunca pending) entram no FIFO
+      expect(prisma.affiliateConversion.findMany).toHaveBeenCalledWith({
+        where: { affiliateId: 'aff-1', status: 'released', payoutId: null },
+        orderBy: { releasedAt: 'asc' },
+      });
+      // 30 + 30 = 60 → c1 e c2 reservadas; c3 (40) não cabe e fica liberada
       expect(prisma.affiliateConversion.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ['c1', 'c2'] } },
-        data: { status: 'approved', payoutId: 'payout-1' },
+        data: { payoutId: 'payout-1' },
       });
     });
 
@@ -318,7 +415,7 @@ describe('AffiliatesService: conversões e saques', () => {
       });
     });
 
-    it('REJECTED → devolve o saldo e as conversões voltam para pending (sem payout)', async () => {
+    it('REJECTED → devolve o saldo e as conversões voltam para released (sem payout)', async () => {
       prisma.affiliatePayout.findUnique.mockResolvedValue({ id: 'p1', affiliateId: 'aff-1', amount: 60 });
       prisma.affiliatePayout.update.mockResolvedValue({ id: 'p1', status: 'REJECTED' });
 
@@ -330,7 +427,7 @@ describe('AffiliatesService: conversões e saques', () => {
       });
       expect(prisma.affiliateConversion.updateMany).toHaveBeenCalledWith({
         where: { payoutId: 'p1' },
-        data: { status: 'pending', payoutId: null },
+        data: { status: 'released', payoutId: null },
       });
     });
   });

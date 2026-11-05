@@ -229,26 +229,15 @@ export class PlanLimitsService {
   ): Promise<{ ok: boolean; violations: Array<{ resource: string; current: number; max: number }> }> {
     const violations: Array<{ resource: string; current: number; max: number }> = [];
 
-    const numericResources = ['users', 'clients', 'checklists', 'inspections', 'companies', 'patients'];
-    for (const resource of numericResources) {
-      const max = targetFeatures?.[resource];
-      if (max === -1 || max === null || max === undefined) continue; // ilimitado
-      const current = await this.getCurrentCount(companyId, resource, userId);
-      if (current > max) {
-        violations.push({ resource, current, max });
-      }
-    }
-
-    // Armazenamento
-    const storageMax = this.parseStorage(targetFeatures?.storage);
-    if (storageMax !== null && storageMax > 0) {
-      const used = await this.getStorageUsedInternal(companyId);
-      if (used > storageMax) {
-        violations.push({
-          resource: 'storage',
-          current: Math.round(used / (1024 * 1024)),
-          max: Math.round(storageMax / (1024 * 1024)),
-        });
+    // Regra "plano ativo = acesso completo": a ÚNICA diferença entre planos é
+    // a quantidade de usuários incluídos (excedente = assento de R$ 20/mês).
+    // Portanto, mudança de plano só valida usuários — clientes, checklists,
+    // inspeções, armazenamento etc. são ilimitados em qualquer plano ativo.
+    const maxUsers = targetFeatures?.users;
+    if (maxUsers !== -1 && maxUsers !== null && maxUsers !== undefined) {
+      const current = await this.getCurrentCount(companyId, 'users', userId);
+      if (current > maxUsers) {
+        violations.push({ resource: 'users', current, max: maxUsers });
       }
     }
 

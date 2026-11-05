@@ -28,7 +28,7 @@ import { MailService } from '../../common/services/mail.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { generateSlug } from '../../common/utils/slug.util';
 import { hashToken } from '../../common/utils/token-hash.util';
-import { TRIAL_PLAN } from '../../common/constants/free-plan';
+import { TRIAL_PLAN, buildActivePlanFeatures } from '../../common/constants/free-plan';
 
 @Injectable()
 export class AuthService {
@@ -401,7 +401,10 @@ export class AuthService {
       name: subscription.plan.name,
       slug: subscription.plan.slug,
       plan: subscription.plan.plan,
-      features: subscription.plan.features,
+      // Plano ativo = acesso COMPLETO (todas as abas). A única diferença
+      // entre planos é a quantidade de usuários incluídos (excedente =
+      // assento de R$ 20/mês cobrado no Stripe).
+      features: buildActivePlanFeatures(subscription.plan.features),
       order: subscription.plan.order,
     };
   }

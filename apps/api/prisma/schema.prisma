@@ -258,9 +258,9 @@ enum NotificationChannel {
 // ===================================================================
 
 model Company {
-  id          String        @id @default(uuid())
+  id          String  @id @default(uuid())
   name        String
-  slug        String        @unique
+  slug        String  @unique
   fantasyName String?
   cnpj        String?
   logo        String?
@@ -270,80 +270,80 @@ model Company {
   website     String?
 
   // Address
-  street        String?
-  number        String?
-  complement    String?
-  neighborhood  String?
-  city          String?
-  state         String?
-  zipCode       String?
+  street       String?
+  number       String?
+  complement   String?
+  neighborhood String?
+  city         String?
+  state        String?
+  zipCode      String?
 
   // Settings (JSON)
-  settings    Json          @default("{}")
+  settings Json @default("{}")
 
   // Plan & Status
   status      CompanyStatus @default(TRIALING)
   trialEndsAt DateTime?
 
   // Owner (multi-company per account)
-  ownerId     String?
-  owner       User?         @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId String?
+  owner   User?   @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
   // Audit
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
-  users           User[]
-  clients         Client[]
-  checklists      Checklist[]
-  inspections     Inspection[]
-  events          Event[]
-  documents       Document[]
-  reports         Report[]
-  recipes         Recipe[]
-  labels          Label[]
-  suppliers       Supplier[]
-  inventoryItems  InventoryItem[]
-  transactions    Transaction[]
-  leads           Lead[]
-  patients        Patient[]
-  contracts       Contract[]
-  courses         Course[]
-  subscriptions   Subscription[]
-  invoices        Invoice[]
-  payments        Payment[]
-  auditLogs       AuditLog[]
-  notifications   Notification[]
-  emailTemplates  EmailTemplate[]
-  sheets          Sheet[]
-  feedbacks       Feedback[]
+  users          User[]
+  clients        Client[]
+  checklists     Checklist[]
+  inspections    Inspection[]
+  events         Event[]
+  documents      Document[]
+  reports        Report[]
+  recipes        Recipe[]
+  labels         Label[]
+  suppliers      Supplier[]
+  inventoryItems InventoryItem[]
+  transactions   Transaction[]
+  leads          Lead[]
+  patients       Patient[]
+  contracts      Contract[]
+  courses        Course[]
+  subscriptions  Subscription[]
+  invoices       Invoice[]
+  payments       Payment[]
+  auditLogs      AuditLog[]
+  notifications  Notification[]
+  emailTemplates EmailTemplate[]
+  sheets         Sheet[]
+  feedbacks      Feedback[]
 
   @@index([slug])
   @@index([status])
 }
 
 model User {
-  id              String     @id @default(uuid())
-  email           String     @unique
-  name            String
-  passwordHash    String? // null = conta criada via Google (login por senha bloqueado)
-  googleId        String?   @unique // sub do ID token do Google
-  avatar          String?
-  phone           String?
-  whatsapp        String?
+  id           String  @id @default(uuid())
+  email        String  @unique
+  name         String
+  passwordHash String? // null = conta criada via Google (login por senha bloqueado)
+  googleId     String? @unique // sub do ID token do Google
+  avatar       String?
+  phone        String?
+  whatsapp     String?
 
   // Role & Status
-  role            UserRole   @default(CLIENT)
-  status          UserStatus @default(PENDING_VERIFICATION)
+  role   UserRole   @default(CLIENT)
+  status UserStatus @default(PENDING_VERIFICATION)
 
   // 2FA
-  twoFactorEnabled  Boolean  @default(false)
-  twoFactorSecret   String?
+  twoFactorEnabled Boolean @default(false)
+  twoFactorSecret  String?
 
   // Email Verification
-  emailVerified     Boolean  @default(false)
-  emailVerifyToken  String?
+  emailVerified      Boolean   @default(false)
+  emailVerifyToken   String?
   emailVerifyExpires DateTime?
 
   // Password Reset
@@ -351,61 +351,61 @@ model User {
   resetPasswordExpires DateTime?
 
   // Company
-  companyId       String?
-  company         Company?   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  ownedCompanies  Company[]  @relation("CompanyOwner")
+  companyId      String?
+  company        Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ownedCompanies Company[] @relation("CompanyOwner")
 
   // Convite para a empresa (fluxo de assento/usuário extra): token só existe
   // enquanto o convite não foi aceito (armazenado como SHA-256)
   inviteToken  String?
   invitedById  String?
-  invitedBy    User?    @relation("UserInvites", fields: [invitedById], references: [id], onDelete: SetNull)
-  invitedUsers User[]   @relation("UserInvites")
+  invitedBy    User?   @relation("UserInvites", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitedUsers User[]  @relation("UserInvites")
 
   // Permissões por usuário (least privilege): sobrescrevem o mapa de
   // permissões do cargo — { allow: string[], deny: string[] } por recurso.
   accessPermissions Json @default("{}")
 
   // Referral
-  referredByCode  String?
+  referredByCode    String?
   // ID do clique (AffiliateClick) que originou o cadastro — liga a conversão
   // ao clique exato; validado como pertencente ao afiliado do referredByCode.
   referredByClickId String?
 
   // Audit
-  lastLoginAt   DateTime?
-  lastLoginIp   String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  lastLoginAt DateTime?
+  lastLoginIp String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   // Relations
-  refreshTokens     RefreshToken[]
-  sessions          Session[]
-  permissions       Permission[]
-  notifications     Notification[]
-  assignedInspections Inspection[]     @relation("Inspector")
+  refreshTokens       RefreshToken[]
+  sessions            Session[]
+  permissions         Permission[]
+  notifications       Notification[]
+  assignedInspections Inspection[]       @relation("Inspector")
   conductedTrainings  Enrollment[]
-  createdDocuments    Document[]       @relation("DocumentCreator")
-  createdSheets       Sheet[]          @relation("SheetCreator")
-  createdSheetShares  SheetShare[]     @relation("SheetShareCreator")
-  auditLogs          AuditLog[]
-  affiliate          Affiliate?
-  leads              Lead[]            @relation("LeadAssignee")
-  patientPortal      Patient?          @relation("PatientPortal")
-  pushSubscriptions  PushSubscription[]
+  createdDocuments    Document[]         @relation("DocumentCreator")
+  createdSheets       Sheet[]            @relation("SheetCreator")
+  createdSheetShares  SheetShare[]       @relation("SheetShareCreator")
+  auditLogs           AuditLog[]
+  affiliate           Affiliate?
+  leads               Lead[]             @relation("LeadAssignee")
+  patientPortal       Patient?           @relation("PatientPortal")
+  pushSubscriptions   PushSubscription[]
 
   // Activity
-  checklistTemplates Checklist[]       @relation("ChecklistCreator")
+  checklistTemplates Checklist[] @relation("ChecklistCreator")
 
   // Feedback (sugestões/bugs/elogios sobre a plataforma)
-  feedbackReplyNotifications  Boolean  @default(true)
-  feedbackStatusNotifications Boolean  @default(true)
-  authoredFeedback           Feedback[]          @relation("FeedbackAuthor")
-  assignedFeedback           Feedback[]          @relation("FeedbackAssignee")
-  feedbackVotes              FeedbackVote[]
-  feedbackComments           FeedbackComment[]
-  feedbackAttachments        FeedbackAttachment[]
-  feedbackStatusEvents       FeedbackStatusEvent[]
+  feedbackReplyNotifications  Boolean               @default(true)
+  feedbackStatusNotifications Boolean               @default(true)
+  authoredFeedback            Feedback[]            @relation("FeedbackAuthor")
+  assignedFeedback            Feedback[]            @relation("FeedbackAssignee")
+  feedbackVotes               FeedbackVote[]
+  feedbackComments            FeedbackComment[]
+  feedbackAttachments         FeedbackAttachment[]
+  feedbackStatusEvents        FeedbackStatusEvent[]
 
   @@index([email])
   @@index([companyId])
@@ -415,15 +415,15 @@ model User {
 }
 
 model RefreshToken {
-  id        String   @id @default(uuid())
-  token     String   @unique
+  id        String    @id @default(uuid())
+  token     String    @unique
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   device    String?
   ip        String?
   userAgent String?
   expiresAt DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   revokedAt DateTime?
 
   @@index([token])
@@ -432,17 +432,17 @@ model RefreshToken {
 }
 
 model Session {
-  id        String    @id @default(uuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  token     String    @unique
-  device    String?
-  ip        String?
-  userAgent String?
-  location  String?
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String   @unique
+  device       String?
+  ip           String?
+  userAgent    String?
+  location     String?
   lastActiveAt DateTime @default(now())
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
 
   @@index([token])
   @@index([userId])
@@ -450,15 +450,15 @@ model Session {
 }
 
 model Permission {
-  id        String   @id @default(uuid())
+  id        String    @id @default(uuid())
   userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   role      UserRole?
   resource  String
-  action    String   // create, read, update, delete, manage
-  scope     String?  // own, company, all
-  granted   Boolean  @default(true)
-  createdAt DateTime @default(now())
+  action    String // create, read, update, delete, manage
+  scope     String? // own, company, all
+  granted   Boolean   @default(true)
+  createdAt DateTime  @default(now())
 
   @@unique([userId, resource, action])
   @@index([role, resource])
@@ -470,49 +470,49 @@ model Permission {
 // ===================================================================
 
 model Client {
-  id          String       @id @default(uuid())
-  companyId   String
-  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  type        ClientType   @default(PJ)
-  cnpj        String?
-  cpf         String?
-  name        String
-  fantasyName String?
+  type            ClientType @default(PJ)
+  cnpj            String?
+  cpf             String?
+  name            String
+  fantasyName     String?
   responsibleName String?
 
-  phone       String?
-  whatsapp    String?
-  email       String?
+  phone    String?
+  whatsapp String?
+  email    String?
 
   // Address
-  street        String?
-  number        String?
-  complement    String?
-  neighborhood  String?
-  city          String?
-  state         String?
-  zipCode       String?
-  lat           Float?
-  lng           Float?
+  street       String?
+  number       String?
+  complement   String?
+  neighborhood String?
+  city         String?
+  state        String?
+  zipCode      String?
+  lat          Float?
+  lng          Float?
 
-  segment     CompanySegment?
-  tags        String[]      @default([])
-  notes       String?
-  status      String        @default("active")
+  segment CompanySegment?
+  tags    String[]        @default([])
+  notes   String?
+  status  String          @default("active")
 
   // Relations
-  contacts          ClientContact[]
-  files             ClientFile[]
-  inspections       Inspection[]
-  contracts         Contract[]
-  leads             Lead[]
-  transactions      Transaction[]
-  clientChecklists  ClientChecklist[]
-  sheets            Sheet[]
+  contacts         ClientContact[]
+  files            ClientFile[]
+  inspections      Inspection[]
+  contracts        Contract[]
+  leads            Lead[]
+  transactions     Transaction[]
+  clientChecklists ClientChecklist[]
+  sheets           Sheet[]
 
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([cnpj])
@@ -522,15 +522,15 @@ model Client {
 }
 
 model ClientContact {
-  id        String  @id @default(uuid())
+  id        String   @id @default(uuid())
   clientId  String
-  client    Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   name      String
   role      String?
   email     String?
   phone     String?
   whatsapp  String?
-  isPrimary Boolean @default(false)
+  isPrimary Boolean  @default(false)
   notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -539,9 +539,9 @@ model ClientContact {
 }
 
 model ClientFile {
-  id        String  @id @default(uuid())
+  id        String   @id @default(uuid())
   clientId  String
-  client    Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   name      String
   type      String
   url       String
@@ -571,9 +571,9 @@ model ClientChecklist {
 // ===================================================================
 
 model Checklist {
-  id          String          @id @default(uuid())
-  companyId   String
-  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   name        String
   description String?
@@ -582,15 +582,15 @@ model Checklist {
   status      ChecklistStatus @default(DRAFT)
 
   createdById String?
-  createdBy   User?           @relation("ChecklistCreator", fields: [createdById], references: [id])
+  createdBy   User?   @relation("ChecklistCreator", fields: [createdById], references: [id])
 
   // Relations
-  sections          ChecklistSection[]
-  inspections       Inspection[]
-  clientChecklists  ClientChecklist[]
+  sections         ChecklistSection[]
+  inspections      Inspection[]
+  clientChecklists ClientChecklist[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([status])
@@ -598,43 +598,43 @@ model Checklist {
 }
 
 model ChecklistSection {
-  id          String             @id @default(uuid())
+  id          String    @id @default(uuid())
   checklistId String
-  checklist   Checklist          @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
 
   title       String
   description String?
-  order       Int                @default(0)
-  weight      Float              @default(0)
+  order       Int     @default(0)
+  weight      Float   @default(0)
 
   // Relations
-  questions   ChecklistQuestion[]
+  questions ChecklistQuestion[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([checklistId])
 }
 
 model ChecklistQuestion {
-  id          String          @id @default(uuid())
-  sectionId   String
-  section     ChecklistSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  id        String           @id @default(uuid())
+  sectionId String
+  section   ChecklistSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
   text        String
   description String?
-  type        QuestionType    @default(YES_NO)
-  weight      Float           @default(1)
-  required    Boolean         @default(true)
-  options     Json?           // For MULTIPLE_CHOICE / SINGLE_CHOICE
+  type        QuestionType @default(YES_NO)
+  weight      Float        @default(1)
+  required    Boolean      @default(true)
+  options     Json? // For MULTIPLE_CHOICE / SINGLE_CHOICE
   helpText    String?
-  reference   String?         // Legal reference / norm
+  reference   String? // Legal reference / norm
   minValue    Float?
   maxValue    Float?
-  order       Int             @default(0)
+  order       Int          @default(0)
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([sectionId])
 }
@@ -644,25 +644,25 @@ model ChecklistQuestion {
 // ===================================================================
 
 model Inspection {
-  id              String          @id @default(uuid())
-  companyId       String
-  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId        String?
-  client          Client?         @relation(fields: [clientId], references: [id])
-  checklistId     String?
-  checklist       Checklist?      @relation(fields: [checklistId], references: [id])
+  id          String     @id @default(uuid())
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId    String?
+  client      Client?    @relation(fields: [clientId], references: [id])
+  checklistId String?
+  checklist   Checklist? @relation(fields: [checklistId], references: [id])
 
-  title           String
-  description     String?
-  scheduledAt     DateTime?
-  startedAt       DateTime?
-  completedAt     DateTime?
-  status          InspectionStatus @default(SCHEDULED)
+  title       String
+  description String?
+  scheduledAt DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  status      InspectionStatus @default(SCHEDULED)
 
   // Scoring
-  score           Float?
-  totalWeight     Float           @default(0)
-  maxScore        Float?
+  score       Float?
+  totalWeight Float  @default(0)
+  maxScore    Float?
 
   // Location
   lat             Float?
@@ -671,7 +671,7 @@ model Inspection {
 
   // Relations
   inspectorId     String?
-  inspector       User?           @relation("Inspector", fields: [inspectorId], references: [id])
+  inspector       User?                  @relation("Inspector", fields: [inspectorId], references: [id])
   answers         InspectionAnswer[]
   nonConformities NonConformity[]
   actionPlans     ActionPlan[]
@@ -679,10 +679,10 @@ model Inspection {
   reports         Report[]
   events          Event[]
 
-  generalNotes    String?
+  generalNotes String?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([clientId])
@@ -692,19 +692,19 @@ model Inspection {
 }
 
 model Event {
-  id           String     @id @default(uuid())
+  id           String      @id @default(uuid())
   companyId    String
-  company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   inspectionId String?
   inspection   Inspection? @relation(fields: [inspectionId], references: [id], onDelete: SetNull)
 
   title       String
   description String?
-  type        EventType  @default(MEETING)
+  type        EventType @default(MEETING)
   startAt     DateTime
   endAt       DateTime?
   location    String?
-  allDay      Boolean    @default(false)
+  allDay      Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -715,60 +715,60 @@ model Event {
 }
 
 model InspectionAnswer {
-  id            String    @id @default(uuid())
-  inspectionId  String
-  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
-  questionId    String
-  sectionId     String?
+  id           String     @id @default(uuid())
+  inspectionId String
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  questionId   String
+  sectionId    String?
 
   // Answer data
-  value         String?   // Text, number, boolean as string
-  numericValue  Float?
-  booleanValue  Boolean?
-  notes         String?
+  value        String? // Text, number, boolean as string
+  numericValue Float?
+  booleanValue Boolean?
+  notes        String?
 
   // Attachments
-  photos        String[]  @default([])
-  videos        String[]  @default([])
-  files         String[]  @default([])
+  photos String[] @default([])
+  videos String[] @default([])
+  files  String[] @default([])
 
   // Audit
-  answeredAt    DateTime?
-  answeredBy    String?   // User ID
-  gpsLat        Float?
-  gpsLng        Float?
-  timeSpent     Int?      // seconds
+  answeredAt DateTime?
+  answeredBy String? // User ID
+  gpsLat     Float?
+  gpsLng     Float?
+  timeSpent  Int? // seconds
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([inspectionId, questionId])
   @@index([inspectionId])
 }
 
 model NonConformity {
-  id              String                @id @default(uuid())
-  inspectionId    String
-  inspection      Inspection            @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  id           String     @id @default(uuid())
+  inspectionId String
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
 
   description     String
   severity        NonConformitySeverity @default(MEDIUM)
   category        String?
-  reference       String?               // Legal reference
+  reference       String? // Legal reference
   deadline        DateTime?
   responsibleId   String?
   responsibleName String?
   status          ActionPlanStatus      @default(PENDING)
 
   // Relations
-  photos          String[]              @default([])
-  actionPlans     ActionPlan[]
+  photos      String[]     @default([])
+  actionPlans ActionPlan[]
 
-  resolvedAt      DateTime?
-  resolvedNotes   String?
+  resolvedAt    DateTime?
+  resolvedNotes String?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([inspectionId])
   @@index([status])
@@ -776,11 +776,11 @@ model NonConformity {
 }
 
 model ActionPlan {
-  id              String           @id @default(uuid())
+  id              String         @id @default(uuid())
   inspectionId    String
-  inspection      Inspection       @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  inspection      Inspection     @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
   nonConformityId String?
-  nonConformity   NonConformity?   @relation(fields: [nonConformityId], references: [id])
+  nonConformity   NonConformity? @relation(fields: [nonConformityId], references: [id])
 
   description     String
   responsibleId   String?
@@ -788,11 +788,11 @@ model ActionPlan {
   deadline        DateTime
   status          ActionPlanStatus @default(PENDING)
 
-  completedAt     DateTime?
-  completedNotes  String?
+  completedAt    DateTime?
+  completedNotes String?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([inspectionId])
   @@index([status])
@@ -800,17 +800,17 @@ model ActionPlan {
 }
 
 model InspectionAttachment {
-  id            String     @id @default(uuid())
-  inspectionId  String
-  inspection    Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  id           String     @id @default(uuid())
+  inspectionId String
+  inspection   Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
 
-  name          String
-  type          String
-  url           String
-  size          Int?
-  mimeType      String?
+  name     String
+  type     String
+  url      String
+  size     Int?
+  mimeType String?
 
-  createdAt     DateTime   @default(now())
+  createdAt DateTime @default(now())
 
   @@index([inspectionId])
 }
@@ -820,33 +820,33 @@ model InspectionAttachment {
 // ===================================================================
 
 model Document {
-  id              String       @id @default(uuid())
-  companyId       String
-  company         Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  type            DocumentType @default(OTHER)
-  title           String
-  description     String?
-  version         Int          @default(1)
-  status          String       @default("draft")
+  type        DocumentType @default(OTHER)
+  title       String
+  description String?
+  version     Int          @default(1)
+  status      String       @default("draft")
 
-  validFrom       DateTime?
-  validUntil      DateTime?
-  reviewedAt      DateTime?
+  validFrom  DateTime?
+  validUntil DateTime?
+  reviewedAt DateTime?
 
-  createdById     String?
-  createdBy       User?        @relation("DocumentCreator", fields: [createdById], references: [id])
+  createdById String?
+  createdBy   User?   @relation("DocumentCreator", fields: [createdById], references: [id])
 
   // Labels/tags
-  tags            String[]     @default([])
-  category        String?
+  tags     String[] @default([])
+  category String?
 
   // Relations
-  versions        DocumentVersion[]
-  signatures      DocumentSignature[]
+  versions   DocumentVersion[]
+  signatures DocumentSignature[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([type])
@@ -854,9 +854,9 @@ model Document {
 }
 
 model DocumentVersion {
-  id          String   @id @default(uuid())
-  documentId  String
-  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  id         String   @id @default(uuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   version     Int
   fileUrl     String
@@ -865,25 +865,25 @@ model DocumentVersion {
   changes     String?
   createdById String?
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@unique([documentId, version])
   @@index([documentId])
 }
 
 model DocumentSignature {
-  id          String   @id @default(uuid())
-  documentId  String
-  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  id         String   @id @default(uuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   signerName  String
   signerEmail String?
   signerCpf   String?
-  signature   String?  // Base64 image or URL
+  signature   String? // Base64 image or URL
   signedAt    DateTime?
   ipAddress   String?
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([documentId])
 }
@@ -893,31 +893,31 @@ model DocumentSignature {
 // ===================================================================
 
 model Report {
-  id            String       @id @default(uuid())
-  companyId     String
-  company       Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  type          ReportType   @default(INSPECTION)
-  title         String
-  content       Json?        // Rich text content
-  template      String?
+  type     ReportType @default(INSPECTION)
+  title    String
+  content  Json? // Rich text content
+  template String?
 
-  inspectionId  String?
-  inspection    Inspection?  @relation(fields: [inspectionId], references: [id])
+  inspectionId String?
+  inspection   Inspection? @relation(fields: [inspectionId], references: [id])
 
   // Generated files
-  pdfUrl        String?
-  qrCodeUrl     String?
+  pdfUrl    String?
+  qrCodeUrl String?
 
   // Signature
-  signedBy      String?
-  signedAt      DateTime?
-  signatureUrl  String?
+  signedBy     String?
+  signedAt     DateTime?
+  signatureUrl String?
 
-  status        ReportStatus @default(DRAFT)
+  status ReportStatus @default(DRAFT)
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([inspectionId])
@@ -930,98 +930,98 @@ model Report {
 // ===================================================================
 
 model Recipe {
-  id              String   @id @default(uuid())
-  companyId       String
-  company         Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  name            String
-  description     String?
-  category        String?
+  name        String
+  description String?
+  category    String?
 
   // Yield
-  portions          Int?
-  portionWeight     Float?   // grams
-  yieldPercent      Float?   // %
+  portions      Int?
+  portionWeight Float? // grams
+  yieldPercent  Float? // %
 
   // Preparation
   preparationMethod String?
-  prepTime          Int?     // minutes
+  prepTime          Int? // minutes
   notes             String?
 
   // Costs (calculated)
-  totalCost         Float?
-  costPerPortion    Float?
-  costPerKg         Float?
-  salePrice         Float?
-  profitMargin      Float?
+  totalCost      Float?
+  costPerPortion Float?
+  costPerKg      Float?
+  salePrice      Float?
+  profitMargin   Float?
 
   // Relations
-  ingredients       RecipeIngredient[]
-  nutritionalInfo   NutritionalInfo?
-  labels            Label[]
+  ingredients     RecipeIngredient[]
+  nutritionalInfo NutritionalInfo?
+  labels          Label[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([category])
 }
 
 model RecipeIngredient {
-  id          String  @id @default(uuid())
-  recipeId    String
-  recipe      Recipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  recipeId String
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
 
   name        String
   quantity    Float
-  unit        String    // g, kg, ml, l, un, etc.
+  unit        String // g, kg, ml, l, un, etc.
   unitCost    Float?
-  lossPercent Float?    @default(0)
+  lossPercent Float? @default(0)
   totalCost   Float?
 
   // Optional reference to inventory
-  productId   String?
+  productId String?
 
-  order       Int     @default(0)
+  order Int @default(0)
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([recipeId])
 }
 
 model NutritionalInfo {
-  id          String @id @default(uuid())
-  recipeId    String @unique
-  recipe      Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  recipeId String @unique
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
 
   // Per 100g
-  calories    Float?
-  protein     Float?
-  totalFat    Float?
+  calories     Float?
+  protein      Float?
+  totalFat     Float?
   saturatedFat Float?
-  transFat    Float?
-  carbs       Float?
-  fiber       Float?
-  sugar       Float?
-  addedSugar  Float?
-  sodium      Float?
+  transFat     Float?
+  carbs        Float?
+  fiber        Float?
+  sugar        Float?
+  addedSugar   Float?
+  sodium       Float?
 
   // Additional
-  calcium     Float?
-  iron        Float?
-  vitaminA    Float?
-  vitaminC    Float?
+  calcium  Float?
+  iron     Float?
+  vitaminA Float?
+  vitaminC Float?
 
   // Per portion (calculated)
   portionCalories Float?
   portionProtein  Float?
   // ... etc per portion
 
-  source      String?   // "calculated", "laboratory", "taco", "manual"
+  source String? // "calculated", "laboratory", "taco", "manual"
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // ===================================================================
@@ -1029,19 +1029,19 @@ model NutritionalInfo {
 // ===================================================================
 
 model Label {
-  id            String   @id @default(uuid())
-  companyId     String
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  name          String
-  recipeId      String?
-  recipe        Recipe?  @relation(fields: [recipeId], references: [id])
+  name     String
+  recipeId String?
+  recipe   Recipe? @relation(fields: [recipeId], references: [id])
 
   // Product info
-  productName   String
-  brandName     String?
-  netWeight     Float?
-  netUnit       String?
+  productName String
+  brandName   String?
+  netWeight   Float?
+  netUnit     String?
 
   // Comercial / validade
   productionDate DateTime?
@@ -1049,26 +1049,26 @@ model Label {
   salePrice      Float?
 
   // Mostrar ingredientes/receita no rótulo
-  showRecipe    Boolean  @default(true)
+  showRecipe Boolean @default(true)
 
   // Regulatory (ANVISA RDC 429 / IN 75)
-  ingredients   Json?    // Ordered list of ingredients
-  allergens     String[] @default([])
-  warnings      String[] @default([])
-  storageInstructions String?
+  ingredients             Json? // Ordered list of ingredients
+  allergens               String[] @default([])
+  warnings                String[] @default([])
+  storageInstructions     String?
   preparationInstructions String?
 
   // Generated
   generatedImageUrl String?
-  previewUrl     String?
+  previewUrl        String?
 
   // Barcode
-  barcode       String?
+  barcode String?
 
-  status        String   @default("draft")
+  status String @default("draft")
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([recipeId])
@@ -1080,13 +1080,13 @@ model Label {
 // ===================================================================
 
 model Supplier {
-  id          String   @id @default(uuid())
-  companyId   String
-  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  name        String
-  cnpj        String?
-  cpf         String?
+  name String
+  cnpj String?
+  cpf  String?
 
   contactName String?
   email       String?
@@ -1102,18 +1102,18 @@ model Supplier {
   state        String?
   zipCode      String?
 
-  category    String?
-  rating      Float?   @default(0)
-  notes       String?
-  status      String   @default("active")
+  category String?
+  rating   Float?  @default(0)
+  notes    String?
+  status   String  @default("active")
 
   // Relations
   certificates SupplierCertificate[]
   evaluations  SupplierEvaluation[]
   transactions Transaction[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([cnpj])
@@ -1121,35 +1121,35 @@ model Supplier {
 }
 
 model SupplierCertificate {
-  id          String   @id @default(uuid())
-  supplierId  String
-  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  id         String   @id @default(uuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
 
-  name        String
-  type        String?
-  fileUrl     String
-  issuedAt    DateTime?
-  validUntil  DateTime?
-  status      String   @default("active")
+  name       String
+  type       String?
+  fileUrl    String
+  issuedAt   DateTime?
+  validUntil DateTime?
+  status     String    @default("active")
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([supplierId])
   @@index([validUntil])
 }
 
 model SupplierEvaluation {
-  id          String   @id @default(uuid())
-  supplierId  String
-  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  id         String   @id @default(uuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
 
   score       Float
-  criteria    Json?    // Criteria scores
+  criteria    Json? // Criteria scores
   notes       String?
   evaluatedBy String?
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([supplierId])
 }
@@ -1159,37 +1159,37 @@ model SupplierEvaluation {
 // ===================================================================
 
 model InventoryItem {
-  id            String   @id @default(uuid())
-  companyId     String
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  name          String
-  sku           String?
-  category      String?
-  unit          String   @default("un")
+  name     String
+  sku      String?
+  category String?
+  unit     String  @default("un")
 
-  currentStock  Float    @default(0)
-  minStock      Float?
-  maxStock      Float?
+  currentStock Float  @default(0)
+  minStock     Float?
+  maxStock     Float?
 
-  costPrice     Float?
-  salePrice     Float?
+  costPrice Float?
+  salePrice Float?
 
   // Batch / Expiration
-  lotNumber     String?
-  expirationDate DateTime?
+  lotNumber         String?
+  expirationDate    DateTime?
   manufacturingDate DateTime?
 
   // Location
-  location      String?
+  location String?
 
-  status        String   @default("active")
+  status String @default("active")
 
   // Relations
-  movements     InventoryMovement[]
+  movements InventoryMovement[]
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([sku])
@@ -1198,21 +1198,21 @@ model InventoryItem {
 }
 
 model InventoryMovement {
-  id          String   @id @default(uuid())
-  itemId      String
-  item        InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  id     String        @id @default(uuid())
+  itemId String
+  item   InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
-  type        String   // "in", "out", "adjustment", "transfer"
+  type        String // "in", "out", "adjustment", "transfer"
   quantity    Float
   reason      String?
-  referenceId String?  // Related document/inspection
+  referenceId String? // Related document/inspection
 
-  unitCost    Float?
-  totalCost   Float?
+  unitCost  Float?
+  totalCost Float?
 
   createdById String?
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([itemId])
   @@index([createdAt])
@@ -1223,33 +1223,33 @@ model InventoryMovement {
 // ===================================================================
 
 model Transaction {
-  id              String            @id @default(uuid())
-  companyId       String
-  company         Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  type            TransactionType
-  category        String?
-  description     String
-  amount          Float
-  dueDate         DateTime
-  paidAt          DateTime?
+  type        TransactionType
+  category    String?
+  description String
+  amount      Float
+  dueDate     DateTime
+  paidAt      DateTime?
 
-  status          TransactionStatus @default(PENDING)
-  paymentMethod   PaymentMethod?
+  status        TransactionStatus @default(PENDING)
+  paymentMethod PaymentMethod?
 
-  recurrence      RecurrenceType    @default(ONE_TIME)
-  recurrenceId    String?           // Group recurring transactions
+  recurrence   RecurrenceType @default(ONE_TIME)
+  recurrenceId String? // Group recurring transactions
 
   // Relations
-  clientId        String?
-  client          Client?           @relation(fields: [clientId], references: [id])
-  supplierId      String?
-  supplier        Supplier?         @relation(fields: [supplierId], references: [id])
+  clientId   String?
+  client     Client?   @relation(fields: [clientId], references: [id])
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
 
-  invoiceUrl      String?
+  invoiceUrl String?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([type])
@@ -1263,36 +1263,36 @@ model Transaction {
 // ===================================================================
 
 model Lead {
-  id            String    @id @default(uuid())
-  companyId     String
-  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  name          String
-  email         String?
-  phone         String?
-  whatsapp      String?
+  name           String
+  email          String?
+  phone          String?
+  whatsapp       String?
   contactCompany String?
 
-  source        String?   // website, referral, social_media, event, etc.
-  stage         LeadStage @default(LEAD)
-  value         Float?
+  source String? // website, referral, social_media, event, etc.
+  stage  LeadStage @default(LEAD)
+  value  Float?
 
   notes         String?
   lastContactAt DateTime?
   nextContactAt DateTime?
 
-  assignedToId  String?
-  assignedTo    User?     @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  assignedToId String?
+  assignedTo   User?   @relation("LeadAssignee", fields: [assignedToId], references: [id])
 
-  clientId      String?
-  convertedClient Client? @relation(fields: [clientId], references: [id])
-  convertedAt   DateTime?
+  clientId        String?
+  convertedClient Client?   @relation(fields: [clientId], references: [id])
+  convertedAt     DateTime?
 
   // Relations
-  activities    LeadActivity[]
+  activities LeadActivity[]
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([stage])
@@ -1300,13 +1300,13 @@ model Lead {
 }
 
 model LeadActivity {
-  id        String   @id @default(uuid())
-  leadId    String
-  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  id     String @id @default(uuid())
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
-  type      String   // call, email, meeting, note, etc.
+  type        String // call, email, meeting, note, etc.
   description String
-  date      DateTime @default(now())
+  date        DateTime @default(now())
 
   createdById String?
 
@@ -1320,24 +1320,24 @@ model LeadActivity {
 // ===================================================================
 
 model Contract {
-  id            String         @id @default(uuid())
-  companyId     String
-  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId      String
-  client        Client         @relation(fields: [clientId], references: [id])
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId  String
+  client    Client  @relation(fields: [clientId], references: [id])
 
-  title         String
-  number        String?
-  content       Json
-  value         Float?
+  title   String
+  number  String?
+  content Json
+  value   Float?
 
-  startDate     DateTime
-  endDate       DateTime?
+  startDate DateTime
+  endDate   DateTime?
 
   // Signatures
-  signedByCompany   Boolean  @default(false)
+  signedByCompany   Boolean   @default(false)
   signedByCompanyAt DateTime?
-  signedByClient    Boolean  @default(false)
+  signedByClient    Boolean   @default(false)
   signedByClientAt  DateTime?
   signedByClientIp  String?
 
@@ -1346,17 +1346,17 @@ model Contract {
   signatureUrl       String?
 
   // Renewal
-  autoRenew    Boolean        @default(false)
+  autoRenew     Boolean    @default(false)
   renewedFromId String?
-  renewedFrom  Contract?      @relation("ContractRenewal", fields: [renewedFromId], references: [id])
-  renewedTo    Contract[]     @relation("ContractRenewal")
+  renewedFrom   Contract?  @relation("ContractRenewal", fields: [renewedFromId], references: [id])
+  renewedTo     Contract[] @relation("ContractRenewal")
 
-  status       ContractStatus @default(DRAFT)
+  status ContractStatus @default(DRAFT)
 
-  notes        String?
+  notes String?
 
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([clientId])
@@ -1369,26 +1369,26 @@ model Contract {
 // ===================================================================
 
 model Course {
-  id            String       @id @default(uuid())
-  companyId     String?
-  company       Company?     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String   @id @default(uuid())
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  title         String
-  description   String?
-  category      String?
-  thumbnail     String?
-  duration      Int?         // Total minutes
+  title          String
+  description    String?
+  category       String?
+  thumbnail      String?
+  duration       Int? // Total minutes
   instructorName String?
 
-  status        CourseStatus @default(DRAFT)
-  isPublic      Boolean      @default(false)
+  status   CourseStatus @default(DRAFT)
+  isPublic Boolean      @default(false)
 
   // Relations
-  modules       CourseModule[]
-  enrollments   Enrollment[]
+  modules     CourseModule[]
+  enrollments Enrollment[]
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([status])
@@ -1396,49 +1396,49 @@ model Course {
 }
 
 model CourseModule {
-  id          String   @id @default(uuid())
-  courseId    String
-  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   title       String
   description String?
   videoUrl    String?
-  content     String?  // Rich text / HTML
-  duration    Int?     // minutes
-  order       Int      @default(0)
+  content     String? // Rich text / HTML
+  duration    Int? // minutes
+  order       Int     @default(0)
 
   // Quiz
-  quizEnabled Boolean  @default(false)
-  quizData    Json?    // Questions and answers
+  quizEnabled Boolean @default(false)
+  quizData    Json? // Questions and answers
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([courseId])
 }
 
 model Enrollment {
-  id            String   @id @default(uuid())
-  courseId      String
-  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  userId        String
-  user          User     @relation(fields: [userId], references: [id])
+  id       String @id @default(uuid())
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
 
-  progress      Float    @default(0)  // 0-100
-  completedAt   DateTime?
+  progress    Float     @default(0) // 0-100
+  completedAt DateTime?
 
   // Certificate
-  certificateUrl String?
+  certificateUrl    String?
   certificateNumber String?
 
   // Quiz results
-  quizScore     Float?
-  quizPassed    Boolean?
+  quizScore  Float?
+  quizPassed Boolean?
 
-  startedAt     DateTime @default(now())
+  startedAt DateTime @default(now())
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([courseId, userId])
   @@index([courseId])
@@ -1451,43 +1451,43 @@ model Enrollment {
 // ===================================================================
 
 model Plan {
-  id              String           @id @default(uuid())
-  name            String
-  slug            String           @unique
-  plan            SubscriptionPlan
-  description     String?
+  id          String           @id @default(uuid())
+  name        String
+  slug        String           @unique
+  plan        SubscriptionPlan
+  description String?
 
   // Pricing
-  monthlyPrice    Float?
-  yearlyPrice     Float?
+  monthlyPrice Float?
+  yearlyPrice  Float?
 
   // Features
-  features        Json
-  maxUsers        Int?
-  maxClients      Int?
-  maxStorage      Float?           // GB
-  maxChecklists   Int?
-  maxInspections  Int?
+  features       Json
+  maxUsers       Int?
+  maxClients     Int?
+  maxStorage     Float? // GB
+  maxChecklists  Int?
+  maxInspections Int?
 
   // Config
-  trialDays       Int              @default(7)
-  isPublic        Boolean          @default(true)
-  isActive        Boolean          @default(true)
-  order           Int              @default(0)
-  highlighted     Boolean          @default(false)
+  trialDays   Int     @default(7)
+  isPublic    Boolean @default(true)
+  isActive    Boolean @default(true)
+  order       Int     @default(0)
+  highlighted Boolean @default(false)
 
   // Mercado Pago
   mercadoPagoPlanId String?
   // Stripe
-  stripePriceId    String?
-  stripeProductId  String?
+  stripePriceId     String?
+  stripeProductId   String?
 
   // Relations
-  subscriptions   Subscription[]
-  coupons         Coupon[]
+  subscriptions Subscription[]
+  coupons       Coupon[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([slug])
   @@index([plan])
@@ -1495,14 +1495,14 @@ model Plan {
 }
 
 model Subscription {
-  id                String             @id @default(uuid())
-  companyId         String
-  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  planId            String
-  plan              Plan               @relation(fields: [planId], references: [id])
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  planId    String
+  plan      Plan    @relation(fields: [planId], references: [id])
 
-  status            SubscriptionStatus @default(TRIALING)
-  billingCycle      BillingCycle       @default(MONTHLY)
+  status       SubscriptionStatus @default(TRIALING)
+  billingCycle BillingCycle       @default(MONTHLY)
 
   // Period
   currentPeriodStart DateTime?
@@ -1510,17 +1510,17 @@ model Subscription {
   trialEndsAt        DateTime?
 
   // Cancellation
-  cancelAtPeriodEnd  Boolean           @default(false)
+  cancelAtPeriodEnd  Boolean   @default(false)
   cancelledAt        DateTime?
   cancellationReason String?
 
   // Mercado Pago
-  mercadoPagoSubscriptionId  String?
-  mercadoPagoPreapprovalId   String?
-  mercadoPagoCardToken       String?
+  mercadoPagoSubscriptionId String?
+  mercadoPagoPreapprovalId  String?
+  mercadoPagoCardToken      String?
   // Stripe
-  stripeSubscriptionId       String?
-  stripeCustomerId           String?
+  stripeSubscriptionId      String?
+  stripeCustomerId          String?
 
   // Assentos extras — usuários além do incluído no plano (R$ 20/mês cada,
   // R$ 192/ano). seatsQuantity é o que está efetivamente cobrado no Stripe;
@@ -1535,16 +1535,16 @@ model Subscription {
   paymentMethodSnapshot Json?
 
   // Coupon
-  couponId          String?
-  coupon            Coupon?            @relation(fields: [couponId], references: [id])
+  couponId String?
+  coupon   Coupon? @relation(fields: [couponId], references: [id])
 
   // Relations
   payments             Payment[]
   invoices             Invoice[]
   affiliateConversions AffiliateConversion[]
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([companyId])
   @@index([companyId])
@@ -1554,27 +1554,27 @@ model Subscription {
 }
 
 model Coupon {
-  id              String     @id @default(uuid())
-  code            String     @unique
-  type            CouponType
-  value           Float      // percentage or fixed amount
-  maxUses         Int?
-  currentUses     Int        @default(0)
-  minPlanId       String?
-  minPlan         Plan?      @relation(fields: [minPlanId], references: [id])
-  validFrom       DateTime?
-  validUntil      DateTime?
-  isActive        Boolean    @default(true)
+  id             String     @id @default(uuid())
+  code           String     @unique
+  type           CouponType
+  value          Float // percentage or fixed amount
+  maxUses        Int?
+  currentUses    Int        @default(0)
+  minPlanId      String?
+  minPlan        Plan?      @relation(fields: [minPlanId], references: [id])
+  validFrom      DateTime?
+  validUntil     DateTime?
+  isActive       Boolean    @default(true)
   // ID do cupom criado no painel do Stripe (com duração configurável: once/repeating/forever).
   // Quando preenchido, o Stripe aplica o desconto via `discounts` — o preço NÃO é
   // descontado localmente (evita desconto duplo). Vazio → desconto embutido no price_data.
-  stripeCouponId  String?
+  stripeCouponId String?
 
   // Relations
-  subscriptions   Subscription[]
+  subscriptions Subscription[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([code])
   @@index([isActive])
@@ -1582,41 +1582,41 @@ model Coupon {
 }
 
 model Payment {
-  id                String        @id @default(uuid())
-  subscriptionId    String?
-  subscription      Subscription? @relation(fields: [subscriptionId], references: [id])
+  id             String        @id @default(uuid())
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
 
   // Empresa dona do pagamento — escopa o reuso de intents de checkout
   // (sem isso, empresas diferentes podem colidir em PENDING do mesmo plano)
-  companyId         String?
-  company           Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
-  amount            Float
-  currency          String        @default("BRL")
-  paymentMethod     PaymentMethod
+  amount        Float
+  currency      String        @default("BRL")
+  paymentMethod PaymentMethod
 
-  status            PaymentStatus @default(PENDING)
-  mercadoPagoPaymentId String?
-  mercadoPagoOrderId   String?
+  status                PaymentStatus @default(PENDING)
+  mercadoPagoPaymentId  String?
+  mercadoPagoOrderId    String?
   stripePaymentIntentId String?
   stripeSessionId       String?
 
   // Installments
-  installments      Int           @default(1)
+  installments Int @default(1)
 
-  paidAt            DateTime?
-  refundedAt        DateTime?
-  refundAmount      Float?
+  paidAt       DateTime?
+  refundedAt   DateTime?
+  refundAmount Float?
 
   // Payment details
-  paymentDetails    Json?
+  paymentDetails Json?
 
   // Invoice
-  invoiceId         String?
-  invoice           Invoice?      @relation(fields: [invoiceId], references: [id])
+  invoiceId String?
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id])
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([subscriptionId])
@@ -1625,42 +1625,42 @@ model Payment {
 }
 
 model Invoice {
-  id                String        @id @default(uuid())
-  companyId         String
-  company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  subscriptionId    String?
-  subscription      Subscription? @relation(fields: [subscriptionId], references: [id])
+  id             String        @id @default(uuid())
+  companyId      String
+  company        Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
 
-  number            String        @unique
-  amount            Float
-  dueDate           DateTime
-  paidAt            DateTime?
+  number  String    @unique
+  amount  Float
+  dueDate DateTime
+  paidAt  DateTime?
 
-  status            InvoiceStatus @default(PENDING)
+  status InvoiceStatus @default(PENDING)
 
-  pdfUrl            String?
-  xmlUrl            String?
+  pdfUrl           String?
+  xmlUrl           String?
   // Link de pagamento/hosted invoice do Stripe (abrir no navegador)
-  hostedInvoiceUrl  String?
+  hostedInvoiceUrl String?
   // ID da fatura no Stripe (para regularização/retentativa)
-  stripeInvoiceId   String?       @unique
+  stripeInvoiceId  String? @unique
   // Dados do meio de pagamento pendente (QR code PIX, linha digitável, link
   // do boleto...) preenchidos no invoice.created e renovados a cada tentativa
-  paymentDetails    Json?
+  paymentDetails   Json?
 
   // Composição transparente da fatura: plano + assentos extras (quantidade,
   // valor unitário e total), extraído das linhas do invoice no Stripe.
-  breakdown         Json?
+  breakdown Json?
 
   // Tax
-  taxAmount         Float?
-  discountAmount    Float?
+  taxAmount      Float?
+  discountAmount Float?
 
   // Relations
-  payments          Payment[]
+  payments Payment[]
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([subscriptionId])
@@ -1673,33 +1673,33 @@ model Invoice {
 // ===================================================================
 
 model Affiliate {
-  id              String          @id @default(uuid())
-  userId          String          @unique
-  user            User            @relation(fields: [userId], references: [id])
-  companyId       String?
+  id        String  @id @default(uuid())
+  userId    String  @unique
+  user      User    @relation(fields: [userId], references: [id])
+  companyId String?
 
-  code            String          @unique
-  link            String
+  code String @unique
+  link String
 
-  commissionRate  Float           @default(10) // percentage
-  balance         Float           @default(0)
-  totalEarned     Float           @default(0)
+  commissionRate Float @default(10) // percentage
+  balance        Float @default(0)
+  totalEarned    Float @default(0)
 
-  status          AffiliateStatus @default(PENDING)
+  status AffiliateStatus @default(PENDING)
 
   // Payment
-  pixKey          String?
-  bankName        String?
-  bankAgency      String?
-  bankAccount     String?
+  pixKey      String?
+  bankName    String?
+  bankAgency  String?
+  bankAccount String?
 
   // Relations
-  clicks          AffiliateClick[]
-  conversions     AffiliateConversion[]
-  payouts         AffiliatePayout[]
+  clicks      AffiliateClick[]
+  conversions AffiliateConversion[]
+  payouts     AffiliatePayout[]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([code])
   @@index([status])
@@ -1711,16 +1711,16 @@ model AffiliateClick {
   affiliateId String
   affiliate   Affiliate @relation(fields: [affiliateId], references: [id])
 
-  code        String
-  ip          String?
-  userAgent   String?
-  referrer    String?
-  source      String?
-  landedOn    String?
+  code      String
+  ip        String?
+  userAgent String?
+  referrer  String?
+  source    String?
+  landedOn  String?
 
-  conversions  AffiliateConversion[]
+  conversions AffiliateConversion[]
 
-  createdAt   DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   @@index([affiliateId])
   @@index([code])
@@ -1728,52 +1728,62 @@ model AffiliateClick {
 }
 
 model AffiliateConversion {
-  id              String    @id @default(uuid())
-  affiliateId     String
-  affiliate       Affiliate @relation(fields: [affiliateId], references: [id])
-  clickId         String?
-  click           AffiliateClick? @relation(fields: [clickId], references: [id])
+  id          String          @id @default(uuid())
+  affiliateId String
+  affiliate   Affiliate       @relation(fields: [affiliateId], references: [id])
+  clickId     String?
+  click       AffiliateClick? @relation(fields: [clickId], references: [id])
 
-  subscriptionId  String
-  subscription    Subscription @relation(fields: [subscriptionId], references: [id])
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
 
-  amount          Float
-  commission      Float
-  commissionRate  Float
+  amount         Float
+  commission     Float
+  commissionRate Float
 
-  status          String    @default("pending")
-  payoutId        String?
-  payout          AffiliatePayout? @relation(fields: [payoutId], references: [id])
+  status   String           @default("pending")
+  // pending = aguardando os 37 dias da 1ª cobrança; released = liberada
+  // (disponível p/ saque); paid = sacada; cancelled = bloqueada/cancelada
+  payoutId String?
+  payout   AffiliatePayout? @relation(fields: [payoutId], references: [id])
 
-  convertedAt     DateTime  @default(now())
+  convertedAt DateTime @default(now())
 
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  // Regra dos 37 dias: comissão só é liberada 37 dias após o 1º pagamento
+  // confirmado (cron diário), salvo cancelamento/reembolso/chargeback no período.
+  firstPaidAt     DateTime?
+  releaseDueAt    DateTime?
+  releasedAt      DateTime?
+  cancelledAt     DateTime?
+  cancelledReason String?
 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([affiliateId, subscriptionId])
   @@index([affiliateId])
   @@index([subscriptionId])
   @@index([status])
-  @@unique([affiliateId, subscriptionId])
 }
 
 model AffiliatePayout {
-  id          String     @id @default(uuid())
+  id          String    @id @default(uuid())
   affiliateId String
-  affiliate   Affiliate  @relation(fields: [affiliateId], references: [id])
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id])
 
-  amount      Float
-  pixKey      String
-  status      PayoutStatus @default(PENDING)
+  amount Float
+  pixKey String
+  status PayoutStatus @default(PENDING)
 
   paidAt      DateTime?
-  referenceId String?    // External payment reference
+  referenceId String? // External payment reference
   notes       String?
 
   // Relations
   conversions AffiliateConversion[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([affiliateId])
   @@index([status])
@@ -1787,13 +1797,13 @@ model AffiliatePayout {
 // (celular, desktop...). endpoint/keys vêm do browser na inscrição; as notificações
 // são enviadas com a chave privada VAPID do servidor (web-push).
 model PushSubscription {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // endpoint é o único identificador da inscrição no browser
-  endpoint  String   @unique
-  keys      Json     // { p256dh, auth } (base64url, padrão VAPID)
+  endpoint  String  @unique
+  keys      Json // { p256dh, auth } (base64url, padrão VAPID)
   userAgent String?
 
   createdAt DateTime @default(now())
@@ -1803,34 +1813,34 @@ model PushSubscription {
 }
 
 model Notification {
-  id          String              @id @default(uuid())
-  userId      String
-  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  companyId   String?
-  company     Company?            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  type        String
-  title       String
-  body        String
-  channel     NotificationChannel @default(EMAIL)
+  type    String
+  title   String
+  body    String
+  channel NotificationChannel @default(EMAIL)
 
   // Status per channel
-  emailSent     Boolean  @default(false)
-  pushSent      Boolean  @default(false)
-  whatsappSent  Boolean  @default(false)
+  emailSent    Boolean @default(false)
+  pushSent     Boolean @default(false)
+  whatsappSent Boolean @default(false)
 
-  read        Boolean   @default(false)
-  readAt      DateTime?
+  read   Boolean   @default(false)
+  readAt DateTime?
 
-  metadata    Json?
-  actionUrl   String?
+  metadata  Json?
+  actionUrl String?
 
   // Chave de idempotência por evento (ex.: "invoice.paid:in_123") — garante
   // que um mesmo acontecimento (reenvio de webhook, corrida) gere apenas UMA
   // notificação. NULL quando a notificação não é deduplicável.
-  dedupKey    String?   @unique
+  dedupKey String? @unique
 
-  createdAt   DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([read])
@@ -1841,16 +1851,16 @@ model Notification {
 // daysOffset é relativo ao vencimento: -3 = 3 dias antes, 0 = no dia,
 // +7 = 7 dias após. Cada regra liga/desliga os canais de envio.
 model BillingReminderRule {
-  id               String   @id @default(uuid())
-  eventType        String   @unique
-  label            String
-  daysOffset       Int
-  emailEnabled     Boolean  @default(true)
-  pushEnabled      Boolean  @default(false)
-  whatsappEnabled  Boolean  @default(false)
-  isActive         Boolean  @default(true)
+  id              String  @id @default(uuid())
+  eventType       String  @unique
+  label           String
+  daysOffset      Int
+  emailEnabled    Boolean @default(true)
+  pushEnabled     Boolean @default(false)
+  whatsappEnabled Boolean @default(false)
+  isActive        Boolean @default(true)
 
-  updatedAt        DateTime @updatedAt
+  updatedAt DateTime @updatedAt
 
   @@index([isActive])
 }
@@ -1860,13 +1870,13 @@ model EmailTemplate {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  name      String
-  subject   String
+  name        String
+  subject     String
   htmlContent String
-  variables String[] @default([])
-  category  String   @default("notification")
+  variables   String[] @default([])
+  category    String   @default("notification")
 
-  isSystem  Boolean  @default(false)
+  isSystem Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1880,23 +1890,23 @@ model EmailTemplate {
 // ===================================================================
 
 model AuditLog {
-  id          String   @id @default(uuid())
-  userId      String?
-  user        User?    @relation(fields: [userId], references: [id])
-  companyId   String?
-  company     Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  action      String
-  resource    String
-  resourceId  String?
+  action     String
+  resource   String
+  resourceId String?
 
-  changes     Json?    // { before, after } diff
-  metadata    Json?
+  changes  Json? // { before, after } diff
+  metadata Json?
 
-  ipAddress   String?
-  userAgent   String?
+  ipAddress String?
+  userAgent String?
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([companyId])
@@ -1906,8 +1916,8 @@ model AuditLog {
 }
 
 model SystemConfig {
-  id          String  @id @default(uuid())
-  key         String  @unique
+  id          String   @id @default(uuid())
+  key         String   @unique
   value       Json
   description String?
   updatedBy   String?
@@ -1924,25 +1934,25 @@ model NewsletterSubscriber {
 }
 
 model BlogPost {
-  id          String   @id @default(uuid())
-  title       String
-  slug        String   @unique
-  excerpt     String?
-  content     String   // HTML/Markdown
-  coverImage  String?
+  id         String  @id @default(uuid())
+  title      String
+  slug       String  @unique
+  excerpt    String?
+  content    String // HTML/Markdown
+  coverImage String?
 
-  author      String?
-  tags        String[] @default([])
-  category    String?
+  author   String?
+  tags     String[] @default([])
+  category String?
 
-  published   Boolean  @default(false)
+  published   Boolean   @default(false)
   publishedAt DateTime?
 
   seoTitle       String?
   seoDescription String?
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([slug])
   @@index([published])
@@ -1950,22 +1960,22 @@ model BlogPost {
 }
 
 model Banner {
-  id          String   @id @default(uuid())
-  title       String
-  subtitle    String?
-  imageUrl    String
-  linkUrl     String?
+  id       String  @id @default(uuid())
+  title    String
+  subtitle String?
+  imageUrl String
+  linkUrl  String?
 
-  position    String   @default("home_hero")
-  isActive    Boolean  @default(true)
+  position String  @default("home_hero")
+  isActive Boolean @default(true)
 
-  order       Int      @default(0)
+  order Int @default(0)
 
-  startsAt    DateTime?
-  endsAt      DateTime?
+  startsAt DateTime?
+  endsAt   DateTime?
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([position])
   @@index([isActive])
@@ -1987,22 +1997,22 @@ enum SheetShareRole {
 }
 
 model Sheet {
-  id              String      @id @default(uuid())
-  companyId       String
-  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId        String?
-  client          Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId  String?
+  client    Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   // Modelo
   templateId      String
-  templateVersion Int         @default(1)
+  templateVersion Int    @default(1)
   category        String
   name            String
 
   // Período de referência
-  referenceDate   DateTime
-  referenceEndAt  DateTime?
-  period          String      @default("daily") // daily | weekly | monthly | custom
+  referenceDate  DateTime
+  referenceEndAt DateTime?
+  period         String    @default("daily") // daily | weekly | monthly | custom
 
   // Identificação / responsáveis
   unitName        String?
@@ -2011,27 +2021,31 @@ model Sheet {
   verifiedByName  String?
 
   // Conteúdo estruturado do documento (seções, tabelas, células)
-  content         Json
-  meta            Json?
+  content Json
+  meta    Json?
 
   // Status / fluxo
-  status          SheetStatus @default(OPEN)
-  version         Int         @default(1)
-  /** Documento demonstrativo (SIMULAÇÃO): medições são exemplos gerados, nunca registros reais. */
-  demo            Boolean     @default(false)
-  /** Modo de geração: 'filled' (preenchido) ou 'blank' (em branco) — entram na chave de deduplicação. */
-  mode            String      @default("filled")
-  lockedAt        DateTime?
-  closedAt        DateTime?
+  status   SheetStatus @default(OPEN)
+  version  Int         @default(1)
+  /**
+   * Documento demonstrativo (SIMULAÇÃO): medições são exemplos gerados, nunca registros reais.
+   */
+  demo     Boolean     @default(false)
+  /**
+   * Modo de geração: 'filled' (preenchido) ou 'blank' (em branco) — entram na chave de deduplicação.
+   */
+  mode     String      @default("filled")
+  lockedAt DateTime?
+  closedAt DateTime?
 
-  createdById     String?
-  createdBy       User?       @relation("SheetCreator", fields: [createdById], references: [id])
+  createdById String?
+  createdBy   User?   @relation("SheetCreator", fields: [createdById], references: [id])
 
-  versions        SheetVersion[]
-  shares          SheetShare[]
+  versions SheetVersion[]
+  shares   SheetShare[]
 
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([companyId, templateId, referenceDate])
   @@index([companyId, status])
@@ -2041,9 +2055,9 @@ model Sheet {
 }
 
 model SheetVersion {
-  id          String   @id @default(uuid())
-  sheetId     String
-  sheet       Sheet    @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  id      String @id @default(uuid())
+  sheetId String
+  sheet   Sheet  @relation(fields: [sheetId], references: [id], onDelete: Cascade)
 
   version     Int
   content     Json
@@ -2051,16 +2065,16 @@ model SheetVersion {
   changes     String?
   createdById String?
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@unique([sheetId, version])
   @@index([sheetId])
 }
 
 model SheetShare {
-  id          String         @id @default(uuid())
-  sheetId     String
-  sheet       Sheet          @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  id      String @id @default(uuid())
+  sheetId String
+  sheet   Sheet  @relation(fields: [sheetId], references: [id], onDelete: Cascade)
 
   tokenHash   String         @unique
   role        SheetShareRole @default(VIEW)
@@ -2069,7 +2083,7 @@ model SheetShare {
   createdById String?
   createdBy   User?          @relation("SheetShareCreator", fields: [createdById], references: [id])
 
-  createdAt   DateTime       @default(now())
+  createdAt DateTime @default(now())
 
   @@index([sheetId])
   @@index([expiresAt])
@@ -2202,9 +2216,9 @@ model WaterGoal {
 }
 
 model WaterIntake {
-  id        String   @id @default(uuid())
+  id        String  @id @default(uuid())
   patientId String
-  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
   amountMl   Int
   consumedAt DateTime @default(now())
@@ -2213,9 +2227,9 @@ model WaterIntake {
 }
 
 model WeightEntry {
-  id        String   @id @default(uuid())
+  id        String  @id @default(uuid())
   patientId String
-  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
   weightKg   Float
   measuredAt DateTime @default(now())
@@ -2226,9 +2240,9 @@ model WeightEntry {
 
 // Registro de evolução do paciente (nota, medida, consulta etc.)
 model EvolutionEntry {
-  id        String   @id @default(uuid())
+  id        String  @id @default(uuid())
   patientId String
-  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
   type       String   @default("note") // note | measurement | appointment
   title      String?
@@ -2384,4 +2398,43 @@ model FeedbackStatusEvent {
   createdAt   DateTime        @default(now())
 
   @@index([feedbackId, createdAt])
+}
+
+// =====================================================================
+// LEIS — biblioteca profissional de legislação sanitária (aba LEIS)
+// Fontes oficiais (ANVISA, Ministério da Saúde, MAPA, DOU, Planalto).
+// NUNCA inventar leis/números/datas/links: oficialUrl/oficialPdfUrl
+// apontam para publicações oficiais verificadas; lastVerifiedAt registra
+// a última checagem (scripts/check-laws.mjs + PATCH admin /laws/:id).
+// Normas revogadas ficam marcadas com status 'revogada' e replacedById
+// aponta para a norma sucessora, quando existir.
+// =====================================================================
+model Law {
+  id              String    @id @default(uuid())
+  number          String // ex.: "RDC nº 216/2004" (normalizado para busca)
+  title           String // nome oficial completo
+  organ           String // ANVISA | Ministério da Saúde | MAPA | DOU ...
+  category        String // slug de uma das 8 categorias fixas (validadas no serviço)
+  publishDate     DateTime?
+  lastUpdateDate  DateTime?
+  status          String    @default("vigente") // vigente | alterada | revogada | parcialmente vigente
+  summary         String? // resumo institucional (não substitui o texto oficial)
+  objective       String?
+  keyRequirements Json? // array de strings (requisitos-chave)
+  applicability   String?
+  officialUrl     String? // página oficial do texto (verificada)
+  officialPdfUrl  String? // PDF oficial, quando disponível (verificado)
+  replacedById    String?
+  replacedBy      Law?      @relation("LawSuccession", fields: [replacedById], references: [id])
+  replacedLaws    Law[]     @relation("LawSuccession")
+  lastVerifiedAt  DateTime? // última verificação das URLs/status (fonte oficial)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([number, organ])
+  @@index([category])
+  @@index([organ])
+  @@index([status])
+  @@index([publishDate])
 }

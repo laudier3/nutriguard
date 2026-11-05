@@ -950,6 +950,20 @@ export const adminFeedbackApi = {
 };
 
 // ---------------------------------------------------------------------------
+// LEIS — biblioteca profissional de legislação sanitária (fontes oficiais)
+// ---------------------------------------------------------------------------
+export const lawsApi = {
+  list: (params?: any) => api.get('/laws', { params }),
+
+  meta: () => api.get('/laws/meta'),
+
+  getById: (id: string) => api.get(`/laws/${id}`),
+
+  /** Atualização administrativa (inclui marcar lastVerifiedAt). */
+  update: (id: string, data: any) => api.patch(`/laws/${id}`, data),
+};
+
+// ---------------------------------------------------------------------------
 // Aggregated export for convenience
 // ---------------------------------------------------------------------------
 export const apiServices = {
@@ -978,4 +992,5 @@ export const apiServices = {
   patients: patientsApi,
   feedback: feedbackApi,
   adminFeedback: adminFeedbackApi,
+  laws: lawsApi,
 };
