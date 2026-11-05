@@ -19,8 +19,20 @@ import { inspectionsApi } from '@/lib/api-services';
 
 interface QuestionState {
   questionId: string;
+  sectionId: string;
   value: any;
   answered: boolean;
+}
+
+/** Valor conta como respondido se não for vazio, lista vazia ou '[]'. */
+function isAnsweredValue(question: any, value: any): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') {
+    const t = value.trim();
+    if (t === '' || t === '[]') return false;
+  }
+  if (Array.isArray(value) && value.length === 0) return false;
+  return true;
 }
 
 export default function InspectionConductPage() {
@@ -44,9 +56,16 @@ export default function InspectionConductPage() {
     for (const section of sections) {
       for (const question of section.questions || []) {
         const existing = answerMap[question.id];
+        // Respostas Sim/Não podem vir como texto ('yes'/'no') ou booleano
+        const value = existing?.value ?? (
+          typeof existing?.booleanValue === 'boolean'
+            ? (existing.booleanValue ? 'yes' : 'no')
+            : (question.type === 'RATING' ? 0 : question.type === 'PHOTO' ? [] : '')
+        );
         map[question.id] = {
           questionId: question.id,
-          value: existing?.value ?? (question.type === 'RATING' ? 0 : question.type === 'PHOTO' ? [] : ''),
+          sectionId: section.id,
+          value,
           answered: !!existing,
         };
       }
@@ -65,10 +84,13 @@ export default function InspectionConductPage() {
       ...prev,
       [question.id]: {
         questionId: question.id,
+        sectionId,
         value: question.type === 'PHOTO'
           ? [...((prev[question.id]?.value) || []), value]
           : value,
-        answered: true,
+        // Múltipla escolha sem nenhuma alternativa marcada ([]) volta a
+        // contar como NÃO respondida — obrigatórias bloqueiam o envio.
+        answered: isAnsweredValue(question, value),
       },
     }));
   };
@@ -80,10 +102,16 @@ export default function InspectionConductPage() {
       .map((q: any) => answers[q.id])
       .filter(Boolean)
       .filter((a: QuestionState) => a.answered)
-      .map((a: QuestionState) => ({
-        questionId: a.questionId,
-        value: a.value,
-      }));
+      .map((a: QuestionState) => {
+        const question = section.questions.find((q: any) => q.id === a.questionId);
+        return {
+          questionId: a.questionId,
+          sectionId: a.sectionId,
+          value: a.value,
+          // Sim/Não também grava o booleano — score e relatório dependem dele
+          ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
+        };
+      });
 
     if (sectionAnswers.length === 0) return;
     try {
@@ -99,11 +127,11 @@ export default function InspectionConductPage() {
   };
 
   const handleFinish = async () => {
-    // Check required questions
+    // Check required questions (múltipla escolha vazia = não respondida)
     const missing: string[] = [];
     for (const sec of sections) {
       for (const q of sec.questions || []) {
-        if (q.required && !answers[q.id]?.answered) {
+        if (q.required && !isAnsweredValue(q, answers[q.id]?.value)) {
           missing.push(`"${q.text}"`);
         }
       }
@@ -116,12 +144,21 @@ export default function InspectionConductPage() {
     setSubmitting(true);
     try {
       // Submit all remaining answers
+      const questionById = new Map<string, any>();
+      for (const sec of sections) {
+        for (const q of sec.questions || []) questionById.set(q.id, q);
+      }
       const allAnswers = Object.values(answers)
         .filter((a) => a.answered)
-        .map((a) => ({
-          questionId: a.questionId,
-          value: a.value,
-        }));
+        .map((a) => {
+          const question = questionById.get(a.questionId);
+          return {
+            questionId: a.questionId,
+            sectionId: a.sectionId,
+            value: a.value,
+            ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
+          };
+        });
       if (allAnswers.length > 0) {
         await inspectionsApi.submitAnswers(id, { answers: allAnswers });
       }

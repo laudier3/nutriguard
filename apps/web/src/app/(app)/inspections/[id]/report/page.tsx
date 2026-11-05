@@ -7,13 +7,63 @@ import {
   ArrowLeft, FileText, Download, Share2, Printer, Shield,
   CheckCircle2, AlertTriangle, XCircle, QrCode, Loader2,
   Building2, MapPin, CalendarDays, User, Clock, AlertCircle,
-  RefreshCw, PenLine, Copy, X, Check, Mail, Link2,
+  RefreshCw, PenLine, Copy, X, Check, Mail, Link2, ListChecks,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { reportsApi, inspectionsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+
+// ── Answer rendering per question type ─────────────────────────────────────
+interface ReportQuestion {
+  id: string;
+  text?: string;
+  type?: string;
+}
+
+/** Sim/Não conforme: booleano OU texto 'yes' (formato gravado pelo app). */
+function answerIsConform(answer: any): boolean {
+  if (typeof answer?.booleanValue === 'boolean') return answer.booleanValue;
+  const v = String(answer?.value ?? '').trim().toLowerCase();
+  return ['yes', 'sim', 'true', '1', 'conforme'].includes(v);
+}
+
+/** Texto legível do resultado da resposta conforme o tipo da pergunta. */
+function formatAnswerResult(question: ReportQuestion | undefined, answer: any): string {
+  const type = question?.type ?? 'YES_NO';
+  const value = answer?.value;
+  switch (type) {
+    case 'YES_NO': {
+      const answered = typeof answer?.booleanValue === 'boolean' || String(value ?? '').trim() !== '';
+      if (!answered) return 'Não respondida';
+      return answerIsConform(answer) ? 'Conforme' : 'Não conforme';
+    }
+    case 'MULTIPLE_CHOICE': {
+      try {
+        const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+        if (Array.isArray(parsed)) {
+          return parsed.length ? parsed.join(' · ') : 'Nenhuma opção marcada';
+        }
+      } catch { /* valor não-JSON */ }
+      return value ? String(value) : 'Nenhuma opção marcada';
+    }
+    case 'SINGLE_CHOICE':
+      return value ? String(value) : 'Não respondida';
+    case 'NUMERIC':
+      return value !== '' && value != null ? `Valor: ${value}` : 'Não respondida';
+    case 'RATING': {
+      const n = Math.max(0, Math.min(5, Number(value) || 0));
+      return n > 0 ? `${'★'.repeat(n)}${'☆'.repeat(5 - n)}` : 'Não respondida';
+    }
+    case 'PHOTO':
+      return Array.isArray(value) && value.length ? `${value.length} foto(s) anexada(s)` : 'Nenhuma foto';
+    case 'FILE':
+      return value ? String(value) : 'Nenhum arquivo';
+    default:
+      return value ? String(value) : 'Não respondida';
+  }
+}
 
 // ── Share targets ──────────────────────────────────────────────────────────
 interface ShareTarget {
@@ -224,6 +274,14 @@ export default function InspectionReportPage() {
   const nonConformities = inspection.nonConformities || [];
   const actionPlans = inspection.actionPlans || [];
 
+  // Mapa pergunta → tipo/opções para renderizar cada resposta no formato certo
+  const questionById = new Map<string, ReportQuestion>();
+  for (const section of inspection.checklist?.sections || []) {
+    for (const q of section.questions || []) {
+      questionById.set(q.id, q);
+    }
+  }
+
   return (
     <>
       {/* Print styles */}
@@ -390,19 +448,36 @@ export default function InspectionReportPage() {
               {answers.length > 0 && (
                 <div className="mb-6">
                   <h3 className="text-sm font-bold text-foreground mb-3 pb-2 border-b">Itens Avaliados</h3>
-                  <div className="space-y-1">
-                    {answers.map((answer: any, idx: number) => (
-                      <div key={answer.id || idx} className="flex items-center gap-2 text-sm py-1">
-                        {answer.booleanValue ? (
-                          <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0" />
-                        ) : (
-                          <XCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-                        )}
-                        <span className={answer.booleanValue ? 'text-muted-foreground' : 'text-foreground font-medium'}>
-                          Questão {idx + 1}: {answer.booleanValue ? 'Conforme' : 'Não conforme'}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="space-y-2">
+                    {answers.map((answer: any, idx: number) => {
+                      const question = questionById.get(answer.questionId);
+                      const isYesNo = (question?.type ?? 'YES_NO') === 'YES_NO';
+                      const conform = answerIsConform(answer);
+                      return (
+                        <div key={answer.id || idx} className="flex items-start gap-2 text-sm py-1">
+                          <span className="text-xs font-bold text-muted-foreground mt-0.5 w-5 text-right flex-shrink-0">
+                            {idx + 1}.
+                          </span>
+                          {isYesNo ? (
+                            conform ? (
+                              <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
+                            ) : (
+                              <XCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
+                            )
+                          ) : (
+                            <ListChecks className="h-4 w-4 text-muted-foreground flex-shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className={isYesNo && !conform ? 'text-foreground font-medium' : 'text-foreground'}>
+                              {question?.text || 'Questão'}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatAnswerResult(question, answer)}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

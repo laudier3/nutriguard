@@ -33,16 +33,22 @@ interface Props {
 
 export function QuestionOptionsEditor({ options, onChange, disabled = false }: Props) {
   const [items, setItems] = useState<string[]>(() => optionsToStringList(options));
-  const lastSynced = useRef(options);
+  // Último CONTEÚDO de options vindo de fora já sincronizado. O pai pode
+  // recriar o array a cada render (`q.options || []`), então a comparação é
+  // por valor, não por identidade — comparar identidade apagaria o texto
+  // digitado a cada re-render.
+  const lastSynced = useRef<string[]>(optionsToStringList(options));
 
-  // Sincroniza apenas quando o valor vem de fora (carregamento do servidor /
-  // React Query) — edições locais (linha vazia sendo digitada) não são
-  // sobrescritas por re-render do pai.
+  // Sincroniza apenas quando o conteúdo vindo de fora mudou de fato
+  // (carregamento do servidor / React Query). Edições locais (linha vazia
+  // sendo digitada) não são sobrescritas por re-render do pai.
   useEffect(() => {
-    if (options !== lastSynced.current) {
-      lastSynced.current = options;
-      setItems(optionsToStringList(options));
-    }
+    const next = optionsToStringList(options);
+    const prev = lastSynced.current;
+    const changed = next.length !== prev.length || next.some((v, i) => v !== prev[i]);
+    if (!changed) return;
+    lastSynced.current = next;
+    setItems(next);
   }, [options]);
 
   const commit = (next: string[]) => {
@@ -80,6 +86,15 @@ export function QuestionOptionsEditor({ options, onChange, disabled = false }: P
                 setItems(next);
               }}
               onBlur={() => commit(items)}
+              onKeyDown={(e) => {
+                // Enter confirma a alternativa digitada (equivale ao blur,
+                // que nem sempre dispara — ex.: clicar em "Criar Checklist"
+                // logo após digitar).
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
             />
             <Button
               variant="ghost"

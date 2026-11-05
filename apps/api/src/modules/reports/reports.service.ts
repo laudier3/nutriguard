@@ -123,7 +123,7 @@ export class ReportsService {
       if (questionIds.length) {
         const questions = await this.prisma.checklistQuestion.findMany({
           where: { id: { in: questionIds } },
-          select: { id: true, text: true },
+          select: { id: true, text: true, type: true, options: true },
         });
         questionMap = Object.fromEntries(questions.map((q) => [q.id, q]));
       }
@@ -258,10 +258,10 @@ export class ReportsService {
       y += 7;
 
       const tableData = inspection.answers.map((answer: any) => {
-        const isConform = answer.booleanValue === true;
+        const question = questionMap[answer.questionId];
         return [
-          questionMap[answer.questionId]?.text || answer.questionId?.slice(0, 8) || '—',
-          isConform ? 'Conforme' : 'Não Conforme',
+          question?.text || answer.questionId?.slice(0, 8) || '—',
+          this.formatAnswerResult(question, answer),
           answer.notes || '',
         ];
       });
@@ -537,6 +537,54 @@ export class ReportsService {
   private formatDate(date: string | Date): string {
     const d = new Date(date);
     return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  /**
+   * Texto do resultado de uma resposta no PDF, respeitando o tipo da pergunta.
+   * Sim/Não vira Conforme/Não Conforme; múltipla/escolha única mostram as
+   * alternativas escolhidas; demais tipos mostram o valor bruto.
+   */
+  private formatAnswerResult(question: any, answer: any): string {
+    const type = question?.type ?? 'YES_NO';
+    const value = answer?.value;
+    const booleanValue = answer?.booleanValue;
+
+    const isConform = () => {
+      if (typeof booleanValue === 'boolean') return booleanValue;
+      return ['yes', 'sim', 'true', '1', 'conforme']
+        .includes(String(value ?? '').trim().toLowerCase());
+    };
+
+    switch (type) {
+      case 'YES_NO': {
+        const answered = typeof booleanValue === 'boolean' || String(value ?? '').trim() !== '';
+        if (!answered) return '—';
+        return isConform() ? 'Conforme' : 'Não Conforme';
+      }
+      case 'MULTIPLE_CHOICE': {
+        try {
+          const parsed = JSON.parse(String(value ?? ''));
+          if (Array.isArray(parsed)) return parsed.length ? parsed.join(', ') : '—';
+        } catch { /* valor não-JSON */ }
+        return value ? String(value) : '—';
+      }
+      case 'SINGLE_CHOICE':
+      case 'TEXT':
+      case 'NUMERIC':
+      case 'RATING':
+      case 'DATE':
+      case 'TIME':
+      case 'GPS':
+      case 'SIGNATURE':
+      case 'FILE':
+        return String(value || (answer?.numericValue ?? '—'));
+      case 'PHOTO':
+        return Array.isArray(answer?.photos) && answer.photos.length
+          ? `${answer.photos.length} foto(s)`
+          : '—';
+      default:
+        return value ? String(value) : '—';
+    }
   }
 
   private translateReportType(type: string): string {

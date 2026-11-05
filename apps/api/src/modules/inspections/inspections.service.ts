@@ -193,13 +193,37 @@ export class InspectionsService {
           totalWeight += question.weight;
           const answer = answers.find((a) => a.questionId === question.id);
           if (answer) {
-            if (answer.booleanValue === true) totalScore += question.weight;
-            else if (answer.numericValue !== null && question.maxValue !== null) {
+            // Sim/Não conforma com booleano OU com texto 'yes' (formato legado do app)
+            if (
+              answer.booleanValue === true ||
+              ['yes', 'sim', 'true', '1', 'conforme'].includes(String(answer.value ?? '').trim().toLowerCase())
+            ) {
+              totalScore += question.weight;
+            } else if (answer.numericValue !== null && question.maxValue !== null) {
               // Weighted numeric: (value / max) * weight
               totalScore += (answer.numericValue! / question.maxValue) * question.weight;
             }
           }
         }
+      }
+
+      // Validação: pergunta obrigatória de múltipla/escolha única sem resposta
+      // válida impede a conclusão da inspeção (mesmo critério do formulário).
+      const missingChoice: string[] = [];
+      for (const section of inspection.checklist.sections) {
+        for (const question of section.questions) {
+          if (!question.required) continue;
+          if (question.type !== 'MULTIPLE_CHOICE' && question.type !== 'SINGLE_CHOICE') continue;
+          const answer = answers.find((a) => a.questionId === question.id);
+          if (!this.hasChoiceValue(answer)) {
+            missingChoice.push(question.text);
+          }
+        }
+      }
+      if (missingChoice.length > 0) {
+        throw new BadRequestException(
+          `Pergunta(s) obrigatória(s) de múltipla escolha sem resposta: ${missingChoice.map((t) => `"${t}"`).join(', ')}`,
+        );
       }
     }
 
@@ -233,6 +257,32 @@ export class InspectionsService {
   // ANSWERS
   // ===================================================================
 
+  /**
+   * Respostas Sim/Não chegam tanto como booleano quanto como texto
+   * ('yes'/'no' — formato do app). Normaliza para booleanValue para que
+   * score e relatório leiam a resposta independentemente do formato.
+   */
+  private normalizeBooleanValue(booleanValue: any, value: any): boolean | undefined {
+    if (typeof booleanValue === 'boolean') return booleanValue;
+    const v = String(value ?? '').trim().toLowerCase();
+    if (['yes', 'sim', 'true', '1', 'conforme'].includes(v)) return true;
+    if (['no', 'nao', 'não', 'false', '0', 'nao_conforme', 'não_conforme'].includes(v)) return false;
+    return undefined;
+  }
+
+  /** Pergunta de múltipla/escolha única conta como respondida se o valor
+   *  não for vazio (inclui JSON de lista vazia '[]'). */
+  private hasChoiceValue(answer: { value?: string | null } | null | undefined): boolean {
+    if (!answer) return false;
+    const v = (answer.value ?? '').trim();
+    if (!v || v === '[]') return false;
+    try {
+      const parsed = JSON.parse(v);
+      if (Array.isArray(parsed) && parsed.length === 0) return false;
+    } catch { /* valor simples (escolha única) */ }
+    return true;
+  }
+
   async submitAnswers(id: string, companyId: string, userId: string, dto: SubmitAnswersDto) {
     const inspection = await this.findById(id, companyId);
     if (inspection.status !== 'IN_PROGRESS') {
@@ -255,7 +305,7 @@ export class InspectionsService {
             sectionId: ans.sectionId,
             value: ans.value,
             numericValue: ans.numericValue,
-            booleanValue: ans.booleanValue,
+            booleanValue: this.normalizeBooleanValue(ans.booleanValue, ans.value),
             notes: ans.notes,
             photos: ans.photos || [],
             gpsLat: ans.gpsLat,
@@ -267,7 +317,7 @@ export class InspectionsService {
           update: {
             value: ans.value,
             numericValue: ans.numericValue,
-            booleanValue: ans.booleanValue,
+            booleanValue: this.normalizeBooleanValue(ans.booleanValue, ans.value),
             notes: ans.notes,
             photos: ans.photos || [],
             gpsLat: ans.gpsLat,
