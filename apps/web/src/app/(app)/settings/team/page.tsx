@@ -8,7 +8,7 @@ import { z } from 'zod';
 import {
   Users, MoreVertical, Pencil, Power, PowerOff,
   Loader2, AlertCircle, RefreshCw, UserPlus, Shield, Mail,
-  MailPlus, KeyRound, Lock, Unlock,
+  MailPlus, KeyRound, Lock, Unlock, TriangleAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
@@ -25,9 +25,23 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { cn, getInitials } from '@/lib/utils';
-import { usersApi } from '@/lib/api-services';
+import { paymentsApi, usersApi } from '@/lib/api-services';
 import { useAuth } from '@/stores/auth-store';
 import { toast } from 'sonner';
+
+// Resumo de assentos (GET /payments/seats) — usado só para o aviso de cobrança extra
+interface SeatSummary {
+  included: number | null;
+  activeUsers: number;
+  extraUsers: number;
+  billedSeats: number;
+  pendingSeats: number;
+  hasActiveSubscription: boolean;
+  pricing: {
+    monthlyUnit: number;
+    yearlyUnit: number;
+  };
+}
 
 interface Member {
   id: string;
@@ -195,6 +209,21 @@ export default function TeamSettingsPage() {
   const [editPerms, setEditPerms] = useState<PermState>({});
   const [toggling, setToggling] = useState<Member | null>(null);
   const [toggleLoading, setToggleLoading] = useState(false);
+  const [seatSummary, setSeatSummary] = useState<SeatSummary | null>(null);
+
+  const fetchSeatSummary = useCallback(async () => {
+    try {
+      const { data } = await paymentsApi.getSeats();
+      setSeatSummary(data);
+    } catch {
+      // Falha ao carregar assentos não deve impedir o convite — só esconde o aviso
+      setSeatSummary(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSeatSummary();
+  }, [fetchSeatSummary]);
 
   const fetchMembers = useCallback(async () => {
     setIsLoading(true);
@@ -429,7 +458,13 @@ export default function TeamSettingsPage() {
       )}
 
       {/* Dialog de convite */}
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+      <Dialog
+        open={inviteOpen}
+        onOpenChange={(open) => {
+          setInviteOpen(open);
+          if (open) fetchSeatSummary();
+        }}
+      >
         <DialogContent className="sm:max-w-[480px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -460,6 +495,37 @@ export default function TeamSettingsPage() {
               <KeyRound className="h-4 w-4 mr-2" /> Senha inicial
             </Button>
           </div>
+
+          {/* Aviso de cobrança extra: plano sem assentos disponíveis */}
+          {seatSummary?.hasActiveSubscription &&
+            typeof seatSummary.included === 'number' &&
+            seatSummary.included >= 0 &&
+            seatSummary.activeUsers >= seatSummary.included && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300 flex items-start gap-2"
+              >
+                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>
+                  Seu plano inclui <strong>{seatSummary.included}</strong> usuário(s) e todos os
+                  assentos estão em uso. Este novo membro será cobrado como{' '}
+                  <strong>
+                    assento extra de{' '}
+                    {seatSummary.pricing.monthlyUnit.toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: 'BRL',
+                    })}
+                    /mês por usuário
+                  </strong>{' '}
+                  (
+                  {seatSummary.pricing.yearlyUnit.toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL',
+                  })}
+                  /ano no ciclo anual), lançado na próxima fatura.
+                </span>
+              </div>
+            )}
 
           {inviteMode === 'email' ? (
             <form onSubmit={inviteEmailForm.handleSubmit(handleInviteByEmail)} className="space-y-4">

@@ -175,11 +175,18 @@ export class StripeService {
       description: 'Cobrança recorrente por usuário extra além do incluído no plano.',
       metadata: { kind: 'seat' },
     });
+    // nickname torna a linha da fatura do Stripe explícita:
+    // "1 × Assento extra — R$ 20,00 por usuário/mês" em vez de um nome genérico.
+    const priceLabel = (unitAmountCents / 100).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
+    });
     const price = await this.stripe.prices.create({
       product: product.id,
       currency: 'brl',
       unit_amount: unitAmountCents,
       recurring: { interval },
+      nickname: `Assento extra — ${priceLabel} por usuário/${interval === 'year' ? 'ano' : 'mês'}`,
       metadata: { kind: 'seat' },
     });
     this.logger.log(`Seat price created: ${price.id} (${interval})`);
