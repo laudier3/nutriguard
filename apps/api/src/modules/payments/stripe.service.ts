@@ -197,17 +197,21 @@ export class StripeService {
    * Substitui a lista de itens da subscription (Stripe trata `items` como a
    * lista completa). Proration garante que a mudança de assentos cobre apenas
    * o delta; a idempotency key evita cobrança duplicada em retries.
+   * `prorationBehavior: 'none'` reduz a quantidade SEM crédito imediato — a
+   * fatura atual mantém o valor e a próxima fatura já nasce com a quantidade
+   * menor (usado quando o assento não se qualifica para estorno na regra de 24h).
    */
   async updateSubscriptionItems(
     stripeSubscriptionId: string,
     items: Stripe.SubscriptionUpdateParams.Item[],
     idempotencyKey: string,
+    prorationBehavior: 'create_prorations' | 'none' = 'create_prorations',
   ) {
     return this.stripe.subscriptions.update(
       stripeSubscriptionId,
       {
         items,
-        proration_behavior: 'create_prorations',
+        proration_behavior: prorationBehavior,
       },
       { idempotencyKey },
     );

@@ -317,7 +317,7 @@ export class UsersService {
     status?: string;
     permissions?: { allow?: string[]; deny?: string[] };
   }) {
-    await this.findById(id, companyId);
+    const existing = await this.findById(id, companyId);
 
     const updated = await this.prisma.user.update({
       where: { id },
@@ -344,17 +344,50 @@ export class UsersService {
       },
     });
 
-    // Desativação libera o slot de assento (a cobrança é rebaixada no Stripe).
     // Reativação volta a ocupar o slot (a cobrança sobe automaticamente).
     // Suspensão mantém o slot cobrado (o assento continua reservado).
-    if (data.status === 'INACTIVE' || data.status === 'ACTIVE') {
+    // Desativação segue a regra de 24h: só estorna o assento quando o membro
+    // foi criado há menos de 24h E não registrou alterações no sistema; caso
+    // contrário o valor permanece válido na fatura atual e a redução vale a
+    // partir da próxima fatura.
+    let seatSync: { prorated: boolean } | undefined;
+    if (data.status === 'ACTIVE') {
       try {
         await this.payments.syncSeatQuantity(companyId);
       } catch (err: any) {
         this.logger.warn(`Assento não sincronizado no Stripe: ${err?.message}`);
       }
+    } else if (data.status === 'INACTIVE') {
+      const qualifies = await this.seatRemovalQualifiesForCredit(existing);
+      seatSync = { prorated: qualifies };
+      try {
+        await this.payments.syncSeatQuantity(companyId, undefined, {
+          prorationBehavior: qualifies ? 'create_prorations' : 'none',
+        });
+      } catch (err: any) {
+        this.logger.warn(`Assento não sincronizado no Stripe: ${err?.message}`);
+      }
     }
-    return updated;
+    return { ...updated, ...(seatSync ? { seatSync } : {}) };
+  }
+
+  /**
+   * Regra de 24h da liberação de assento: o estorno da cobrança só acontece
+   * quando o membro foi criado há menos de 24h E não registrou nenhuma
+   * alteração no sistema (AuditLog com ação que não seja login/logout).
+   * Passou de 24h ou houve atividade → o valor permanece válido na fatura.
+   */
+  private async seatRemovalQualifiesForCredit(user: {
+    id: string;
+    createdAt?: Date | null;
+  }): Promise<boolean> {
+    const created = user.createdAt?.getTime() ?? 0;
+    if (Date.now() - created > 24 * 60 * 60 * 1000) return false;
+    const activity = await this.prisma.auditLog.findFirst({
+      where: { userId: user.id, action: { notIn: ['auth.login', 'auth.logout'] } },
+      select: { id: true },
+    });
+    return !activity;
   }
 
   async delete(id: string, companyId: string) {
@@ -366,10 +399,15 @@ export class UsersService {
       data: { status: 'INACTIVE' },
     });
 
-    // Libera o slot e rebaixa a cobrança de assentos (com reversão em caso
-    // de falha para não cobrar por assento que voltou a existir).
+    // Regra de 24h: estorna o assento apenas se o membro foi criado há menos
+    // de 24h e não registrou alterações; caso contrário o valor permanece na
+    // fatura atual e a redução passa a valer na próxima fatura. Falha do
+    // Stripe reverte o status para não cobrar por assento que voltou a existir.
+    const qualifies = await this.seatRemovalQualifiesForCredit(existing);
     try {
-      await this.payments.syncSeatQuantity(companyId);
+      await this.payments.syncSeatQuantity(companyId, undefined, {
+        prorationBehavior: qualifies ? 'create_prorations' : 'none',
+      });
     } catch (err) {
       await this.prisma.user.update({
         where: { id },
@@ -378,6 +416,9 @@ export class UsersService {
       throw err;
     }
 
-    return { message: 'Usuário desativado com sucesso' };
+    return {
+      message: 'Usuário desativado com sucesso',
+      seatSync: { prorated: qualifies },
+    };
   }
 }

@@ -2096,17 +2096,25 @@ export class PaymentsService {
   }
 
   /** Reconciliação manual da cobrança de assentos com o uso real. */
-  async syncSeatQuantity(companyId: string, target?: number) {
+  async syncSeatQuantity(
+    companyId: string,
+    target?: number,
+    options?: { prorationBehavior?: 'create_prorations' | 'none' },
+  ) {
     const previous = this.seatSyncQueues.get(companyId) ?? Promise.resolve();
     const run = previous
       .catch(() => undefined)
-      .then(() => this.performSeatSync(companyId, target));
+      .then(() => this.performSeatSync(companyId, target, options));
     // A fila guarda uma promise que nunca rejeita; o resultado real segue no `run`
     this.seatSyncQueues.set(companyId, run.catch(() => undefined));
     return run;
   }
 
-  private async performSeatSync(companyId: string, target?: number) {
+  private async performSeatSync(
+    companyId: string,
+    target?: number,
+    options?: { prorationBehavior?: 'create_prorations' | 'none' },
+  ) {
     const sub = await this.prisma.subscription.findFirst({
       where: { companyId },
       include: { plan: true },
@@ -2165,10 +2173,14 @@ export class PaymentsService {
     try {
       // Idempotency key determinística: retry com o mesmo alvo não duplica
       // cobrança no Stripe; proration cobre apenas o delta (aumento ou crédito).
+      // O sufixo now/next distingue estorno imediato de redução só na próxima
+      // fatura (regra de 24h dos assentos).
+      const prorationBehavior = options?.prorationBehavior ?? 'create_prorations';
       await this.stripeService.updateSubscriptionItems(
         sub.stripeSubscriptionId,
         items,
-        `seat-sync-${sub.id}-${desired}`,
+        `seat-sync-${sub.id}-${desired}-${prorationBehavior === 'none' ? 'next' : 'now'}`,
+        prorationBehavior,
       );
     } catch (err: any) {
       this.logger.error(

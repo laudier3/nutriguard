@@ -67,6 +67,7 @@ describe('UsersService — assentos e convites', () => {
             },
             subscription: { findFirst: jest.fn().mockResolvedValue(noSub) },
             company: { findUnique: jest.fn().mockResolvedValue({ name: 'Empresa X' }) },
+            auditLog: { findFirst: jest.fn().mockResolvedValue(null) },
           },
         },
         { provide: PaymentsService, useValue: { syncSeatQuantity: jest.fn().mockResolvedValue({ changed: false }) } },
@@ -295,16 +296,51 @@ describe('UsersService — assentos e convites', () => {
     expect(result.name).toBe('Ana Souza'); // conta ativada (status ACTIVE no update acima)
   });
 
-  // ── update/delete: liberação de assento ───────────────────────────
+  // ── update/delete: liberação de assento (regra de 24h) ─────────────
 
-  it('desativação (INACTIVE) libera o assento; falha do Stripe não derruba a operação', async () => {
-    prisma.user.findFirst.mockResolvedValue({ id: 'u-1', companyId: 'company-1' });
+  it('desativação (INACTIVE) com membro recente e sem atividade estorna o assento; falha do Stripe não derruba a operação', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'u-1', companyId: 'company-1', status: 'ACTIVE', createdAt: new Date(),
+    });
     payments.syncSeatQuantity.mockRejectedValueOnce(new Error('stripe down'));
 
     const result = await service.update('u-1', 'company-1', { status: 'INACTIVE' });
 
-    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1');
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1', undefined, {
+      prorationBehavior: 'create_prorations',
+    });
     expect(result.status).toBe('INACTIVE'); // loga warn e segue
+    expect(result.seatSync).toEqual({ prorated: true });
+  });
+
+  it('desativação de membro criado há mais de 24h mantém o valor na fatura atual (proration none)', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'u-1',
+      companyId: 'company-1',
+      status: 'ACTIVE',
+      createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+
+    const result = await service.update('u-1', 'company-1', { status: 'INACTIVE' });
+
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1', undefined, {
+      prorationBehavior: 'none',
+    });
+    expect(result.seatSync).toEqual({ prorated: false });
+  });
+
+  it('desativação de membro recente mas com atividade registrada mantém o valor na fatura', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'u-1', companyId: 'company-1', status: 'ACTIVE', createdAt: new Date(),
+    });
+    prisma.auditLog.findFirst.mockResolvedValue({ id: 'log-1' });
+
+    const result = await service.update('u-1', 'company-1', { status: 'INACTIVE' });
+
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1', undefined, {
+      prorationBehavior: 'none',
+    });
+    expect(result.seatSync).toEqual({ prorated: false });
   });
 
   it('reativação (ACTIVE) volta a ocupar o slot e sincroniza o assento', async () => {
@@ -317,7 +353,9 @@ describe('UsersService — assentos e convites', () => {
   });
 
   it('delete: falha do Stripe reverte o status e propaga o erro', async () => {
-    prisma.user.findFirst.mockResolvedValue({ id: 'u-1', companyId: 'company-1', status: 'ACTIVE' });
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'u-1', companyId: 'company-1', status: 'ACTIVE', createdAt: new Date(),
+    });
     payments.syncSeatQuantity.mockRejectedValueOnce(new Error('stripe down'));
 
     await expect(service.delete('u-1', 'company-1')).rejects.toThrow('stripe down');
@@ -326,12 +364,33 @@ describe('UsersService — assentos e convites', () => {
     expect(updateCalls).toEqual(['INACTIVE', 'ACTIVE']); // soft-delete → reversão
   });
 
-  it('delete: sucesso mantém INACTIVE e libera o assento', async () => {
-    prisma.user.findFirst.mockResolvedValue({ id: 'u-1', companyId: 'company-1', status: 'ACTIVE' });
+  it('delete: sucesso mantém INACTIVE; membro recente estorna o assento', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'u-1', companyId: 'company-1', status: 'ACTIVE', createdAt: new Date(),
+    });
 
     const result = await service.delete('u-1', 'company-1');
 
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u-1' }, data: { status: 'INACTIVE' } });
-    expect(result).toEqual({ message: 'Usuário desativado com sucesso' });
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1', undefined, {
+      prorationBehavior: 'create_prorations',
+    });
+    expect(result).toEqual({ message: 'Usuário desativado com sucesso', seatSync: { prorated: true } });
+  });
+
+  it('delete: membro com mais de 24h mantém o valor na fatura atual', async () => {
+    prisma.user.findFirst.mockResolvedValue({
+      id: 'u-1',
+      companyId: 'company-1',
+      status: 'ACTIVE',
+      createdAt: new Date(Date.now() - 30 * 60 * 60 * 1000),
+    });
+
+    const result = await service.delete('u-1', 'company-1');
+
+    expect(payments.syncSeatQuantity).toHaveBeenCalledWith('company-1', undefined, {
+      prorationBehavior: 'none',
+    });
+    expect(result).toEqual({ message: 'Usuário desativado com sucesso', seatSync: { prorated: false } });
   });
 });

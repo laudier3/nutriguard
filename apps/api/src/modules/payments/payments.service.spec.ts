@@ -655,7 +655,8 @@ describe('PaymentsService — webhooks', () => {
       expect(stripe.updateSubscriptionItems).toHaveBeenCalledWith(
         'sub_stripe_1',
         [{ id: 'item-main', quantity: 1 }, { price: 'price_seat_1', quantity: 1 }],
-        'seat-sync-sub-1-1',
+        'seat-sync-sub-1-1-now',
+        'create_prorations',
       );
       expect(prisma.subscription.update).toHaveBeenCalledWith({
         where: { id: 'sub-1' },
@@ -688,7 +689,8 @@ describe('PaymentsService — webhooks', () => {
       expect(stripe.updateSubscriptionItems).toHaveBeenCalledWith(
         'sub_stripe_1',
         [{ id: 'item-main', quantity: 1 }],
-        'seat-sync-sub-1-0',
+        'seat-sync-sub-1-0-now',
+        'create_prorations',
       );
       expect(prisma.subscription.update).toHaveBeenCalledWith({
         where: { id: 'sub-1' },
@@ -774,7 +776,8 @@ describe('PaymentsService — webhooks', () => {
       expect(stripe.updateSubscriptionItems).toHaveBeenCalledWith(
         'sub_stripe_1',
         [{ price: 'price_seat_year', quantity: 3 }],
-        'seat-sync-sub-1-3',
+        'seat-sync-sub-1-3-now',
+        'create_prorations',
       );
       expect(prisma.subscription.update).toHaveBeenCalledWith({
         where: { id: 'sub-1' },

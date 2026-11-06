@@ -305,11 +305,22 @@ export default function TeamSettingsPage() {
   const handleEdit = async (values: EditForm) => {
     if (!editing) return;
     try {
-      await usersApi.update(editing.id, {
+      const res = await usersApi.update(editing.id, {
         ...values,
         permissions: permsToApi(editPerms),
       });
-      toast.success('Membro atualizado com sucesso!');
+      const wasDeactivated = editing.status !== 'INACTIVE' && values.status === 'INACTIVE';
+      const seatSync = res?.data?.seatSync;
+      if (wasDeactivated && seatSync) {
+        toast.success(
+          seatSync.prorated
+            ? 'Membro desativado. Assento estornado da fatura (crédito proporcional).'
+            : 'Membro desativado. A cobrança do assento permanece válida na fatura atual e sai a partir da próxima.',
+          { duration: 7000 },
+        );
+      } else {
+        toast.success('Membro atualizado com sucesso!');
+      }
       setEditing(null);
       fetchMembers();
     } catch (err: any) {
@@ -322,8 +333,20 @@ export default function TeamSettingsPage() {
     setToggleLoading(true);
     const newStatus = toggling.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
     try {
-      await usersApi.update(toggling.id, { status: newStatus });
-      toast.success(newStatus === 'ACTIVE' ? 'Membro ativado!' : 'Membro desativado.');
+      const res = await usersApi.update(toggling.id, { status: newStatus });
+      if (newStatus === 'ACTIVE') {
+        toast.success('Membro ativado!');
+      } else {
+        const seatSync = res?.data?.seatSync;
+        toast.success(
+          seatSync
+            ? seatSync.prorated
+              ? 'Membro desativado. Assento estornado da fatura (crédito proporcional).'
+              : 'Membro desativado. A cobrança do assento permanece válida na fatura atual e sai a partir da próxima.'
+            : 'Membro desativado.',
+          { duration: 7000 },
+        );
+      }
       setToggling(null);
       fetchMembers();
     } catch (err: any) {
