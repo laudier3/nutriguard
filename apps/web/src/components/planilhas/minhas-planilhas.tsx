@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { PdfPreview } from './pdf-preview';
 
 interface PlanilhaSalva {
   key: string;
@@ -136,6 +137,7 @@ export function MinhasPlanilhas() {
   // ── Visualização ──
   const [visualizando, setVisualizando] = useState<{ key: string; nome: string; formato: string } | null>(null);
   const [urlPreview, setUrlPreview] = useState<string | null>(null);
+  const [pdfBuffer, setPdfBuffer] = useState<ArrayBuffer | null>(null);
   const [gradePreview, setGradePreview] = useState<Grade[]>([]);
   const [abaPreview, setAbaPreview] = useState(0);
   const [carregandoPreview, setCarregandoPreview] = useState(false);
@@ -264,6 +266,7 @@ export function MinhasPlanilhas() {
   const abrirVisualizacao = async (item: PlanilhaSalva) => {
     setVisualizando({ key: item.key, nome: item.nome, formato: item.formato });
     setCarregandoPreview(true);
+    setPdfBuffer(null);
     try {
       const response = await fetchComAuth(`/api/excel?key=${encodeURIComponent(item.key)}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('access_token') || ''}` },
@@ -276,7 +279,10 @@ export function MinhasPlanilhas() {
 
       if (item.formato === 'pdf') {
         const blob = await response.blob();
+        // O canvas (pdf.js) é a prévia confiável; o blob fica para o
+        // botão "Abrir em nova aba".
         setUrlPreview(window.URL.createObjectURL(blob));
+        setPdfBuffer(await blob.arrayBuffer());
       } else if (item.formato === 'xlsx') {
         const arrayBuffer = await response.arrayBuffer();
         const mod: any = await import('exceljs');
@@ -302,6 +308,7 @@ export function MinhasPlanilhas() {
     if (urlPreview) window.URL.revokeObjectURL(urlPreview);
     setVisualizando(null);
     setUrlPreview(null);
+    setPdfBuffer(null);
     setGradePreview([]);
     setAbaPreview(0);
   };
@@ -530,12 +537,10 @@ export function MinhasPlanilhas() {
 
             {carregandoPreview ? (
               <p className="p-6 text-sm text-gray-500">A carregar a planilha...</p>
-            ) : urlPreview ? (
-              <iframe
-                title={`Prévia de ${visualizando.nome}`}
-                src={urlPreview}
-                className="w-full flex-1 min-h-[60vh] rounded-b-xl bg-gray-100"
-              />
+            ) : pdfBuffer ? (
+              <div className="h-[min(62vh,calc(92vh_-_90px))] flex flex-col rounded-b-xl overflow-hidden">
+                <PdfPreview data={pdfBuffer} />
+              </div>
             ) : (
               <div className="flex-1 overflow-auto p-3 sm:p-4">
                 {gradePreview.length > 1 && (
