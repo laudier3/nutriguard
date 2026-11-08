@@ -36,12 +36,14 @@ export default function NewReportPage() {
     if (!title.trim()) return;
     setSubmitting(true);
     try {
-      await reportsApi.create({
+      const { data: report } = await reportsApi.create({
         title,
         type,
         inspectionId: selectedInspection || undefined,
       });
-      router.push('/reports');
+      // Vai direto para a edição: o usuário pode inserir imagens no
+      // conteúdo e salvar em seguida.
+      router.push(`/reports/${report.id}/edit`);
     } catch (err: any) {
       alert('Erro ao criar relatório: ' + (err?.response?.data?.message || err?.message));
     } finally {

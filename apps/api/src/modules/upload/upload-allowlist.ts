@@ -189,3 +189,48 @@ export function assertAllowedFile(mimeType: string, filename: string, buffer?: B
     }
   }
 }
+
+// ===================================================================
+// Imagens de relatório (JPG/JPEG, PNG e WEBP apenas)
+//
+// A validação combina mime + extensão + assinatura mágica do conteúdo
+// (nunca confiar só no navegador). SVG e outros formatos ativos ficam
+// de fora mesmo com mime "image/..." declarado pelo cliente.
+// ===================================================================
+
+export const REPORT_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+export function isAllowedReportImage(mimeType?: string | null): boolean {
+  return (REPORT_IMAGE_MIME_TYPES as readonly string[]).includes(normalizeMimeType(mimeType));
+}
+
+export function assertAllowedReportImage(
+  mimeType: string,
+  filename: string,
+  buffer?: Buffer,
+): void {
+  const base = normalizeMimeType(mimeType);
+  if (!isAllowedReportImage(base)) {
+    throw new BadRequestException(
+      `Formato de imagem não permitido: ${base || 'desconhecido'}. ` +
+        'Envie imagens JPG/JPEG, PNG ou WEBP.',
+    );
+  }
+
+  const ext = extractExtension(filename);
+  if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+    throw new BadRequestException(
+      `Extensão de imagem não permitida: ${ext ? `.${ext}` : '(sem extensão)'}. ` +
+        'Envie imagens .jpg, .jpeg, .png ou .webp.',
+    );
+  }
+
+  if (buffer) {
+    const signature = SIGNATURES.find((s) => s.mime === base);
+    if (!signature || !signature.match(buffer)) {
+      throw new BadRequestException(
+        `O conteúdo do arquivo não corresponde ao tipo declarado (${base}). Arquivo recusado.`,
+      );
+    }
+  }
+}

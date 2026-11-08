@@ -291,7 +291,7 @@ export class PlanLimitsService {
   private async getStorageUsedInternal(companyId: string): Promise<number> {
     try {
       // Sum size from all file-related models
-      const [clientFiles, attachments] = await Promise.all([
+      const [clientFiles, attachments, reportImages] = await Promise.all([
         this.prisma.clientFile.aggregate({
           where: { client: { companyId } },
           _sum: { size: true },
@@ -300,8 +300,16 @@ export class PlanLimitsService {
           where: { inspection: { companyId } },
           _sum: { size: true },
         }),
+        this.prisma.reportImage.aggregate({
+          where: { companyId },
+          _sum: { size: true },
+        }),
       ]);
-      return (clientFiles._sum.size || 0) + (attachments._sum.size || 0);
+      return (
+        (clientFiles._sum.size || 0) +
+        (attachments._sum.size || 0) +
+        (reportImages._sum.size || 0)
+      );
     } catch {
       return 0;
     }

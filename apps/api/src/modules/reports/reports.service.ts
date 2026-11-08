@@ -1,9 +1,11 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaClient, ReportType } from '@prisma/client';
 import * as QRCode from 'qrcode';
 import { v4 as uuid } from 'uuid';
 import { UploadService } from '../upload/upload.service';
 import { ConfigService } from '../../config/config.service';
+import { ReportsImagesService } from './reports-images.service';
+import { parseReportContent } from './report-content';
 
 // jsPDF types — we use dynamic import for ESM compatibility
 let jsPDF: any;
@@ -29,6 +31,7 @@ export class ReportsService {
     private readonly prisma: PrismaClient,
     private readonly upload: UploadService,
     private readonly config: ConfigService,
+    private readonly reportsImages: ReportsImagesService,
   ) {}
 
   async findAll(companyId: string, query: {
@@ -68,6 +71,7 @@ export class ReportsService {
     const report = await this.prisma.report.findFirst({
       where: companyId ? { id, companyId } : { id },
       include: {
+        images: { orderBy: { createdAt: 'asc' } },
         inspection: {
           include: {
             client: true,
@@ -99,12 +103,48 @@ export class ReportsService {
 
   async update(id: string, companyId: string, data: Record<string, any>) {
     await this.findById(id, companyId);
+
+    // Se o conteúdo veio no payload: valida a estrutura e reconcilia as
+    // imagens — blocos removidos do conteúdo têm suas linhas e objetos
+    // excluídos (exclusão segura: o objeto só sai do bucket quando
+    // nenhuma outra linha o referencia).
+    if (data.content !== undefined && data.content !== null) {
+      const { imageIds } = parseReportContent(data.content);
+
+      const reportImages = await this.prisma.reportImage.findMany({
+        where: { reportId: id },
+        select: { id: true },
+      });
+
+      const knownIds = new Set(reportImages.map((img) => img.id));
+      for (const imageId of imageIds) {
+        if (!knownIds.has(imageId)) {
+          throw new BadRequestException(
+            `Imagem ${imageId} não pertence a este relatório.`,
+          );
+        }
+      }
+
+      const orphans = reportImages.filter((img) => !imageIds.includes(img.id));
+      for (const orphan of orphans) {
+        await this.reportsImages.removeImage(orphan.id, companyId);
+      }
+    }
+
     return this.prisma.report.update({ where: { id }, data });
   }
 
   async delete(id: string, companyId: string) {
     await this.findById(id, companyId);
+    // Coleta as chaves antes do delete — o cascade remove as linhas de
+    // ReportImage; aqui os objetos órfãos saem do bucket com a regra de
+    // referência (a mesma chave pode ser compartilhada por dedup).
+    const images = await this.prisma.reportImage.findMany({
+      where: { reportId: id },
+      select: { key: true },
+    });
     await this.prisma.report.delete({ where: { id } });
+    await this.reportsImages.cleanupAfterReportDelete(images);
     return { message: 'Relatório excluído' };
   }
 
@@ -249,6 +289,9 @@ export class ReportsService {
     doc.setLineWidth(0.2);
     doc.line(margin, y, pageWidth - margin, y);
     y += 8;
+
+    // --- Content images (blocos "image" do conteúdo do relatório) ---
+    y = await this.drawContentImages(doc, report, y, { pageWidth, pageHeight, margin });
 
     // --- Checklist Items ---
     if (inspection?.answers?.length) {
@@ -533,6 +576,117 @@ export class ReportsService {
   // ===================================================================
   // HELPERS
   // ===================================================================
+
+  /**
+   * Desenha os blocos "image" do conteúdo na posição atual do cursor (y),
+   * mantendo a ordem dos blocos e as proporções originais. Retorna o novo
+   * cursor y. Falhas isoladas (objeto ausente, formato ilegível) pulam a
+   * imagem sem quebrar a geração do PDF — relatórios antigos seguem iguais.
+   */
+  private async drawContentImages(
+    doc: any,
+    report: any,
+    y: number,
+    page: { pageWidth: number; pageHeight: number; margin: number },
+  ): Promise<number> {
+    let blocks: any[] = [];
+    try {
+      blocks = parseReportContent(report.content ?? []).blocks;
+    } catch {
+      return y; // conteúdo legado/malformado — nunca quebra o PDF
+    }
+    if (!blocks.length) return y;
+
+    const { pageWidth, pageHeight, margin } = page;
+    const imagesById = new Map<string, any>(
+      (report.images ?? []).map((img: any) => [img.id, img]),
+    );
+
+    doc.setFontSize(13);
+    doc.setTextColor(30, 30, 30);
+    doc.text('Registros Fotográficos', margin, y);
+    y += 6;
+
+    const contentWidth = pageWidth - 2 * margin;
+    const maxImageHeight = pageHeight * 0.45;
+
+    for (const block of blocks) {
+      const image = imagesById.get(block.imageId);
+      if (!image) continue;
+
+      let buffer: Buffer;
+      try {
+        ({ buffer } = await this.upload.getFileBuffer(image.key));
+      } catch {
+        continue; // objeto removido/corrompido — pula sem quebrar o PDF
+      }
+
+      const format = this.pdfImageFormat(image.mimeType);
+      if (!format) continue;
+
+      // Dimensões naturais: preferimos as gravadas no banco; fallback via
+      // decodificação do próprio jsPDF.
+      let naturalW = image.width;
+      let naturalH = image.height;
+      if (!naturalW || !naturalH) {
+        try {
+          const props = doc.getImageProperties(buffer);
+          naturalW = props?.width ?? 0;
+          naturalH = props?.height ?? 0;
+        } catch {
+          continue;
+        }
+      }
+      if (!naturalW || !naturalH) continue;
+
+      // Largura conforme o bloco (25/50/75/100% da área útil); altura
+      // acompanha a proporção — nunca distorce.
+      let w = contentWidth * ((block.widthPct ?? 100) / 100);
+      let h = w * (naturalH / naturalW);
+      if (h > maxImageHeight) {
+        h = maxImageHeight;
+        w = h * (naturalW / naturalH);
+      }
+      if (w <= 0 || h <= 0) continue;
+
+      // Quebra de página quando não cabe (nunca estoura a página)
+      if (y + h > pageHeight - 30) {
+        doc.addPage();
+        y = 20;
+      }
+
+      const x = margin + (contentWidth - w) / 2;
+      try {
+        doc.addImage(buffer, format, x, y, w, h);
+      } catch {
+        continue; // imagem ilegível — não compromete o restante
+      }
+      y += h + 2;
+
+      if (block.caption) {
+        doc.setFontSize(8);
+        doc.setTextColor(110, 110, 110);
+        doc.text(block.caption, pageWidth / 2, y, {
+          align: 'center',
+          maxWidth: contentWidth,
+        });
+        y += 6;
+      } else {
+        y += 4;
+      }
+    }
+
+    y += 4;
+    return y;
+  }
+
+  private pdfImageFormat(mimeType: string): string | null {
+    const base = String(mimeType ?? '').toLowerCase().split(';')[0].trim();
+    if (base === 'image/jpeg') return 'JPEG';
+    if (base === 'image/png') return 'PNG';
+    if (base === 'image/webp') return 'WEBP';
+    return null;
+  }
 
   private formatDate(date: string | Date): string {
     const d = new Date(date);

@@ -301,6 +301,7 @@ model Company {
   events         Event[]
   documents      Document[]
   reports        Report[]
+  reportImages   ReportImage[]
   recipes        Recipe[]
   labels         Label[]
   suppliers      Supplier[]
@@ -916,6 +917,10 @@ model Report {
 
   status ReportStatus @default(DRAFT)
 
+  // Imagens inseridas no conteúdo do relatório (content é uma lista de
+  // blocos ordenados; blocos do tipo "image" referenciam ReportImage.id)
+  images ReportImage[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -923,6 +928,32 @@ model Report {
   @@index([inspectionId])
   @@index([status])
   @@index([type])
+}
+
+// Imagens de relatórios — os bytes ficam no MinIO/S3 (prefixo
+// {companyId}/report-images/); aqui só as referências necessárias.
+// A deduplicação é por conteúdo (hash SHA-256): uploads repetidos do
+// mesmo arquivo na mesma empresa reaproveitam a mesma chave de objeto.
+model ReportImage {
+  id        String @id @default(uuid())
+  reportId  String
+  report    Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  key      String // chave do objeto no bucket ({companyId}/report-images/...)
+  name     String // nome original do arquivo
+  mimeType String
+  size     Int
+  hash     String? // sha256 do conteúdo (dedup por empresa)
+  width    Int? // dimensões reais (probe do cabeçalho da imagem)
+  height   Int?
+
+  createdAt DateTime @default(now())
+
+  @@index([reportId])
+  @@index([companyId])
+  @@index([key])
 }
 
 // ===================================================================

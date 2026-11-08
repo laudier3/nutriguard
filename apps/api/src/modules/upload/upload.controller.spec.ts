@@ -46,6 +46,7 @@ describe('UploadController — limite de storage', () => {
             company: { count: jest.fn() },
             clientFile: { aggregate: jest.fn() },
             inspectionAttachment: { aggregate: jest.fn() },
+            reportImage: { aggregate: jest.fn() },
           },
         },
         {
@@ -73,6 +74,7 @@ describe('UploadController — limite de storage', () => {
   const mockUsed = (bytes: number) => {
     (prisma.clientFile.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: bytes } });
     (prisma.inspectionAttachment.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: null } });
+    (prisma.reportImage.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: null } });
   };
 
   // ── upload-url (assinada) também valida storage ─────────────────
@@ -196,6 +198,7 @@ describe('UploadController — escopo por empresa', () => {
             company: { count: jest.fn() },
             clientFile: { aggregate: jest.fn() },
             inspectionAttachment: { aggregate: jest.fn() },
+            reportImage: { aggregate: jest.fn() },
           },
         },
         {

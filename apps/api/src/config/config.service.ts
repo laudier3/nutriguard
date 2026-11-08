@@ -63,6 +63,9 @@ export interface AppConfig {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   vapidSubject: string;
+
+  // Uploads — tamanho máximo por imagem de relatório (MB, configurável)
+  reportImageMaxSizeMb: number;
 }
 
 @Injectable()
@@ -175,6 +178,12 @@ export class ConfigService {
       vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
       vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
       vapidSubject: process.env.VAPID_SUBJECT || 'mailto:contato@nutriguards.com.br',
+
+      // Uploads — imagens de relatório (default 10MB; valor inválido cai no default)
+      reportImageMaxSizeMb: (() => {
+        const raw = parseInt(process.env.REPORT_IMAGE_MAX_SIZE_MB || '', 10);
+        return Number.isFinite(raw) && raw > 0 ? raw : 10;
+      })(),
     };
   }
 

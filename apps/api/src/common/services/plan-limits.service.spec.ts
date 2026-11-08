@@ -28,6 +28,7 @@ describe('PlanLimitsService', () => {
             plan: { findMany: jest.fn().mockResolvedValue([]) },
             clientFile: { aggregate: jest.fn() },
             inspectionAttachment: { aggregate: jest.fn() },
+            reportImage: { aggregate: jest.fn() },
           },
         },
       ],
@@ -62,16 +63,18 @@ describe('PlanLimitsService', () => {
 
   // ── getStorageUsed ──────────────────────────────────────────────
 
-  it('getStorageUsed soma clientFile + inspectionAttachment', async () => {
+  it('getStorageUsed soma clientFile + inspectionAttachment + reportImage', async () => {
     (prisma.clientFile.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: 1000 } });
     (prisma.inspectionAttachment.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: 2500 } });
+    (prisma.reportImage.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: 500 } });
 
-    await expect(service.getStorageUsed('company-1')).resolves.toBe(3500);
+    await expect(service.getStorageUsed('company-1')).resolves.toBe(4000);
   });
 
   it('getStorageUsed com _sum null → 0', async () => {
     (prisma.clientFile.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: null } });
     (prisma.inspectionAttachment.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: null } });
+    (prisma.reportImage.aggregate as jest.Mock).mockResolvedValue({ _sum: { size: null } });
 
     await expect(service.getStorageUsed('company-1')).resolves.toBe(0);
   });

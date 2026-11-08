@@ -14,6 +14,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { reportsApi, inspectionsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { normalizeContentBlocks } from '@/lib/report-images';
+import { ReportImagesView } from '@/components/reports/report-images-view';
+import { ReportImageMeta } from '@/components/reports/report-images-editor';
 
 // ── Answer rendering per question type ─────────────────────────────────────
 interface ReportQuestion {
@@ -145,6 +148,7 @@ export default function InspectionReportPage() {
 
   const [inspection, setInspection] = useState<any>(null);
   const [report, setReport] = useState<any>(null);
+  const [imagesById, setImagesById] = useState<Record<string, ReportImageMeta>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -158,8 +162,12 @@ export default function InspectionReportPage() {
       const { data: inspData } = await inspectionsApi.getById(id);
       setInspection(inspData);
       if (inspData.reports?.length > 0) {
-        const { data: reportData } = await reportsApi.getById(inspData.reports[0].id);
+        const [{ data: reportData }, { data: images }] = await Promise.all([
+          reportsApi.getById(inspData.reports[0].id),
+          reportsApi.getImages(inspData.reports[0].id).catch(() => ({ data: [] })),
+        ]);
         setReport(reportData);
+        setImagesById(Object.fromEntries(images.map((img: ReportImageMeta) => [img.id, img])));
       }
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || 'Erro ao carregar dados');
@@ -442,6 +450,14 @@ export default function InspectionReportPage() {
                     {Math.round(score)}%
                   </span>
                 </div>
+              )}
+
+              {/* Imagens do conteúdo do relatório (na ordem inserida) */}
+              {report && (
+                <ReportImagesView
+                  blocks={normalizeContentBlocks(report.content)}
+                  imagesById={imagesById}
+                />
               )}
 
               {/* Answers */}

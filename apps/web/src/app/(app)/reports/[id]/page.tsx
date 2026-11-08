@@ -7,13 +7,16 @@ import {
   ArrowLeft, FileText, Download, Share2, Printer, Shield,
   CheckCircle2, AlertTriangle, XCircle, QrCode, Loader2,
   Building2, MapPin, CalendarDays, User, Clock, AlertCircle, RefreshCw, PenLine,
-  Copy, X, Mail, Link2,
+  Copy, X, Mail, Link2, Pencil,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { reportsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { normalizeContentBlocks } from '@/lib/report-images';
+import { ReportImagesView } from '@/components/reports/report-images-view';
+import { ReportImageMeta } from '@/components/reports/report-images-editor';
 
 // ── Share targets ──────────────────────────────────────────────────────────
 interface ShareTarget {
@@ -92,6 +95,7 @@ export default function ReportDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [report, setReport] = useState<any>(null);
+  const [imagesById, setImagesById] = useState<Record<string, ReportImageMeta>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -102,8 +106,12 @@ export default function ReportDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const { data } = await reportsApi.getById(id);
+      const [{ data }, { data: images }] = await Promise.all([
+        reportsApi.getById(id),
+        reportsApi.getImages(id).catch(() => ({ data: [] })),
+      ]);
       setReport(data);
+      setImagesById(Object.fromEntries(images.map((img: ReportImageMeta) => [img.id, img])));
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || 'Erro ao carregar relatório');
     } finally {
@@ -228,6 +236,9 @@ export default function ReportDetailPage() {
         <div className="flex items-center justify-between no-print">
           <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => router.push(`/reports/${id}/edit`)}>
+              <Pencil className="h-4 w-4 mr-1.5" /> Editar
+            </Button>
             <Button variant="outline" size="sm" onClick={handleShare}><Share2 className="h-4 w-4 mr-1.5" /> Compartilhar</Button>
             <Button variant="outline" size="sm" onClick={handlePrint}><Printer className="h-4 w-4 mr-1.5" /> Imprimir</Button>
             <Button variant="gradient" size="sm" onClick={handleDownload} disabled={downloading}>
@@ -355,6 +366,12 @@ export default function ReportDetailPage() {
                   </span>
                 </div>
               )}
+
+              {/* Imagens do conteúdo (na ordem em que foram inseridas) */}
+              <ReportImagesView
+                blocks={normalizeContentBlocks(report.content)}
+                imagesById={imagesById}
+              />
 
               {/* Answers */}
               {inspection.answers?.length > 0 && (

@@ -213,6 +213,11 @@ export const documentsApi = {
 // ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
+export interface ReportImageUploadOptions {
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}
+
 export const reportsApi = {
   getAll: (params?: any) => api.get('/reports', { params }),
 
@@ -235,6 +240,47 @@ export const reportsApi = {
 
   // Public endpoint — no auth required
   validateReport: (id: string) => api.get(`/reports/validate/${id}`),
+
+  // ── Imagens do relatório ──────────────────────────────────────────
+  getImages: (id: string) => api.get(`/reports/${id}/images`),
+
+  uploadImages: (
+    id: string,
+    files: Array<File | Blob>,
+    options: ReportImageUploadOptions = {},
+  ) => {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file));
+    return api.post(`/reports/${id}/images`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (event) => {
+        if (options.onProgress && event.total) {
+          options.onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      },
+      signal: options.signal,
+    });
+  },
+
+  replaceImage: (
+    imageId: string,
+    file: File | Blob,
+    options: ReportImageUploadOptions = {},
+  ) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.patch(`/reports/images/${imageId}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (event) => {
+        if (options.onProgress && event.total) {
+          options.onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      },
+      signal: options.signal,
+    });
+  },
+
+  deleteImage: (imageId: string) => api.delete(`/reports/images/${imageId}`),
 };
 
 // ---------------------------------------------------------------------------
