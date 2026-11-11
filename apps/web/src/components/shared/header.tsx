@@ -18,6 +18,7 @@ import {
 import { useAuth } from "@/stores/auth-store";
 import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
 import { GlobalSearch } from "@/components/shared/global-search";
+import { InstallAppButton } from "@/components/shared/install-app-button";
 import { cn, getInitials } from "@/lib/utils";
 import { useFileViewUrl } from "@/hooks/use-file-view-url";
 import { notificationsApi } from "@/lib/api-services";
@@ -82,7 +83,7 @@ export function Header() {
         {/* Hamburger — mobile only */}
         <button
           onClick={toggle}
-          className="lg:hidden flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200 flex-shrink-0"
+          className="lg:hidden flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200 flex-shrink-0 touch-target"
           aria-label="Abrir menu"
           data-no-loading
         >
@@ -108,7 +109,7 @@ export function Header() {
         {/* Theme toggle */}
         <button
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          className="flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200"
+          className="flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200 touch-target"
           title={theme === "dark" ? "Modo claro" : "Modo escuro"}
           data-no-loading
         >
@@ -122,7 +123,7 @@ export function Header() {
         {/* Notifications */}
         <button
           onClick={() => router.push("/notifications")}
-          className="relative flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200"
+          className="relative flex items-center justify-center w-9 h-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200 touch-target"
         >
           <Bell className="h-4 w-4" />
           {unreadCount > 0 && (
@@ -134,7 +135,7 @@ export function Header() {
         <div className="relative">
           <button
             onClick={() => setUserMenuOpen(!userMenuOpen)}
-            className="flex items-center gap-2 rounded-lg p-1.5 hover:bg-accent transition-all duration-200"
+            className="flex items-center gap-2 rounded-lg p-1.5 hover:bg-accent transition-all duration-200 touch-target"
             data-no-loading
           >
             <div className="flex items-center justify-center w-8 h-8 rounded-lg gradient-brand text-white text-xs font-bold overflow-hidden">
@@ -202,6 +203,8 @@ export function Header() {
                   >
                     <Settings className="h-4 w-4" /> Configurações
                   </button>
+                  <div className="my-1 border-t border-border" />
+                  <InstallAppButton onAction={() => setUserMenuOpen(false)} />
                   <div className="my-1 border-t border-border" />
                   <button
                     onClick={() => {

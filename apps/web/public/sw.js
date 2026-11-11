@@ -5,8 +5,17 @@
 // - Assets versionados do Next (_next/static): cache-first (imutáveis)
 // - Offline: página /offline pré-cacheada no install
 
-const CACHE = 'nutriguards-v2';
+const CACHE = 'nutriguards-v3';
 const OFFLINE_URL = '/offline';
+
+// ── Mensagens da página ────────────────────────────────────────────────
+// O registro envia { type: 'SKIP_WAITING' } quando o usuário aceita
+// atualizar para a nova versão (fluxo "nova versão disponível").
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 // ── Install: pré-cache da página offline ────────────────────────────────
 self.addEventListener('install', (event) => {

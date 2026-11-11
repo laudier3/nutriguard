@@ -6,6 +6,7 @@ import { ChatWidget } from '@/components/chat/chat-widget';
 import { ReviewPrompt } from '@/components/feedback/review-prompt';
 import { OfflineScreen } from '@/components/shared/offline-screen';
 import { ServiceWorkerRegister } from '@/components/shared/service-worker-register';
+import { PwaInstallRegister } from '@/components/shared/pwa-install-register';
 import { Toaster } from 'sonner';
 import './globals.css';
 
@@ -119,6 +120,7 @@ export default function RootLayout({
               <ReviewPrompt />
               <OfflineScreen />
               <ServiceWorkerRegister />
+              <PwaInstallRegister />
             </AuthProvider>
           </QueryProvider>
         </ThemeProvider>

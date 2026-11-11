@@ -262,3 +262,25 @@ body {
     display: none !important;
   }
 }
+
+/* ===================================================================
+ * PWA / Mobile — alvos de toque confortáveis (44–48px) em telas touch
+ * pequenas (celular/tablet). No desktop nada muda.
+ * =================================================================== */
+@media (pointer: coarse) and (max-width: 1023.98px) {
+  .touch-target {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Respeita usuários que preferem menos movimento (acessibilidade) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
