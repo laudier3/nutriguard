@@ -11,6 +11,9 @@ COPY --from=deps /app/node_modules /app/node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
+# Limita os workers do next build — a VPS de produção tem 4GB compartilhados
+# com outros projetos; sem isto o build estoura RAM+swap (SIGKILL).
+ENV NEXT_BUILD_CPUS=2
 # NEXT_PUBLIC_* é embutida no bundle pelo build do Next.js —
 # precisa vir como build arg (o env de runtime não alcança o cliente).
 ARG NEXT_PUBLIC_API_URL

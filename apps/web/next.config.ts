@@ -80,6 +80,13 @@ const nextConfig: NextConfig = {
   },
 
   experimental: {
+    // Número de CPUs para o build. A VPS de produção (4GB RAM) define
+    // NEXT_BUILD_CPUS=2 no Dockerfile — sem o limite, os workers paralelos
+    // do next build estouram RAM+swap (SIGKILL observado em 11/11/2026).
+    // Local: não definido = usa todos os núcleos.
+    cpus: process.env.NEXT_BUILD_CPUS
+      ? Number(process.env.NEXT_BUILD_CPUS)
+      : undefined,
     serverActions: {
       bodySizeLimit: '10mb',
     },
