@@ -282,6 +282,15 @@ body {
   }
 }
 
+/* Window Controls Overlay (PWA desktop, Chromium): quando os controles de
+   janela ficam sobrepostos ao conteúdo, o cabeçalho reserva a altura da
+   barra de título (env(titlebar-area-height)). Fora do modo WCO a regra
+   não se aplica (classe 'wco' só existe com navigator.windowControlsOverlay
+   visível — sem feature detection o padding permanece 0). */
+html.wco .app-header {
+  padding-top: env(titlebar-area-height, 0px);
+}
+
 /* Respeita usuários que preferem menos movimento (acessibilidade) */
 @media (prefers-reduced-motion: reduce) {
   *,

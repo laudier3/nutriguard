@@ -6,6 +6,7 @@ import { Bot, Send, Square, Trash2, X } from 'lucide-react';
 import { ChatProvider, useChat, type ChatMessage } from '@/stores/chat-store';
 import { useAuth } from '@/stores/auth-store';
 import { cn } from '@/lib/utils';
+import { consumeSharedText } from '@/lib/pwa-advanced';
 
 /**
  * Widget flutuante do Assistente NutriGuards — montado no layout raiz.
@@ -123,6 +124,16 @@ function FloatingChat() {
   useEffect(() => {
     if (isOpen) textareaRef.current?.focus();
   }, [isOpen]);
+
+  // Share Target: texto compartilhado pelo sistema chega via sessionStorage
+  // (rota /share-target) e pré-preenche o chat — o envio só ocorre quando o
+  // usuário tocar em enviar; nada é transmitido automaticamente.
+  useEffect(() => {
+    const shared = consumeSharedText();
+    if (!shared) return;
+    setInput(shared);
+    open();
+  }, [open]);
 
   const handleSend = () => {
     const text = input.trim();

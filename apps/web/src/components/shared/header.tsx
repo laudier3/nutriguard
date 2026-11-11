@@ -77,7 +77,7 @@ export function Header() {
   const { toggle } = useMobileSidebar();
 
   return (
-    <header className="sticky top-0 z-20 flex items-center justify-between h-16 px-4 md:px-6 border-b border-border bg-background/80 backdrop-blur-xl">
+    <header className="app-header sticky top-0 z-20 flex items-center justify-between h-16 px-4 md:px-6 border-b border-border bg-background/80 backdrop-blur-xl">
       {/* Left: Hamburger + Search */}
       <div className="flex items-center gap-3 flex-1 max-w-xl min-w-0">
         {/* Hamburger — mobile only */}

@@ -4,8 +4,11 @@
 // - Navegações: network-first (nunca serve HTML velho de cache)
 // - Assets versionados do Next (_next/static): cache-first (imutáveis)
 // - Offline: página /offline pré-cacheada no install
+// - Background Sync / Periodic Background Sync: apenas revalidam recursos
+//   estáticos NÃO sensíveis da própria origem (offline, ícones). Nunca
+//   armazenam nem reenviam tokens/senhas/dados privados do usuário.
 
-const CACHE = 'nutriguards-v3';
+const CACHE = 'nutriguards-v4';
 const OFFLINE_URL = '/offline';
 
 // ── Mensagens da página ────────────────────────────────────────────────
@@ -131,4 +134,48 @@ self.addEventListener('fetch', (event) => {
       }),
     );
   }
+});
+
+// ── Revalidação compartilhada (Sync e Periodic Sync) ────────────────────
+// Lista fechada de recursos públicos da PRÓPRIA origem — nada de API,
+// nada de credenciais, nada de dados do usuário. A revalidação mantém o
+// app shell utilizável offline.
+const REVALIDATE_URLS = [OFFLINE_URL, '/icons/icon-192.png'];
+
+function revalidateShell() {
+  return Promise.all(
+    REVALIDATE_URLS.map((path) =>
+      fetch(path, { cache: 'no-store' })
+        .then((response) => {
+          if (response.ok) {
+            return caches.open(CACHE).then((cache) => cache.put(path, response));
+          }
+        })
+        .catch(() => {}),
+    ),
+  );
+}
+
+// ── Background Sync ─────────────────────────────────────────────────────
+// Disparado pelo navegador quando a conectividade volta (SyncManager).
+// A página registra com registerBackgroundSync('nutriguards-revalidate').
+self.addEventListener('sync', (event) => {
+  if (event.tag !== 'nutriguards-revalidate') return;
+  event.waitUntil(
+    revalidateShell()
+      .then(() =>
+        self.clients
+          .matchAll({ type: 'window' })
+          .then((clients) => clients.forEach((client) => client.postMessage({ type: 'SYNC_COMPLETED', tag: event.tag }))),
+      )
+      .catch(() => {}),
+  );
+});
+
+// ── Periodic Background Sync ────────────────────────────────────────────
+// Atualização periódica (minInterval definido na página; exige permissão
+// concedida pelo usuário no momento da instalação — respeitamos a recusa).
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag !== 'nutriguards-refresh') return;
+  event.waitUntil(revalidateShell().catch(() => {}));
 });

@@ -137,3 +137,40 @@ A cada nova versão do app:
 | SHA-256 real do certificado | Dono (após gerar o app) | Seção 3 |
 | Política de privacidade pública | Dono | Página no site |
 | Credenciais de teste para o Play | Dono | Conta demo |
+
+## 8. Integração avançada de PWA (11/2026)
+
+Recursos adicionados na Missão C — todos com feature detection e fallback
+silencioso; em navegadores sem suporte o app continua funcionando normal.
+**Nenhum membro de manifest inventado** — apenas APIs standardizadas
+(W3C/Chromium). Widgets, Edge Side Panel e Tabbed Display **não** foram
+implementados: não existe padrão web para eles (ver seção 9).
+
+| Recurso | Onde | Comportamento |
+|---|---|---|
+| Share Target | `manifest.share_target` + rota `/share-target` | Compartilhar texto/link do sistema abre o chat com o texto pré-preenchido; **envio só com o toque do usuário** (método GET, sem arquivos — upload automático é proibido) |
+| File Handlers | `manifest.file_handlers` + `launchQueue` + rota `/file-handler` | Abrir PDF com o app instalado → pré-visualização **local** (Blob em memória, máx. 50 MB); nada é enviado ao servidor |
+| Protocol Handlers | `manifest.protocol_handlers` (`web+nutriguards`) + `/?via-protocol=%s` | O conteúdo recebido é apenas **exibido** como texto (máx. 500 chars) e removido da URL — nunca executado |
+| Window Controls Overlay | `display_override` + classe `wco` + CSS `env(titlebar-area-height)` | Desktop instalado (Chromium): o cabeçalho reserva a altura da barra de título; fora do WCO o padding é 0 |
+| Note Taking | `manifest.note_taking.new_note_url` + rota `/quick-note` | Anotações rápidas salvas **apenas no dispositivo** (localStorage); em ChromeOS, `navigator.newNote` ativa o fluxo do sistema |
+| Background Sync | `sw.js` handler `sync` + `registerBackgroundSync` | Ao voltar a conexão, revalida só o app shell público (offline/ícone) — **sem tokens, sem chamadas de API** |
+| Periodic Background Sync | `sw.js` handler `periodicsync` + `registerPeriodicSync` | Atualização periódica (24h) do app shell; exige permissão do usuário — **recusa é respeitada** (denied) |
+
+Segurança (regras do projeto):
+- Nenhum token/senha/dado sensível é armazenado pelos novos recursos;
+  o service worker não conhece credenciais e não consegue "furar" o login.
+- Operações offline não contornam permissões: periodic sync sem permissão
+  é tratado como `denied`, nunca contornado.
+- Arquivos recebidos via File Handler nunca são enviados automaticamente.
+- O protocolo `web+nutriguards` não dá acesso a nenhuma área autenticada.
+
+## 9. Recursos NÃO implementados (sem padrão web)
+
+| Recurso | Motivo |
+|---|---|
+| Widgets | Não existe padrão web para widgets de PWA; exigiria app nativo/TWA companion — fora do escopo |
+| Edge Side Panel | API exclusiva de extensões do Edge, não é membro de manifest web |
+| Tabbed Display | Modo experimental do ChromeOS sem API estável/documentação pública |
+
+Avisos do PWABuilder sobre esses recursos **não foram silenciados com
+implementações falsas** — permanecem como avisos honestos.

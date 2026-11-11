@@ -7,6 +7,7 @@ import { ReviewPrompt } from '@/components/feedback/review-prompt';
 import { OfflineScreen } from '@/components/shared/offline-screen';
 import { ServiceWorkerRegister } from '@/components/shared/service-worker-register';
 import { PwaInstallRegister } from '@/components/shared/pwa-install-register';
+import { AdvancedPwaSetup } from '@/components/shared/advanced-pwa-setup';
 import { Toaster } from 'sonner';
 import './globals.css';
 
@@ -121,6 +122,7 @@ export default function RootLayout({
               <OfflineScreen />
               <ServiceWorkerRegister />
               <PwaInstallRegister />
+              <AdvancedPwaSetup />
             </AuthProvider>
           </QueryProvider>
         </ThemeProvider>
