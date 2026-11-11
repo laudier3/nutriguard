@@ -303,9 +303,9 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
               ['Altura', patient.heightCm != null ? `${patient.heightCm} cm` : null],
               ['Peso meta', patient.goalWeightKg != null ? `${patient.goalWeightKg} kg` : null],
             ].map(([label, value]) => (
-              <div key={label as string} className="flex justify-between gap-4 border-b border-border/60 pb-2">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="font-medium text-foreground text-right">{value || '—'}</dd>
+              <div key={label as string} className="flex flex-wrap justify-between gap-x-4 border-b border-border/60 pb-2 min-w-0">
+                <dt className="text-muted-foreground flex-shrink-0">{label}</dt>
+                <dd className="font-medium text-foreground text-right min-w-0 break-words">{value || '—'}</dd>
               </div>
             ))}
           </dl>
@@ -599,7 +599,7 @@ function MealPlanTab({ patientId }: { patientId: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">Planos alimentares do paciente</p>
         <Button variant="gradient" size="sm" onClick={openCreate}>
           <Plus className="h-4 w-4 mr-2" />
@@ -743,7 +743,7 @@ function MealPlanTab({ patientId }: { patientId: string }) {
 
               {/* Refeições */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm font-semibold text-foreground">Refeições</p>
                   <Button
                     variant="outline"

@@ -165,7 +165,7 @@ export default function ClientsPage() {
                           {client.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </div>
-                      <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-sm text-muted-foreground">
                         {client.segment && (
                           <span className="flex items-center gap-1">
                             <Building2 className="h-3.5 w-3.5" />

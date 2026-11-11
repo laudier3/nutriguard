@@ -149,14 +149,14 @@ export default function InventoryDetailPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Button variant="ghost" size="icon" onClick={() => router.push('/inventory')}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-foreground">{item.name}</h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-foreground min-w-0 break-words">{item.name}</h1>
               {isLowStock && <Badge variant="destructive"><AlertTriangle className="h-3 w-3 mr-1" />Estoque baixo</Badge>}
               {isExpired && <Badge variant="destructive">Vencido</Badge>}
               {!isExpired && isExpiringSoon && <Badge variant="warning"><Clock className="h-3 w-3 mr-1" />Vencimento próximo</Badge>}

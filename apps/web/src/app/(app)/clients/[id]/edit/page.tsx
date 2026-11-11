@@ -169,8 +169,8 @@ export default function EditClientPage() {
         <ArrowLeft className="h-4 w-4 mr-2" /> Voltar
       </Button>
 
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-foreground">Editar Cliente</h1>
           <p className="text-muted-foreground mt-1">{form.name || 'Carregando...'}</p>
         </div>

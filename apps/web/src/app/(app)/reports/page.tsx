@@ -92,12 +92,12 @@ export default function ReportsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-3xl font-bold text-foreground">Relatórios</h1>
           <p className="text-muted-foreground mt-1">Relatórios de inspeção, auditoria e mais</p>
         </div>
-        <Button variant="gradient" onClick={() => router.push('/reports/new')}>
+        <Button variant="gradient" className="flex-shrink-0" onClick={() => router.push('/reports/new')}>
           <Plus className="h-4 w-4 mr-2" /> Novo Relatório
         </Button>
       </div>
@@ -126,8 +126,8 @@ export default function ReportsPage() {
 
       {error && (
         <Card className="border-destructive/50 bg-destructive/5">
-          <CardContent className="p-6 flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          <CardContent className="p-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <AlertCircle className="h-5 w-5 text-destructive" />
               <div>
                 <p className="text-sm font-medium text-destructive">Erro ao carregar</p>
@@ -170,7 +170,7 @@ export default function ReportsPage() {
                           {statusStyles[report.status]?.label}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-muted-foreground">
                         {report.inspection?.client?.name && <span>Cliente: {report.inspection.client.name}</span>}
                         {report.signedBy && <span className="flex items-center gap-1"><PenLine className="h-3 w-3" /> {report.signedBy}</span>}
                         <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(report.createdAt).toLocaleDateString('pt-BR')}</span>

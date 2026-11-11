@@ -172,7 +172,7 @@ export default function ChecklistsPage() {
                         </div>
                         <Badge variant={status.variant}>{status.label}</Badge>
                       </div>
-                      <div className="opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="opacity-0 group-hover:opacity-100 touch-always-visible transition-opacity">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
                             <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -215,7 +215,7 @@ export default function ChecklistsPage() {
                     <CardDescription className="line-clamp-2">{checklist.description}</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <FileText className="h-3 w-3" />
                         {checklist._count?.sections ?? checklist.sectionsCount ?? 0} seções

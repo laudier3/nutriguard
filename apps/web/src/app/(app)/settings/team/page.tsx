@@ -367,8 +367,8 @@ export default function TeamSettingsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-2xl font-bold text-foreground">Equipe</h2>
           <p className="text-muted-foreground mt-1">Gerencie os membros da sua empresa</p>
         </div>

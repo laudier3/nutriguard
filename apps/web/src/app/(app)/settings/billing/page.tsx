@@ -307,8 +307,8 @@ export default function BillingSettingsPage() {
 
       {/* Faturas */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="text-lg font-bold text-foreground">Faturas</h3>
             <p className="text-sm text-muted-foreground">Histórico de cobranças da sua empresa</p>
           </div>

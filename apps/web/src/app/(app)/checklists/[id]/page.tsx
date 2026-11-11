@@ -189,8 +189,8 @@ export default function ChecklistDetailPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4 min-w-0">
           <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
@@ -200,8 +200,8 @@ export default function ChecklistDetailPage() {
               <Skeleton variant="text" className="w-40 h-4" />
             </div>
           ) : (
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <Input
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
@@ -449,7 +449,7 @@ export default function ChecklistDetailPage() {
                           )}
                         </div>
                         {isDraft && (
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 touch-always-visible transition-opacity">
                             <Button
                               variant="ghost"
                               size="icon"

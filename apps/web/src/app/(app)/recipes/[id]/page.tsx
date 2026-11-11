@@ -189,13 +189,13 @@ export default function RecipeDetailPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-amber-500/10"><ChefHat className="h-5 w-5 text-amber-500" /></div>
-          <div><h1 className="text-2xl font-bold text-foreground">{recipe.name}</h1>{recipe.category && <p className="text-sm text-muted-foreground">{recipe.category}</p>}</div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="ghost" size="icon" className="flex-shrink-0" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-amber-500/10 flex-shrink-0"><ChefHat className="h-5 w-5 text-amber-500" /></div>
+          <div className="min-w-0"><h1 className="text-2xl font-bold text-foreground break-words">{recipe.name}</h1>{recipe.category && <p className="text-sm text-muted-foreground">{recipe.category}</p>}</div>
         </div>
-        <Button variant="outline" size="sm" className="ml-auto" onClick={openEdit}>
+        <Button variant="outline" size="sm" className="ml-auto flex-shrink-0" onClick={openEdit}>
           <Pencil className="h-4 w-4 mr-1.5" /> Editar
         </Button>
       </div>

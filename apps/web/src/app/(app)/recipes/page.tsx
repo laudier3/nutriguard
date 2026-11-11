@@ -34,8 +34,8 @@ export default function RecipesPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div><h1 className="text-3xl font-bold text-foreground">Receitas</h1><p className="text-muted-foreground mt-1">Gerencie receitas, custos e tabela nutricional</p></div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0"><h1 className="text-3xl font-bold text-foreground">Receitas</h1><p className="text-muted-foreground mt-1">Gerencie receitas, custos e tabela nutricional</p></div>
         <Button variant="gradient" onClick={() => router.push('/recipes/new')}><Plus className="h-4 w-4 mr-2" /> Nova Receita</Button>
       </div>
 

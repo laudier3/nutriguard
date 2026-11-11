@@ -233,9 +233,9 @@ export default function ReportDetailPage() {
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl mx-auto space-y-6">
         {/* Actions */}
-        <div className="flex items-center justify-between no-print">
-          <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+          <Button variant="ghost" size="icon" className="flex-shrink-0" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => router.push(`/reports/${id}/edit`)}>
               <Pencil className="h-4 w-4 mr-1.5" /> Editar
             </Button>
@@ -321,17 +321,17 @@ export default function ReportDetailPage() {
           <Card className="shadow-xl">
             <CardContent className="p-8 md:p-12">
               {/* Header */}
-              <div className="flex items-center justify-between mb-8 pb-8 border-b">
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center justify-center w-12 h-12 rounded-xl gradient-brand">
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-8 pb-8 border-b">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center justify-center w-12 h-12 rounded-xl gradient-brand flex-shrink-0">
                     <Shield className="h-6 w-6 text-white" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-lg font-bold text-foreground">NutriGuards</h2>
                     <p className="text-xs text-muted-foreground">Consultoria em Segurança Alimentar</p>
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="text-right ml-auto">
                   <h1 className="text-xl font-bold text-foreground">RELATÓRIO DE INSPEÇÃO</h1>
                   <p className="text-sm text-muted-foreground">Nº {report.id?.slice(0, 8).toUpperCase()}</p>
                 </div>
@@ -462,10 +462,10 @@ export default function ReportDetailPage() {
               </div>
 
               {/* Footer */}
-              <div className="flex items-center justify-between mt-8 pt-6 border-t">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <QrCode className="h-4 w-4" />
-                  <span>Valide este relatório em: nutriguards.com.br/validar/{report.id}</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pt-6 border-t">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+                  <QrCode className="h-4 w-4 flex-shrink-0" />
+                  <span className="break-words">Valide este relatório em: nutriguards.com.br/validar/{report.id}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Gerado por NutriGuards em {new Date().toLocaleDateString('pt-BR')}

@@ -141,8 +141,8 @@ export default function SecuritySettingsPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {!show2faSetup ? (
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <p className="text-sm font-medium text-foreground">
                   {user?.twoFactorEnabled ? (
                     <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-success" /> 2FA Ativado</span>
@@ -171,7 +171,7 @@ export default function SecuritySettingsPage() {
           ) : (
             /* 2FA Setup Flow */
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm font-medium text-foreground">Configure seu app autenticador</p>
                 <Button variant="ghost" size="sm" onClick={cancel2FASetup}><X className="h-4 w-4" /></Button>
               </div>

@@ -80,8 +80,8 @@ export default function CourseDetailPage() {
         </Button>
         <div className="flex items-start justify-between">
           <div>
-            <div className="flex items-center gap-3 mb-2">
-              <h1 className="text-2xl font-bold text-foreground">{courseData.title}</h1>
+            <div className="flex flex-wrap items-center gap-3 mb-2">
+              <h1 className="text-2xl font-bold text-foreground min-w-0 break-words">{courseData.title}</h1>
               <Badge variant={courseData.status === 'PUBLISHED' ? 'success' : courseData.status === 'DRAFT' ? 'warning' : 'secondary'}>
                 {courseData.status === 'PUBLISHED' ? 'Publicado' : courseData.status === 'DRAFT' ? 'Rascunho' : 'Arquivado'}
               </Badge>
@@ -102,7 +102,7 @@ export default function CourseDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Modules List */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-foreground">Módulos</h2>
             <Button variant="outline" size="sm" onClick={() => router.push(`/training/courses/${id}/modules/new`)}>
               <Plus className="h-4 w-4 mr-2" /> Adicionar Módulo

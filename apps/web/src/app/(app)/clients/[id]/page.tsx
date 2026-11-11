@@ -224,8 +224,8 @@ export default function ClientDetailPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4 min-w-0">
           <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
@@ -242,9 +242,9 @@ export default function ClientDetailPage() {
               <div className="flex items-center justify-center w-14 h-14 rounded-xl gradient-brand text-white font-bold text-xl">
                 {getInitials(client?.name || client?.companyName || '?')}
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-bold text-foreground">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-bold text-foreground min-w-0 break-words">
                     {client?.fantasyName || client?.name || client?.companyName}
                   </h1>
                   <Badge variant={client?.status === 'ACTIVE' ? 'success' : 'secondary'}>
@@ -260,7 +260,7 @@ export default function ClientDetailPage() {
         </div>
 
         {!isLoading && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
             <Button variant="outline" size="sm" onClick={() => router.push(`/clients/${id}/edit`)}>
               <Edit className="h-4 w-4 mr-2" /> Editar
             </Button>
@@ -319,8 +319,8 @@ export default function ClientDetailPage() {
 
           {/* Tabs: Contacts | Inspections | Files | Checklists */}
           <Tabs defaultValue="contacts" className="w-full">
-            <TabsList className="w-full">
-              <TabsTrigger value="contacts" className="flex-1">
+            <TabsList className="w-full overflow-x-auto justify-start">
+              <TabsTrigger value="contacts" className="flex-1 min-w-0">
                 <Users className="h-4 w-4 mr-2" />
                 Contatos ({contacts.length})
               </TabsTrigger>
@@ -642,7 +642,7 @@ export default function ClientDetailPage() {
                               </p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 touch-always-visible transition-opacity">
                             <a
                               href={fileUrl || '#'}
                               target="_blank"

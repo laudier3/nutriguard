@@ -125,9 +125,9 @@ export default function NotificationsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div><h1 className="text-3xl font-bold text-foreground">Notificações</h1><p className="text-muted-foreground mt-1">{unreadCount > 0 ? `${unreadCount} não lida(s)` : 'Todas lidas'}</p></div>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0"><h1 className="text-3xl font-bold text-foreground">Notificações</h1><p className="text-muted-foreground mt-1">{unreadCount > 0 ? `${unreadCount} não lida(s)` : 'Todas lidas'}</p></div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant={filter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilter('all')}>Todas</Button>
           <Button variant={filter === 'unread' ? 'default' : 'outline'} size="sm" onClick={() => setFilter('unread')}>Não lidas</Button>
           <Button variant="ghost" size="sm" onClick={markAllAsRead} disabled={unreadCount === 0}><CheckCheck className="h-4 w-4 mr-1" /> Marcar todas lidas</Button>
@@ -135,7 +135,7 @@ export default function NotificationsPage() {
       </div>
 
       {loading && <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>}
-      {error && <Card className="border-destructive/50 bg-destructive/5"><CardContent className="p-6 flex items-center justify-between"><div className="flex items-center gap-3"><AlertCircle className="h-5 w-5 text-destructive" /><p className="text-sm">{error}</p></div><Button variant="outline" size="sm" onClick={fetchNotifications}><RefreshCw className="h-4 w-4 mr-2" />Tentar</Button></CardContent></Card>}
+      {error && <Card className="border-destructive/50 bg-destructive/5"><CardContent className="p-6 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><AlertCircle className="h-5 w-5 text-destructive flex-shrink-0" /><p className="text-sm">{error}</p></div><Button variant="outline" size="sm" onClick={fetchNotifications}><RefreshCw className="h-4 w-4 mr-2" />Tentar</Button></CardContent></Card>}
 
       <Card>
         <CardContent className="p-4">

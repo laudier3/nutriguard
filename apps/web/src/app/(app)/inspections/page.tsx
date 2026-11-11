@@ -152,7 +152,7 @@ export default function InspectionsPage() {
                             <h3 className="text-sm font-semibold text-foreground truncate">{insp.title}</h3>
                             <Badge variant={status.badgeVariant}>{status.label}</Badge>
                           </div>
-                          <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-muted-foreground">
                             {insp.client?.name && (
                               <span className="flex items-center gap-1"><Building2 className="h-3 w-3" /> {insp.client.name}</span>
                             )}
@@ -191,7 +191,7 @@ export default function InspectionsPage() {
 
           {/* Pagination */}
           {meta && meta.totalPages > 1 && (
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 Página {meta.page} de {meta.totalPages} · {meta.total} inspeções
               </p>

@@ -306,7 +306,7 @@ export default function SheetEditorPage() {
       {/* ── Progresso ─────────────────────────────────────────────── */}
       <Card>
         <CardContent className="p-4 space-y-2">
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
             <span className="font-medium text-foreground">
               Preenchimento obrigatório: {meta.filledRequired}/{meta.totalRequired}
               {meta.conformityPercent !== null && `  •  Conformidade: ${meta.conformityPercent}%`}

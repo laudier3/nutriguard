@@ -274,6 +274,14 @@ body {
   }
 }
 
+/* Ações que só aparecem no hover (desktop) ficam SEMPRE visíveis em telas
+   touch — celular/tablet não têm hover e o menu de ações não pode sumir. */
+@media (pointer: coarse) {
+  .touch-always-visible {
+    opacity: 1 !important;
+  }
+}
+
 /* Respeita usuários que preferem menos movimento (acessibilidade) */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -63,10 +63,10 @@ export default function LeadDetailPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
-        <div className="flex items-center gap-3">
-          <div className={cn('flex items-center justify-center w-10 h-10 rounded-xl text-white text-sm font-bold', STAGE_COLORS[lead.stage] || 'bg-muted')}>{lead.name[0]}</div>
-          <div><h1 className="text-2xl font-bold">{lead.name}</h1><span className={cn('text-xs px-1.5 py-0.5 rounded-full text-white', STAGE_COLORS[lead.stage])}>{STAGE_LABELS[lead.stage]}</span></div>
+        <Button variant="ghost" size="icon" className="flex-shrink-0" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={cn('flex items-center justify-center w-10 h-10 rounded-xl text-white text-sm font-bold flex-shrink-0', STAGE_COLORS[lead.stage] || 'bg-muted')}>{lead.name[0]}</div>
+          <div className="min-w-0"><h1 className="text-2xl font-bold break-words">{lead.name}</h1><span className={cn('text-xs px-1.5 py-0.5 rounded-full text-white', STAGE_COLORS[lead.stage])}>{STAGE_LABELS[lead.stage]}</span></div>
         </div>
       </div>
 

@@ -42,19 +42,20 @@ export default function DocumentDetailPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-foreground">{doc.title}</h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4 min-w-0">
+          <Button variant="ghost" size="icon" className="flex-shrink-0" onClick={() => router.back()}><ArrowLeft className="h-5 w-5" /></Button>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-foreground break-words min-w-0">{doc.title}</h1>
               <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success">Ativo</span>
               <span className="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium">v{doc.version}</span>
             </div>
             <p className="text-sm text-muted-foreground mt-1">{doc.type} · {doc.category}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        {/* Botões quebram para a linha seguinte em telas pequenas */}
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm"><Download className="h-4 w-4 mr-1" /> Download</Button>
           <Button variant="outline" size="sm"><Share2 className="h-4 w-4 mr-1" /> Compartilhar</Button>
           <Button variant="gradient" size="sm"><Edit className="h-4 w-4 mr-1" /> Editar</Button>
@@ -119,8 +120,8 @@ export default function DocumentDetailPage() {
                         i === 0 ? 'bg-primary border-primary' : 'bg-background border-border',
                       )} />
 
-                      <div className="flex-1 p-4 rounded-lg bg-muted/30">
-                        <div className="flex items-center justify-between">
+                      <div className="flex-1 min-w-0 p-4 rounded-lg bg-muted/30">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-bold text-foreground">Versão {version.version}</span>
                             {i === 0 && <span className="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary">Atual</span>}
@@ -129,10 +130,10 @@ export default function DocumentDetailPage() {
                             <Clock className="h-3 w-3" /> {new Date(version.createdAt).toLocaleDateString('pt-BR')}
                           </span>
                         </div>
-                        <p className="text-sm text-muted-foreground mt-1">{version.changes}</p>
-                        <div className="flex items-center gap-2 mt-2">
-                          <span className="text-xs text-muted-foreground">{version.fileName} ({(version.fileSize / 1024).toFixed(0)} KB)</span>
-                          <Button variant="ghost" size="icon" className="h-6 w-6"><Download className="h-3 w-3" /></Button>
+                        <p className="text-sm text-muted-foreground mt-1 break-words">{version.changes}</p>
+                        <div className="flex items-center gap-2 mt-2 min-w-0">
+                          <span className="text-xs text-muted-foreground min-w-0 break-all">{version.fileName} ({(version.fileSize / 1024).toFixed(0)} KB)</span>
+                          <Button variant="ghost" size="icon" className="h-6 w-6 flex-shrink-0"><Download className="h-3 w-3" /></Button>
                         </div>
                       </div>
                     </div>

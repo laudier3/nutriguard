@@ -431,23 +431,23 @@ export default function SubscriptionsPage() {
               ) : (
                 invoices.slice(0, 5).map((invoice) => (
                   <div key={invoice.id} className="flex items-center justify-between p-3 rounded-lg hover:bg-muted/50 transition-colors">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className={cn(
-                        'flex items-center justify-center w-10 h-10 rounded-lg',
+                        'flex items-center justify-center w-10 h-10 rounded-lg flex-shrink-0',
                         invoice.status === 'PAID' ? 'bg-success/10' : 'bg-amber-500/10',
                       )}>
                         {invoice.status === 'PAID'
                           ? <CheckCircle2 className="h-5 w-5 text-success" />
                           : <Clock className="h-5 w-5 text-amber-500" />}
                       </div>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{invoice.number}</p>
-                        <p className="text-xs text-muted-foreground">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">{invoice.number}</p>
+                        <p className="text-xs text-muted-foreground truncate">
                           Vencimento: {formatDate(invoice.dueDate)}
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-shrink-0">
                       <span className="text-sm font-bold text-foreground">{formatCurrency(invoice.amount)}</span>
                       {invoice.pdfUrl ? (
                         <a
@@ -570,23 +570,23 @@ export default function SubscriptionsPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="space-y-1 text-sm">
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Limite do plano (usuários incluídos)</span>
                     <span className="font-medium text-foreground">
                       {seats.included === -1 || seats.included === null ? 'Ilimitado' : seats.included}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Usuários ativos</span>
                     <span className="font-medium text-foreground">{seats.activeUsers}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Assentos extras em uso</span>
                     <span className={cn('font-semibold', seats.extraUsers > 0 ? 'text-amber-500' : 'text-foreground')}>
                       {seats.extraUsers}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Assentos cobrados na assinatura</span>
                     <span className="font-medium text-foreground">{seats.billedSeats}</span>
                   </div>
@@ -601,11 +601,11 @@ export default function SubscriptionsPage() {
 
                 {/* Composição mensal: plano + extras (R$ 20 por assento) */}
                 <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5 text-sm">
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Valor por assento extra</span>
                     <span className="font-medium text-foreground">{formatCurrency(seats.pricing.monthlyUnit)}/mês</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Total mensal dos assentos extras</span>
                     <span className="font-medium text-foreground">
                       {seats.extraUsers > 0
@@ -613,11 +613,11 @@ export default function SubscriptionsPage() {
                         : formatCurrency(0)}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-muted-foreground">Plano</span>
                     <span className="font-medium text-foreground">{formatCurrency(seats.pricing.planMonthlyPrice)}/mês</span>
                   </div>
-                  <div className="flex justify-between border-t border-border pt-1.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border pt-1.5">
                     <span className="font-semibold text-foreground">Total da assinatura (plano + extras)</span>
                     <span className="font-bold text-foreground">{formatCurrency(seats.pricing.monthlyTotal)}/mês</span>
                   </div>
@@ -634,19 +634,20 @@ export default function SubscriptionsPage() {
                   )}
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="gradient"
                     size="sm"
-                    className="flex-1"
+                    className="flex-1 min-w-0 whitespace-normal"
                     disabled={!seats.hasActiveSubscription}
                     onClick={() => setBuySeatOpen(true)}
                   >
-                    <UserPlus className="h-4 w-4 mr-2" /> Antecipar cobrança de assento
+                    <UserPlus className="h-4 w-4 mr-2 flex-shrink-0" /> Antecipar cobrança de assento
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
+                    className="flex-shrink-0"
                     onClick={handleSyncSeats}
                     loading={isSyncingSeats}
                     title="Reconciliar a cobrança com o uso atual"

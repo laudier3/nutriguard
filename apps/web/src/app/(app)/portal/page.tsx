@@ -337,8 +337,8 @@ export default function PortalPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {mealPlan.meals?.map((meal: any) => (
                       <div key={meal.id} className="rounded-xl border border-border p-4">
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-semibold text-foreground">{meal.title}</h3>
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <h3 className="font-semibold text-foreground min-w-0 break-words">{meal.title}</h3>
                           {meal.timeHint && (
                             <span className="flex items-center gap-1 text-xs text-muted-foreground">
                               <Clock className="h-3 w-3" />

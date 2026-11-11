@@ -153,7 +153,11 @@ function FloatingChat() {
         aria-label={isOpen ? 'Fechar assistente' : 'Abrir assistente'}
         data-no-loading
         className={cn(
-          'pointer-events-auto fixed bottom-6 right-6 flex h-14 w-14 items-center justify-center rounded-full gradient-brand text-white shadow-lg transition-all duration-200 hover:shadow-xl hover:brightness-110 active:scale-95',
+          'pointer-events-auto fixed right-4 sm:right-6 flex h-14 w-14 items-center justify-center rounded-full gradient-brand text-white shadow-lg transition-all duration-200 hover:shadow-xl hover:brightness-110 active:scale-95',
+          // Abaixo de lg (1024px) o menu inferior (56px + safe area) está
+          // presente: o FAB fica ACIMA dele com folga de 12px. Em desktop
+          // volta ao offset original. Nunca sobrepõe os itens do menu.
+          'bottom-[calc(env(safe-area-inset-bottom,0px)+4.25rem)] lg:bottom-6',
         )}
       >
         <AnimatePresence mode="wait" initial={false}>
@@ -178,7 +182,7 @@ function FloatingChat() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.2 }}
-            className="pointer-events-auto fixed inset-0 flex flex-col overflow-hidden border-border bg-background shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-6 sm:top-auto sm:h-[560px] sm:w-[380px] sm:max-h-[calc(100vh-7rem)] sm:rounded-2xl sm:border"
+            className="pointer-events-auto fixed inset-0 flex flex-col overflow-hidden border-border bg-background shadow-2xl sm:inset-x-auto sm:right-6 sm:top-auto sm:h-[560px] sm:w-[380px] sm:max-h-[calc(100dvh-7rem)] sm:rounded-2xl sm:border [padding-top:env(safe-area-inset-top,0px)] sm:pt-0 sm:bottom-[calc(env(safe-area-inset-bottom,0px)+8.25rem)] lg:bottom-24"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -255,8 +259,8 @@ function FloatingChat() {
               )}
             </div>
 
-            {/* Input */}
-            <div className="border-t border-border p-3">
+            {/* Input — pb respeita a safe area inferior (gesto do sistema) */}
+            <div className="border-t border-border px-3 pt-3 pb-[max(env(safe-area-inset-bottom,0px),0.75rem)]">
               <div className="flex items-end gap-2">
                 <textarea
                   ref={textareaRef}

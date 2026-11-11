@@ -79,7 +79,7 @@ export function Header() {
   return (
     <header className="sticky top-0 z-20 flex items-center justify-between h-16 px-4 md:px-6 border-b border-border bg-background/80 backdrop-blur-xl">
       {/* Left: Hamburger + Search */}
-      <div className="flex items-center gap-3 flex-1 max-w-xl">
+      <div className="flex items-center gap-3 flex-1 max-w-xl min-w-0">
         {/* Hamburger — mobile only */}
         <button
           onClick={toggle}
@@ -92,12 +92,12 @@ export function Header() {
         <button
           onClick={() => setSearchOpen(true)}
           className={cn(
-            "flex items-center gap-2 w-full max-w-md h-9 rounded-lg border border-input bg-muted/50 px-3 text-sm text-muted-foreground transition-all duration-200 hover:bg-muted hover:border-ring/50",
+            "flex items-center gap-2 w-full max-w-md min-w-0 h-9 rounded-lg border border-input bg-muted/50 px-3 text-sm text-muted-foreground transition-all duration-200 hover:bg-muted hover:border-ring/50",
           )}
           data-no-loading
         >
           <Search className="h-4 w-4 flex-shrink-0" />
-          <span className="flex-1 text-left">Pesquisar...</span>
+          <span className="flex-1 min-w-0 truncate text-left">Pesquisar...</span>
           <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
             <Command className="h-3 w-3" />K
           </kbd>

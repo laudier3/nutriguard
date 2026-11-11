@@ -91,19 +91,19 @@ export default function SupplierDetailPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4 min-w-0">
           <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-foreground">{supplier.name}</h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-foreground min-w-0 break-words">{supplier.name}</h1>
               <Badge variant={supplier.status === 'ACTIVE' ? 'success' : 'secondary'}>
                 {supplier.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
               </Badge>
             </div>
-            <div className="flex items-center gap-3 mt-0.5 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5 text-sm text-muted-foreground">
               {supplier.cnpj && <span>{formatCnpj(supplier.cnpj)}</span>}
               {supplier.category && <span className="flex items-center gap-1"><Truck className="h-3.5 w-3.5" /> {supplier.category}</span>}
               {supplier.rating > 0 && <span className="flex items-center gap-1 text-amber-500"><Star className="h-3.5 w-3.5 fill-current" /> {supplier.rating}</span>}

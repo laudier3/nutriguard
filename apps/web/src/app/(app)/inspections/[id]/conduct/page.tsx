@@ -468,9 +468,9 @@ export default function InspectionConductPage() {
 
       {/* Section title */}
       {section && (
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-foreground">{section.title}</h2>
-          <span className="text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 className="text-lg font-bold text-foreground min-w-0 break-words">{section.title}</h2>
+          <span className="text-sm text-muted-foreground flex-shrink-0">
             Seção {currentSection + 1} de {sections.length}
           </span>
         </div>

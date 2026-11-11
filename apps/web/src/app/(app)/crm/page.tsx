@@ -210,7 +210,7 @@ export default function CrmPage() {
           </div>
 
           {meta && meta.totalPages > 1 && (
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">Página {meta.page} de {meta.totalPages} · {meta.total} leads</p>
               <div className="flex gap-2">
                 <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Anterior</Button>

@@ -56,9 +56,9 @@ export default function DocumentsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Documentos</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-3xl font-bold text-foreground break-words">Documentos</h1>
           <p className="text-muted-foreground mt-1">POPs, Manuais, Registros e Fichas Técnicas</p>
         </div>
         <Button variant="gradient" onClick={() => setCreateOpen(true)}>
@@ -144,7 +144,7 @@ export default function DocumentsPage() {
                             <span className="text-xs px-1.5 py-0.5 rounded font-medium bg-primary/10 text-primary">v{doc.version}</span>
                             <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
                           </div>
-                          <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-muted-foreground">
                             <span>{style.label}{doc.category ? ` · ${doc.category}` : ''}</span>
                             <span className="flex items-center gap-1"><History className="h-3 w-3" /> {doc._count.versions} {doc._count.versions === 1 ? 'versão' : 'versões'}</span>
                             {doc.validUntil && (
@@ -155,7 +155,7 @@ export default function DocumentsPage() {
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 flex-shrink-0">
                           <Button variant="ghost" size="icon" className="h-8 w-8"><Download className="h-4 w-4" /></Button>
                           <Button variant="ghost" size="icon" className="h-8 w-8"><MoreVertical className="h-4 w-4" /></Button>
                         </div>
@@ -168,7 +168,7 @@ export default function DocumentsPage() {
           </div>
 
           {meta && meta.totalPages > 1 && (
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 Mostrando {((meta.page - 1) * meta.limit) + 1} a {Math.min(meta.page * meta.limit, meta.total)} de {meta.total}
               </p>

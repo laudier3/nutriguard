@@ -197,12 +197,12 @@ export default function CalendarPage() {
       className="space-y-6"
     >
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-3xl font-bold text-foreground">Agenda</h1>
           <p className="text-muted-foreground mt-1">Gerencie seus compromissos e inspeções</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-shrink-0">
           <Button variant="outline" size="sm" onClick={goToToday}>Hoje</Button>
           <Button variant="gradient" size="sm" onClick={openNewEvent}>
             <Plus className="h-4 w-4 mr-2" /> Novo Evento

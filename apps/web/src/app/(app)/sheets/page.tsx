@@ -262,7 +262,7 @@ export default function SheetsPage() {
 
           {/* ── Paginação ─────────────────────────────────────────── */}
           {!!meta && meta.totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
               <span>
                 {meta.total} planilha(s) — página {meta.page} de {meta.totalPages}
               </span>
