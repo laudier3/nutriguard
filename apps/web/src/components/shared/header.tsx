@@ -205,7 +205,6 @@ export function Header() {
                   </button>
                   <div className="my-1 border-t border-border" />
                   <InstallAppButton onAction={() => setUserMenuOpen(false)} />
-                  <div className="my-1 border-t border-border" />
                   <button
                     onClick={() => {
                       handleLogout();

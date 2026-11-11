@@ -53,6 +53,7 @@ export function InstallAppButton({ onAction }: { onAction?: () => void }) {
       >
         <Download className="h-4 w-4" /> Instalar aplicativo
       </button>
+      <div className="my-1 border-t border-border" />
 
       {/* Instruções para iOS — Safari não tem beforeinstallprompt */}
       {iosHelp && (
