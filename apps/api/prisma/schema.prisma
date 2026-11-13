@@ -347,6 +347,13 @@ model User {
   emailVerifyToken   String?
   emailVerifyExpires DateTime?
 
+  // Conta exclusiva de revisão do Google Play Console: recebe as features
+  // de um plano ativo SEM assinatura/pagamento (REVIEW_PLAN), definida
+  // apenas pelo script prisma/play-review-account.ts. As exceções de
+  // autenticação valem SOMENTE quando esta flag é true — nunca para
+  // usuários comuns.
+  isPlayReviewer Boolean @default(false)
+
   // Password Reset
   resetPasswordToken   String?
   resetPasswordExpires DateTime?

@@ -10,7 +10,7 @@ import * as jwt from 'jsonwebtoken';
 import { ConfigService } from '../../config/config.service';
 import { JwtPayload } from '../decorators/current-user.decorator';
 import { hashToken } from '../utils/token-hash.util';
-import { TRIAL_PLAN, buildActivePlanFeatures } from '../constants/free-plan';
+import { TRIAL_PLAN, REVIEW_PLAN, buildActivePlanFeatures } from '../constants/free-plan';
 
 export const IS_PUBLIC_KEY = 'isPublic';
 
@@ -73,7 +73,7 @@ export class JwtAuthGuard {
       // Verify user exists and is active
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, status: true, role: true, companyId: true, accessPermissions: true },
+        select: { id: true, status: true, role: true, companyId: true, accessPermissions: true, isPlayReviewer: true },
       });
 
       if (!user || user.status === 'INACTIVE' || user.status === 'SUSPENDED') {
@@ -103,7 +103,17 @@ export class JwtAuthGuard {
       // Refresh plan info from DB (plan may have changed since token was issued).
       // Sem assinatura com plano NÃO há modo de teste — fallback Free abaixo
       // (o teste de 7 dias da empresa sem assinatura não libera abas).
-      if (user.companyId) {
+      if (user.isPlayReviewer) {
+        // Conta de revisão do Google Play Console: acesso completo SEM
+        // assinatura/pagamento (exceção exclusiva desta conta).
+        payload.plan = {
+          id: REVIEW_PLAN.id,
+          name: REVIEW_PLAN.name,
+          slug: REVIEW_PLAN.slug,
+          plan: REVIEW_PLAN.plan,
+          features: REVIEW_PLAN.features,
+        };
+      } else if (user.companyId) {
         const subscription = await this.prisma.subscription.findUnique({
           where: { companyId: user.companyId },
           include: { plan: { select: { id: true, name: true, slug: true, plan: true, features: true } } },

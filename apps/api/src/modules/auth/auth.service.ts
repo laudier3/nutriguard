@@ -28,7 +28,7 @@ import { MailService } from '../../common/services/mail.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { generateSlug } from '../../common/utils/slug.util';
 import { hashToken } from '../../common/utils/token-hash.util';
-import { TRIAL_PLAN, buildActivePlanFeatures } from '../../common/constants/free-plan';
+import { TRIAL_PLAN, REVIEW_PLAN, buildActivePlanFeatures } from '../../common/constants/free-plan';
 
 @Injectable()
 export class AuthService {
@@ -379,6 +379,10 @@ export class AuthService {
   }
 
   private async getUserPlan(user: any) {
+    // Conta de revisão do Google Play Console: acesso completo SEM
+    // assinatura/pagamento (exceção exclusiva desta conta).
+    if (user.isPlayReviewer) return REVIEW_PLAN;
+
     if (!user.companyId) return null;
     const subscription = await this.prisma.subscription.findUnique({
       where: { companyId: user.companyId },
@@ -416,16 +420,20 @@ export class AuthService {
   private async generateTokens(user: any, ip: string, userAgent: string) {
     const planData = await this.getUserPlan(user);
 
-    // Limite de sessões simultâneas por plano (sem plano = FREE = 2)
-    const sessionLimit = AuthService.getSessionLimit(planData?.plan);
-    const activeSessions = await this.prisma.session.count({
-      where: { userId: user.id, expiresAt: { gt: new Date() } },
-    });
-    if (activeSessions >= sessionLimit) {
-      throw new ForbiddenException(
-        `Limite de ${sessionLimit} sessões simultâneas do seu plano atingido. ` +
-          `Encerre outras sessões em Configurações > Sessões Ativas ou faça upgrade do plano.`,
-      );
+    // Limite de sessões simultâneas por plano (sem plano = FREE = 2).
+    // A conta de revisão do Google Play fica isenta do limite (os
+    // revisores abrem/fecham o app várias vezes durante a análise).
+    if (!user.isPlayReviewer) {
+      const sessionLimit = AuthService.getSessionLimit(planData?.plan);
+      const activeSessions = await this.prisma.session.count({
+        where: { userId: user.id, expiresAt: { gt: new Date() } },
+      });
+      if (activeSessions >= sessionLimit) {
+        throw new ForbiddenException(
+          `Limite de ${sessionLimit} sessões simultâneas do seu plano atingido. ` +
+            `Encerre outras sessões em Configurações > Sessões Ativas ou faça upgrade do plano.`,
+        );
+      }
     }
 
     const payload: JwtPayload = {

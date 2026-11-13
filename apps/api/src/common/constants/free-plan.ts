@@ -117,3 +117,23 @@ export function buildActivePlanFeatures(planFeatures: any): Record<string, any> 
     typeof planFeatures?.users === 'number' ? planFeatures.users : ACTIVE_PLAN_FEATURES.users;
   return { ...ACTIVE_PLAN_FEATURES, users };
 }
+
+/**
+ * Plano da conta de revisão do Google Play Console (User.isPlayReviewer):
+ * mesmas features de um plano ativo, SEM assinatura e SEM pagamento.
+ * Concedido exclusivamente à conta de revisão criada pelo script
+ * prisma/play-review-account.ts — nenhuma outra conta recebe este plano.
+ */
+export const REVIEW_PLAN_FEATURES: Record<string, any> = {
+  ...ACTIVE_PLAN_FEATURES,
+  users: 10,
+};
+
+export const REVIEW_PLAN = {
+  id: 'play-review',
+  name: 'Google Play Review',
+  slug: 'play-review',
+  plan: 'REVIEW',
+  features: REVIEW_PLAN_FEATURES,
+  order: 100,
+};
