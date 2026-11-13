@@ -5,11 +5,12 @@ import { motion } from 'framer-motion';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { User, Mail, Phone, Camera, Save, Loader2 } from 'lucide-react';
+import { User, Mail, Phone, Camera, Save, Loader2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
+import { DeleteAccountDialog } from '@/components/delete-account-dialog';
 import { toast } from 'sonner';
 import { getInitials } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
@@ -26,6 +27,7 @@ type ProfileForm = z.infer<typeof profileSchema>;
 export default function ProfileSettingsPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { user, refreshUser } = useAuth();
 
@@ -161,6 +163,24 @@ export default function ProfileSettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      {/* Zona de perigo — exclusão definitiva da conta */}
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="text-destructive">Zona de perigo</CardTitle>
+          <CardDescription>
+            Excluir sua conta apaga permanentemente todos os seus dados, sem
+            deixar registro. Esta ação não pode ser desfeita.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex justify-end">
+          <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
+            <Trash2 className="h-4 w-4 mr-2" /> Excluir minha conta
+          </Button>
+        </CardContent>
+      </Card>
+
+      <DeleteAccountDialog open={deleteOpen} onOpenChange={setDeleteOpen} />
     </motion.div>
   );
 }

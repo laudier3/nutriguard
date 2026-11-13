@@ -223,6 +223,20 @@ export class StripeService {
     });
   }
 
+  /**
+   * Exclui o customer no Stripe (usado na exclusão definitiva da conta do
+   * usuário — apaga também os dados de cobrança lá). Best-effort: quem chama
+   * decide se o erro é fatal.
+   */
+  async deleteCustomer(customerId: string) {
+    try {
+      return await this.stripe.customers.del(customerId);
+    } catch (err: any) {
+      this.logger.error(`Failed to delete Stripe customer ${customerId}: ${err.message}`);
+      throw err;
+    }
+  }
+
   async createCustomer(email: string, name: string) {
     return this.stripe.customers.create({ email, name });
   }

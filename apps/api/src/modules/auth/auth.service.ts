@@ -23,9 +23,12 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { DeleteAccountDto } from './dto/delete-account.dto';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import { MailService } from '../../common/services/mail.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
+import { UploadService } from '../upload/upload.service';
+import { StripeService } from '../payments/stripe.service';
 import { generateSlug } from '../../common/utils/slug.util';
 import { hashToken } from '../../common/utils/token-hash.util';
 import { TRIAL_PLAN, REVIEW_PLAN, buildActivePlanFeatures } from '../../common/constants/free-plan';
@@ -41,6 +44,8 @@ export class AuthService {
     private readonly mailService: MailService,
     private readonly googleClient: OAuth2Client,
     private readonly affiliates: AffiliatesService,
+    private readonly uploads: UploadService,
+    private readonly stripe: StripeService,
   ) {}
 
   // ===================================================================
@@ -608,6 +613,317 @@ export class AuthService {
     });
 
     return { message: 'Logout realizado com sucesso' };
+  }
+
+  // ===================================================================
+  // EXCLUSÃO DEFINITIVA DA CONTA (self-service)
+  // "Sem deixar registro": apaga o usuário, todas as empresas das quais é
+  // dono (com todos os dados), arquivos em S3/MinIO, histórico de auditoria
+  // e os dados de cobrança no Stripe. Irreversível.
+  // ===================================================================
+
+  async deleteAccount(userId: string, dto: DeleteAccountDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+
+    // Contas protegidas: super admin do sistema e a conta permanente de
+    // revisão do Google Play (exigência da Play Store).
+    if (user.role === 'SUPER_ADMIN') {
+      throw new ForbiddenException(
+        'A conta de administrador do sistema não pode ser excluída por este meio',
+      );
+    }
+    if (user.isPlayReviewer) {
+      throw new ForbiddenException(
+        'A conta de revisão do Google Play não pode ser excluída',
+      );
+    }
+
+    // Confirmação por senha — obrigatória para contas com senha (impede que
+    // uma sessão roubada destrua a conta). Contas criadas via Google não têm
+    // senha e confirmam sem ela.
+    if (user.passwordHash) {
+      if (!dto.password) {
+        throw new BadRequestException(
+          'Digite sua senha atual para confirmar a exclusão',
+        );
+      }
+      const valid = await bcrypt.compare(dto.password, user.passwordHash);
+      if (!valid) throw new BadRequestException('Senha incorreta');
+    }
+
+    // Empresas das quais o usuário é dono — serão apagadas por completo.
+    const ownedCompanies = await this.prisma.company.findMany({
+      where: { ownerId: userId },
+      select: { id: true },
+    });
+
+    // 1) Stripe: cancela assinaturas e apaga os customers das empresas do
+    //    dono (best-effort — falha de rede não bloqueia a exclusão).
+    for (const { id: companyId } of ownedCompanies) {
+      const subs = await this.prisma.subscription.findMany({
+        where: { companyId, stripeSubscriptionId: { not: null } },
+        select: { stripeSubscriptionId: true, stripeCustomerId: true },
+      });
+      const customers = new Set<string>();
+      for (const sub of subs) {
+        if (sub.stripeSubscriptionId) {
+          try {
+            await this.stripe.cancelSubscription(sub.stripeSubscriptionId);
+          } catch (err: any) {
+            this.logger.warn(
+              `Stripe cancel failed (${sub.stripeSubscriptionId}): ${err.message}`,
+            );
+          }
+        }
+        if (sub.stripeCustomerId) customers.add(sub.stripeCustomerId);
+      }
+      for (const customerId of customers) {
+        try {
+          await this.stripe.deleteCustomer(customerId);
+        } catch (err: any) {
+          this.logger.warn(
+            `Stripe customer delete failed (${customerId}): ${err.message}`,
+          );
+        }
+      }
+    }
+
+    // 2) S3/MinIO: apaga os arquivos das empresas do dono e o avatar do
+    //    próprio usuário (best-effort por arquivo).
+    await this.eraseCompanyFiles(ownedCompanies.map((c) => c.id));
+    if (user.avatar) {
+      try {
+        await this.uploads.deleteFile(user.avatar);
+      } catch {
+        /* best-effort */
+      }
+    }
+
+    // 3) Banco: wipe transacional na ordem exigida pelas FKs Restrict.
+    await this.prisma.$transaction(async (tx) => {
+      for (const { id: companyId } of ownedCompanies) {
+        const subscriptions = await tx.subscription.findMany({
+          where: { companyId },
+          select: { id: true },
+        });
+        // AffiliateConversion.subscription é Restrict — remove antes.
+        if (subscriptions.length) {
+          await tx.affiliateConversion.deleteMany({
+            where: { subscriptionId: { in: subscriptions.map((s) => s.id) } },
+          });
+        }
+
+        const companyUsers = await tx.user.findMany({
+          where: { companyId },
+          select: { id: true },
+        });
+        for (const member of companyUsers) {
+          await this.wipeUserRecords(tx, member.id);
+        }
+
+        // "Sem deixar registro": apaga também a auditoria da empresa
+        // (as linhas de outros módulos caem no cascade da Company).
+        await tx.auditLog.deleteMany({ where: { companyId } });
+
+        await tx.company.delete({ where: { id: companyId } });
+        this.logger.log(
+          `Company ${companyId} wiped (account deletion by ${userId})`,
+        );
+      }
+
+      // O usuário pode ser membro (não dono) da empresa ativa: remove os
+      // próprios registros e a si mesmo (sessões/refresh tokens caem em
+      // cascade). Quando é dono, o cascade da Company já o removeu — o
+      // findUnique evita o P2025 do delete.
+      await this.wipeUserRecords(tx, userId);
+      await tx.auditLog.deleteMany({ where: { userId } });
+      const stillExists = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
+      });
+      if (stillExists) {
+        await tx.user.delete({ where: { id: userId } });
+      }
+    });
+
+    return { message: 'Conta excluída permanentemente' };
+  }
+
+  /**
+   * Remove os registros do usuário que NÃO caem em cascade: programa de
+   * afiliados e matrículas em treinamentos (FKs Restrict). As conversões do
+   * afiliado são apagadas TODAS — inclusive de assinaturas de outras
+   * empresas — porque são registros sobre este usuário ("sem deixar
+   * registro"); as assinaturas de terceiros permanecem intactas.
+   */
+  private async wipeUserRecords(tx: any, userId: string) {
+    const affiliate = await tx.affiliate.findUnique({ where: { userId } });
+    if (affiliate) {
+      await tx.affiliatePayout.deleteMany({
+        where: { affiliateId: affiliate.id },
+      });
+      await tx.affiliateConversion.deleteMany({
+        where: { affiliateId: affiliate.id },
+      });
+      await tx.affiliateClick.deleteMany({
+        where: { affiliateId: affiliate.id },
+      });
+      await tx.affiliate.delete({ where: { id: affiliate.id } });
+    }
+    await tx.enrollment.deleteMany({ where: { userId } });
+  }
+
+  /**
+   * Coleta e apaga os arquivos em S3/MinIO das empresas (best-effort por
+   * arquivo — nunca bloqueia a exclusão da conta).
+   */
+  private async eraseCompanyFiles(companyIds: string[]) {
+    if (!companyIds.length) return;
+
+    const keys = new Set<string>();
+    const safe = async (
+      query: Promise<any[]>,
+      pick: (row: any) => string | null | undefined,
+    ) => {
+      try {
+        const rows = await query;
+        for (const row of rows) {
+          const key = pick(row);
+          if (key && !key.startsWith('http')) keys.add(key);
+        }
+      } catch {
+        /* best-effort */
+      }
+    };
+    const collectIds = (
+      target: Set<string>,
+    ): ((row: any) => null) => (row) => {
+      target.add(row.id);
+      return null;
+    };
+
+    const clientIds = new Set<string>();
+    const inspectionIds = new Set<string>();
+    const documentIds = new Set<string>();
+    const supplierIds = new Set<string>();
+    const feedbackIds = new Set<string>();
+
+    const company = { id: { in: companyIds } };
+
+    await safe(
+      this.prisma.company.findMany({
+        where: company,
+        select: { logo: true, favicon: true },
+      }),
+      (r) => {
+        if (r.favicon) keys.add(r.favicon);
+        return r.logo;
+      },
+    );
+    await safe(
+      this.prisma.user.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { avatar: true },
+      }),
+      (r) => r.avatar,
+    );
+    await safe(
+      this.prisma.client.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { id: true },
+      }),
+      collectIds(clientIds),
+    );
+    await safe(
+      this.prisma.inspection.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { id: true },
+      }),
+      collectIds(inspectionIds),
+    );
+    await safe(
+      this.prisma.document.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { id: true },
+      }),
+      collectIds(documentIds),
+    );
+    await safe(
+      this.prisma.supplier.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { id: true },
+      }),
+      collectIds(supplierIds),
+    );
+    await safe(
+      this.prisma.feedback.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { id: true },
+      }),
+      collectIds(feedbackIds),
+    );
+
+    if (clientIds.size) {
+      await safe(
+        this.prisma.clientFile.findMany({
+          where: { clientId: { in: [...clientIds] } },
+          select: { url: true },
+        }),
+        (r) => r.url,
+      );
+    }
+    if (inspectionIds.size) {
+      await safe(
+        this.prisma.inspectionAttachment.findMany({
+          where: { inspectionId: { in: [...inspectionIds] } },
+          select: { url: true },
+        }),
+        (r) => r.url,
+      );
+    }
+    if (documentIds.size) {
+      await safe(
+        this.prisma.documentVersion.findMany({
+          where: { documentId: { in: [...documentIds] } },
+          select: { fileUrl: true },
+        }),
+        (r) => r.fileUrl,
+      );
+    }
+    if (supplierIds.size) {
+      await safe(
+        this.prisma.supplierCertificate.findMany({
+          where: { supplierId: { in: [...supplierIds] } },
+          select: { fileUrl: true },
+        }),
+        (r) => r.fileUrl,
+      );
+    }
+    if (feedbackIds.size) {
+      await safe(
+        this.prisma.feedbackAttachment.findMany({
+          where: { feedbackId: { in: [...feedbackIds] } },
+          select: { objectKey: true },
+        }),
+        (r) => r.objectKey,
+      );
+    }
+    await safe(
+      this.prisma.reportImage.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { key: true },
+      }),
+      (r) => r.key,
+    );
+
+    for (const key of keys) {
+      try {
+        await this.uploads.deleteFile(key);
+      } catch {
+        /* best-effort */
+      }
+    }
   }
 
   // ===================================================================

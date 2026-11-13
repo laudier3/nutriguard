@@ -5,6 +5,8 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
+import { UploadService } from '../upload/upload.service';
+import { StripeService } from '../payments/stripe.service';
 import { ForbiddenException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import { hashToken } from '../../common/utils/token-hash.util';
@@ -66,6 +68,8 @@ describe('AuthService — sessões', () => {
           },
         },
         { provide: OAuth2Client, useValue: { verifyIdToken: jest.fn() } },
+        { provide: UploadService, useValue: { deleteFile: jest.fn().mockResolvedValue({ message: 'ok' }) } },
+        { provide: StripeService, useValue: { cancelSubscription: jest.fn(), deleteCustomer: jest.fn() } },
       ],
     }).compile();
 

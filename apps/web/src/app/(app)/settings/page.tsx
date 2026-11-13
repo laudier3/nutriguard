@@ -1,8 +1,11 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
-import { User, Shield, Users, Building2, CreditCard, Key } from 'lucide-react';
+import { User, Shield, Users, Building2, CreditCard, Key, Trash2 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { DeleteAccountDialog } from '@/components/delete-account-dialog';
 
 const settingsCards = [
   { title: 'Perfil', description: 'Suas informações pessoais', icon: User, href: '/settings/profile', color: 'text-blue-500', bg: 'bg-blue-500/10' },
@@ -14,6 +17,8 @@ const settingsCards = [
 ];
 
 export default function SettingsPage() {
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
   return (
     <div className="space-y-6">
       <div>
@@ -35,6 +40,24 @@ export default function SettingsPage() {
           </Link>
         ))}
       </div>
+
+      {/* Zona de perigo — exclusão definitiva da conta */}
+      <Card className="border-destructive/40 bg-destructive/5">
+        <CardContent className="p-6 flex flex-col sm:flex-row items-start sm:items-center gap-4 justify-between">
+          <div>
+            <h3 className="font-semibold text-destructive mb-1">Excluir conta</h3>
+            <p className="text-sm text-muted-foreground">
+              Apaga permanentemente todos os seus dados, sem deixar registro.
+              Esta ação é irreversível.
+            </p>
+          </div>
+          <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
+            <Trash2 className="h-4 w-4 mr-2" /> Excluir minha conta
+          </Button>
+        </CardContent>
+      </Card>
+
+      <DeleteAccountDialog open={deleteOpen} onOpenChange={setDeleteOpen} />
     </div>
   );
 }

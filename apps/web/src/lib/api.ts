@@ -182,6 +182,9 @@ export const authApi = {
 
   revokeAllSessions: () => api.delete("/auth/sessions"),
 
+  deleteAccount: (password?: string) =>
+    api.delete("/auth/account", { data: { password } }),
+
   enable2FA: () => api.post("/auth/2fa/enable"),
 
   verify2FA: (token: string) => api.post("/auth/2fa/verify", { token }),

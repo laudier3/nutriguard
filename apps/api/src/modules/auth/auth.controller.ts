@@ -23,6 +23,7 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { DeleteAccountDto } from './dto/delete-account.dto';
 import { TwoFactorLoginDto } from './dto/two-factor-login.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
@@ -288,6 +289,25 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.authService.changePassword(user.sub, dto);
+  }
+
+  @Delete('account')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Excluir a conta permanentemente (apaga TODOS os dados — irreversível)',
+  })
+  @ApiResponse({ status: 200, description: 'Conta excluída permanentemente' })
+  @ApiResponse({ status: 400, description: 'Senha incorreta ou ausente' })
+  @ApiResponse({ status: 403, description: 'Conta protegida contra exclusão' })
+  async deleteAccount(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: DeleteAccountDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    // Invalida o refresh token (cookie httpOnly) junto com a conta.
+    clearRefreshTokenCookie(res);
+    return this.authService.deleteAccount(user.sub, dto);
   }
 
   @Get('sessions')

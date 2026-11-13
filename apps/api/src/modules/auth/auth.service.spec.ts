@@ -5,7 +5,9 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
 import { MailService } from '../../common/services/mail.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
-import { BadRequestException, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
+import { UploadService } from '../upload/upload.service';
+import { StripeService } from '../payments/stripe.service';
+import { BadRequestException, ForbiddenException, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcryptjs';
 import * as speakeasy from 'speakeasy';
@@ -16,9 +18,69 @@ describe('AuthService', () => {
   let jwt: JwtService;
   let module: TestingModule;
   let affiliatesMock: { validateReferral: jest.Mock };
+  let uploads: UploadService;
+  let stripe: StripeService;
 
   beforeEach(async () => {
     affiliatesMock = { validateReferral: jest.fn().mockResolvedValue(null) };
+    // Mock do Prisma compartilhado: $transaction roda o callback com o
+    // próprio mock como client transacional.
+    const prismaMock: any = {
+      user: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      company: {
+        create: jest.fn(),
+        update: jest.fn(),
+        findUnique: jest.fn(),
+        findMany: jest.fn(),
+        delete: jest.fn(),
+      },
+      affiliate: {
+        findUnique: jest.fn(),
+        delete: jest.fn(),
+      },
+      affiliatePayout: { deleteMany: jest.fn() },
+      affiliateConversion: { deleteMany: jest.fn() },
+      affiliateClick: { deleteMany: jest.fn() },
+      enrollment: { deleteMany: jest.fn() },
+      auditLog: { deleteMany: jest.fn() },
+      subscription: {
+        findUnique: jest.fn(),
+        findMany: jest.fn(),
+      },
+      client: { findMany: jest.fn().mockResolvedValue([]) },
+      clientFile: { findMany: jest.fn().mockResolvedValue([]) },
+      inspection: { findMany: jest.fn().mockResolvedValue([]) },
+      inspectionAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+      document: { findMany: jest.fn().mockResolvedValue([]) },
+      documentVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierCertificate: { findMany: jest.fn().mockResolvedValue([]) },
+      feedback: { findMany: jest.fn().mockResolvedValue([]) },
+      feedbackAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+      reportImage: { findMany: jest.fn().mockResolvedValue([]) },
+      refreshToken: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      session: {
+        create: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+        updateMany: jest.fn(),
+        deleteMany: jest.fn(),
+      },
+    };
+    prismaMock.$transaction = jest.fn((cb: any) => cb(prismaMock));
+
     module = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -28,38 +90,7 @@ describe('AuthService', () => {
         },
         {
           provide: PrismaClient,
-          useValue: {
-            user: {
-              findUnique: jest.fn(),
-              findFirst: jest.fn(),
-              create: jest.fn(),
-              update: jest.fn(),
-            },
-            company: {
-              create: jest.fn(),
-              update: jest.fn(),
-              findUnique: jest.fn(),
-            },
-            affiliate: {
-              findUnique: jest.fn(),
-            },
-            subscription: {
-              findUnique: jest.fn(),
-            },
-            refreshToken: {
-              create: jest.fn(),
-              findUnique: jest.fn(),
-              update: jest.fn(),
-              updateMany: jest.fn(),
-            },
-            session: {
-              create: jest.fn(),
-              findMany: jest.fn(),
-              count: jest.fn(),
-              updateMany: jest.fn(),
-              deleteMany: jest.fn(),
-            },
-          },
+          useValue: prismaMock,
         },
         {
           provide: JwtService,
@@ -105,12 +136,27 @@ describe('AuthService', () => {
             getToken: jest.fn(),
           },
         },
+        {
+          provide: UploadService,
+          useValue: {
+            deleteFile: jest.fn().mockResolvedValue({ message: 'ok' }),
+          },
+        },
+        {
+          provide: StripeService,
+          useValue: {
+            cancelSubscription: jest.fn().mockResolvedValue({}),
+            deleteCustomer: jest.fn().mockResolvedValue({}),
+          },
+        },
       ],
     }).compile();
 
     service = module.get<AuthService>(AuthService);
     prisma = module.get<PrismaClient>(PrismaClient);
     jwt = module.get<JwtService>(JwtService);
+    uploads = module.get<UploadService>(UploadService);
+    stripe = module.get<StripeService>(StripeService);
   });
 
   it('should be defined', () => {
@@ -781,6 +827,159 @@ describe('AuthService', () => {
         ),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteAccount', () => {
+    const baseUser = {
+      id: 'user-1',
+      email: 'user@email.com',
+      name: 'User',
+      role: 'ADMIN',
+      isPlayReviewer: false,
+      passwordHash: null,
+      avatar: null,
+    };
+
+    beforeEach(() => {
+      (prisma.company.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.user.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.affiliate.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.affiliatePayout.deleteMany as jest.Mock).mockResolvedValue({});
+      (prisma.affiliateConversion.deleteMany as jest.Mock).mockResolvedValue({});
+      (prisma.affiliateClick.deleteMany as jest.Mock).mockResolvedValue({});
+      (prisma.affiliate.delete as jest.Mock).mockResolvedValue({});
+      (prisma.enrollment.deleteMany as jest.Mock).mockResolvedValue({});
+      (prisma.auditLog.deleteMany as jest.Mock).mockResolvedValue({});
+      (prisma.user.delete as jest.Mock).mockResolvedValue({});
+      (prisma.company.delete as jest.Mock).mockResolvedValue({});
+    });
+
+    it('bloqueia SUPER_ADMIN', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...baseUser,
+        role: 'SUPER_ADMIN',
+      });
+
+      await expect(service.deleteAccount('user-1', {})).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('bloqueia a conta de revisão do Google Play', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...baseUser,
+        isPlayReviewer: true,
+      });
+
+      await expect(service.deleteAccount('user-1', {})).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('exige senha para contas com senha', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...baseUser,
+        passwordHash: await bcrypt.hash('SenhaAtual@123', 4),
+      });
+
+      await expect(service.deleteAccount('user-1', {})).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        service.deleteAccount('user-1', { password: 'senha-errada' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('apaga o usuário, suas empresas, Stripe e arquivos S3', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(baseUser);
+      (prisma.company.findMany as jest.Mock).mockResolvedValue([
+        { id: 'company-1' },
+      ]);
+      (prisma.subscription.findMany as jest.Mock).mockResolvedValue([
+        {
+          stripeSubscriptionId: 'sub_123',
+          stripeCustomerId: 'cus_123',
+        },
+      ]);
+      (prisma.user.findMany as jest.Mock).mockResolvedValue([
+        { id: 'user-1' },
+      ]);
+
+      const result = await service.deleteAccount('user-1', {});
+
+      expect(result.message).toContain('excluída');
+      expect(stripe.cancelSubscription).toHaveBeenCalledWith('sub_123');
+      expect(stripe.deleteCustomer).toHaveBeenCalledWith('cus_123');
+      // Wipe dos registros Restrict do usuário
+      expect(prisma.enrollment.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+      });
+      expect(prisma.auditLog.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+      });
+      // Empresa apagada por completo
+      expect(prisma.company.delete).toHaveBeenCalledWith({
+        where: { id: 'company-1' },
+      });
+      expect(prisma.user.delete).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+      });
+    });
+
+    it('apaga as conversões do afiliado (inclusive de outras empresas)', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(baseUser);
+      (prisma.affiliate.findUnique as jest.Mock).mockResolvedValue({
+        id: 'aff-1',
+      });
+
+      await service.deleteAccount('user-1', {});
+
+      expect(prisma.affiliateConversion.deleteMany).toHaveBeenCalledWith({
+        where: { affiliateId: 'aff-1' },
+      });
+      expect(prisma.affiliate.delete).toHaveBeenCalledWith({
+        where: { id: 'aff-1' },
+      });
+    });
+
+    it('membro (não dono) apaga apenas a própria conta', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(baseUser);
+
+      await service.deleteAccount('user-1', {});
+
+      expect(prisma.company.delete).not.toHaveBeenCalled();
+      expect(prisma.user.delete).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+      });
+    });
+
+    it('aceita conta Google (sem senha) com dto vazio', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(baseUser);
+
+      await expect(service.deleteAccount('user-1', {})).resolves.toBeDefined();
+      expect(prisma.user.delete).toHaveBeenCalled();
+    });
+
+    it('remove os arquivos S3 das empresas (best-effort)', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(baseUser);
+      (prisma.company.findMany as jest.Mock).mockResolvedValue([
+        { id: 'company-1' },
+      ]);
+      (prisma.reportImage.findMany as jest.Mock).mockResolvedValue([
+        { key: 'company-1/report-images/img.png' },
+      ]);
+      (prisma.user.findMany as jest.Mock).mockResolvedValue([]);
+
+      await service.deleteAccount('user-1', {});
+
+      expect(uploads.deleteFile).toHaveBeenCalledWith(
+        'company-1/report-images/img.png',
+      );
     });
   });
 });

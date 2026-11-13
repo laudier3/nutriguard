@@ -5,6 +5,8 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { ConfigService } from '../../config/config.service';
 import { AffiliatesModule } from '../affiliates/affiliates.module';
+import { UploadModule } from '../upload/upload.module';
+import { StripeService } from '../payments/stripe.service';
 
 @Module({
   imports: [
@@ -18,10 +20,12 @@ import { AffiliatesModule } from '../affiliates/affiliates.module';
       inject: [ConfigService],
     }),
     AffiliatesModule,
+    UploadModule,
   ],
   controllers: [AuthController],
   providers: [
     AuthService,
+    StripeService,
     {
       provide: OAuth2Client,
       // Com client secret e redirect URI, o mesmo client serve aos dois fluxos:
