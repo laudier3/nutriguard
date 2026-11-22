@@ -8,6 +8,8 @@ import { OfflineScreen } from '@/components/shared/offline-screen';
 import { ServiceWorkerRegister } from '@/components/shared/service-worker-register';
 import { PwaInstallRegister } from '@/components/shared/pwa-install-register';
 import { AdvancedPwaSetup } from '@/components/shared/advanced-pwa-setup';
+import { GoogleAnalytics } from '@/components/shared/google-analytics';
+import { GA_MEASUREMENT_ID } from '@/lib/ga';
 import { Toaster } from 'sonner';
 import './globals.css';
 
@@ -89,6 +91,24 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <head>
+        {/* Google Analytics 4 — instalação manual da tag global.
+            Fica no layout raiz, então cobre todas as rotas; o gtag('config')
+            abaixo envia o primeiro pageview (as navegações SPA seguintes são
+            rastreadas pelo componente <GoogleAnalytics />). */}
+        <script
+          async
+          src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              window.dataLayer = window.dataLayer || [];
+              function gtag(){dataLayer.push(arguments);}
+              gtag('js', new Date());
+              gtag('config', '${GA_MEASUREMENT_ID}');
+            `,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -123,6 +143,7 @@ export default function RootLayout({
               <ServiceWorkerRegister />
               <PwaInstallRegister />
               <AdvancedPwaSetup />
+              <GoogleAnalytics />
             </AuthProvider>
           </QueryProvider>
         </ThemeProvider>
