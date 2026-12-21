@@ -231,6 +231,10 @@ export const authApi = {
   login: (data: { email: string; password: string }) =>
     api.post("/auth/login", data),
 
+  /** Encerra sessões escolhidas e entra (limite atingido no login). */
+  resolveSessions: (data: { token: string; sessionIds: string[] }) =>
+    api.post("/auth/sessions/resolve", data),
+
   googleLogin: (credential: string) =>
     api.post("/auth/google", { credential }),
 

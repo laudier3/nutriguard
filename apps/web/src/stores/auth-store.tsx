@@ -40,9 +40,24 @@ interface AuthState {
   tempToken: string | null;
 }
 
+export interface ActiveSessionInfo {
+  id: string;
+  device: string;
+  location: string | null;
+  lastActiveAt: string;
+  createdAt: string;
+}
+
 export interface LoginResult {
   requiresTwoFactor: boolean;
   userId?: string;
+  /** Limite de sessões atingido — a tela de login mostra a lista e o
+   *  botão de encerrar (senha já validada). Nunca exige upgrade. */
+  sessionLimitReached?: boolean;
+  sessions?: ActiveSessionInfo[];
+  resolveToken?: string;
+  limit?: number;
+  message?: string;
 }
 
 interface AuthContextType extends AuthState {
@@ -50,7 +65,8 @@ interface AuthContextType extends AuthState {
   loginWithGoogle: (credential: string) => Promise<LoginResult>;
   register: (data: { email: string; name: string; password: string; companyName?: string; ref?: string; acceptTerms?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
-  completeTwoFactor: (userId: string, token: string, tempToken?: string) => Promise<void>;
+  completeTwoFactor: (userId: string, token: string, tempToken?: string) => Promise<LoginResult>;
+  resolveSessionLogin: (resolveToken: string, sessionIds: string[]) => Promise<LoginResult>;
   refreshUser: () => Promise<void>;
   switchCompany: (companyId: string) => Promise<void>;
 }
@@ -133,6 +149,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { requiresTwoFactor: true, userId: data.userId };
     }
 
+    // Limite de sessões: devolve a lista para a tela de login (senha já
+    // validada) — a usuária escolhe qual sessão encerrar e entra.
+    if (data.sessionLimitReached) {
+      return {
+        requiresTwoFactor: false,
+        sessionLimitReached: true,
+        sessions: data.sessions,
+        resolveToken: data.resolveToken,
+        limit: data.limit,
+        message: data.message,
+      };
+    }
+
     // O refresh token vai em cookie httpOnly (path /api/v1/auth) — não fica
     // acessível a JavaScript; só access_token e dados do usuário no localStorage.
     localStorage.setItem('access_token', data.accessToken);
@@ -149,6 +178,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return { requiresTwoFactor: false };
   }, []);
+
+  /** Encerra as sessões escolhidas na tela de login e entra (com o token
+   *  de resolução emitido após a senha correta). */
+  const resolveSessionLogin = useCallback(
+    async (resolveToken: string, sessionIds: string[]): Promise<LoginResult> => {
+      const { data } = await authApi.resolveSessions({ token: resolveToken, sessionIds });
+
+      if (data.requiresTwoFactor) {
+        return { requiresTwoFactor: true, userId: data.userId };
+      }
+
+      // O mesmo caminho do login normal — pode voltar sessionLimitReached de
+      // novo se a contagem mudar no meio do caminho
+      if (data.sessionLimitReached) {
+        return {
+          requiresTwoFactor: false,
+          sessionLimitReached: true,
+          sessions: data.sessions,
+          resolveToken: data.resolveToken,
+          limit: data.limit,
+          message: data.message,
+        };
+      }
+
+      localStorage.setItem('access_token', data.accessToken);
+      localStorage.setItem('user_data', JSON.stringify(data.user));
+
+      setState({
+        user: data.user,
+        isLoading: false,
+        isAuthenticated: true,
+        requiresTwoFactor: false,
+        twoFactorUserId: null,
+        tempToken: null,
+      });
+
+      return { requiresTwoFactor: false };
+    },
+    [],
+  );
 
   const loginWithGoogle = useCallback(async (credential: string): Promise<LoginResult> => {
     const { data } = await authApi.googleLogin(credential);
@@ -214,12 +283,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const completeTwoFactor = useCallback(async (userId: string, token: string, tempToken?: string) => {
+  const completeTwoFactor = useCallback(async (userId: string, token: string, tempToken?: string): Promise<LoginResult> => {
     // Fluxo em página (login/Google credential): o tempToken está no estado.
     // Fluxo de redirect do Google: a tela de login passa o tempToken do
     // sessionStorage explicitamente (o estado não sobrevive ao redirect).
     const effectiveTempToken = tempToken ?? state.tempToken;
     const { data } = await authApi.completeTwoFactorLogin(userId, token, effectiveTempToken ?? '');
+
+    // Limite de sessões também pode ser atingido após o 2FA — a usuária
+    // encerra uma sessão na própria tela de login (senha+2FA já validados).
+    if (data.sessionLimitReached) {
+      return {
+        requiresTwoFactor: false,
+        sessionLimitReached: true,
+        sessions: data.sessions,
+        resolveToken: data.resolveToken,
+        limit: data.limit,
+        message: data.message,
+      };
+    }
 
     localStorage.setItem('access_token', data.accessToken);
     localStorage.setItem('user_data', JSON.stringify(data.user));
@@ -232,6 +314,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       twoFactorUserId: null,
       tempToken: null,
     });
+
+    return { requiresTwoFactor: false };
   }, [state.tempToken]);
 
   // Listen for silent token refresh updates
@@ -280,6 +364,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         logout,
         completeTwoFactor,
+        resolveSessionLogin,
         refreshUser,
         switchCompany,
       }}

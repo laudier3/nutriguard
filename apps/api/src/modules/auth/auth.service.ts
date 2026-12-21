@@ -189,6 +189,7 @@ export class AuthService {
     if (user.twoFactorEnabled) {
       // Return partial response - require 2FA verification
       return {
+        sessionLimitReached: false as const,
         requiresTwoFactor: true,
         userId: user.id,
         tempToken: this.jwtService.sign(
@@ -371,6 +372,7 @@ export class AuthService {
   private async completeGoogleAuth(user: any, ip: string, userAgent: string) {
     if (user.twoFactorEnabled) {
       return {
+        sessionLimitReached: false as const,
         requiresTwoFactor: true,
         userId: user.id,
         tempToken: this.jwtService.sign(
@@ -387,9 +389,12 @@ export class AuthService {
   // PLAN LOOKUP (shared helper)
   // ===================================================================
 
-  // Limite de sessões simultâneas por plano (sem plano = FREE)
+  // Limite de sessões simultâneas por plano (sem plano = FREE).
+  // TRIAL (7 dias sem cartão): 3 sessões — celular, computador e um reserva
+  // (item 4 do prompt: limite justo no teste grátis).
   private static readonly SESSION_LIMITS: Record<string, number> = {
     FREE: 2,
+    TRIAL: 3,
     START: 3,
     PRO: 4,
     BUSINESS: 5,
@@ -450,14 +455,44 @@ export class AuthService {
     // revisores abrem/fecham o app várias vezes durante a análise).
     if (!user.isPlayReviewer) {
       const sessionLimit = AuthService.getSessionLimit(planData?.plan);
-      const activeSessions = await this.prisma.session.count({
-        where: { userId: user.id, expiresAt: { gt: new Date() } },
+
+      // Higiene: sessões expiradas (7 dias) não contam e são removidas
+      await this.prisma.session.deleteMany({
+        where: { userId: user.id, expiresAt: { lte: new Date() } },
       });
-      if (activeSessions >= sessionLimit) {
-        throw new ForbiddenException(
-          `Limite de ${sessionLimit} sessões simultâneas do seu plano atingido. ` +
-            `Encerre outras sessões em Configurações > Sessões Ativas ou faça upgrade do plano.`,
+
+      const activeSessions = await this.prisma.session.findMany({
+        where: { userId: user.id, expiresAt: { gt: new Date() } },
+        orderBy: { lastActiveAt: 'desc' },
+        select: { id: true, device: true, location: true, lastActiveAt: true, createdAt: true },
+      });
+
+      if (activeSessions.length >= sessionLimit) {
+        // Prompt extra (21/12): NUNCA trancar a usuária fora. Com a senha
+        // (e 2FA, se houver) já validadas, devolve a lista de sessões com
+        // um token de resolução de 10 min — a usuária escolhe qual encerrar
+        // e entra, sem upgrade como única saída.
+        const resolveToken = this.jwtService.sign(
+          { sub: user.id, purpose: 'session-resolve' },
+          { expiresIn: '10m' },
         );
+
+        return {
+          sessionLimitReached: true as const,
+          limit: sessionLimit,
+          message:
+            activeSessions.length === 1
+              ? 'Você já está conectada em 1 aparelho. Quer encerrar o acesso dele e entrar aqui?'
+              : `Você já está conectada em ${activeSessions.length} aparelhos. Quer encerrar um dos acessos e entrar aqui?`,
+          sessions: activeSessions.map((s) => ({
+            id: s.id,
+            device: s.device || 'Dispositivo',
+            location: s.location || null,
+            lastActiveAt: s.lastActiveAt,
+            createdAt: s.createdAt,
+          })),
+          resolveToken,
+        };
       }
     }
 
@@ -516,6 +551,7 @@ export class AuthService {
     });
 
     return {
+      sessionLimitReached: false as const,
       accessToken,
       refreshToken: refreshTokenValue,
       user: {
@@ -538,6 +574,80 @@ export class AuthService {
         expiresAt: session.expiresAt,
       },
     };
+  }
+
+  // ===================================================================
+  // RESOLUÇÃO DE LIMITE DE SESSÕES (tela de login)
+  // ===================================================================
+
+  /**
+   * Encerra sessões escolhidas pela usuária NA TELA DE LOGIN e emite os
+   * tokens do novo acesso. O token de resolução (10 min) só é emitido
+   * depois da senha correta (+ 2FA quando ativo) — nunca vaza a lista de
+   * sessões para quem não provou ser dono da conta. Cada encerramento é
+   * registrado no AuditLog e aparece em Configurações > Sessões Ativas.
+   */
+  async resolveSessionLogin(
+    dto: { token: string; sessionIds: string[] },
+    ip: string,
+    userAgent: string,
+  ) {
+    let payload: { sub?: string; purpose?: string } | undefined;
+    try {
+      payload = this.jwtService.verify(dto.token);
+    } catch {
+      throw new UnauthorizedException('Solicitação expirada. Faça login novamente.');
+    }
+    if (!payload?.sub || payload.purpose !== 'session-resolve') {
+      throw new UnauthorizedException('Solicitação inválida. Faça login novamente.');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!user) throw new UnauthorizedException('Usuário não encontrado');
+
+    const ids = [...new Set((dto.sessionIds || []).filter(Boolean))].slice(0, 20);
+    if (!ids.length) {
+      throw new BadRequestException('Escolha ao menos uma sessão para encerrar.');
+    }
+
+    // Só encerra sessões que PERTENCEM ao usuário (nunca de terceiros)
+    const owned = await this.prisma.session.findMany({
+      where: { id: { in: ids }, userId: user.id },
+      select: { id: true, device: true, location: true },
+    });
+    if (owned.length !== ids.length) {
+      throw new BadRequestException('Sessão inválida. Atualize a página e tente novamente.');
+    }
+
+    await this.prisma.session.deleteMany({
+      where: { id: { in: ids }, userId: user.id },
+    });
+
+    // Registro do encerramento feito pela tela de login (item 6 do prompt)
+    for (const session of owned) {
+      await this.prisma.auditLog.create({
+        data: {
+          userId: user.id,
+          companyId: user.companyId,
+          action: 'SESSION_CLOSED_FROM_LOGIN',
+          resource: 'session',
+          resourceId: session.id,
+          metadata: {
+            device: session.device || 'Dispositivo',
+            location: session.location || null,
+            closedAt: new Date().toISOString(),
+          },
+          ipAddress: ip,
+          userAgent,
+        },
+      });
+    }
+
+    this.logger.log(
+      `Sessões encerradas pela tela de login para ${user.email}: ${owned.map((s) => s.id).join(', ')}`,
+    );
+
+    return this.generateTokens(user, ip, userAgent);
   }
 
   // ===================================================================
@@ -1342,12 +1452,27 @@ export class AuthService {
       },
     });
 
+    // Histórico de sessões encerradas pela tela de login (item 6 do prompt)
+    const closedFromLoginHistory = await this.prisma.auditLog.findMany({
+      where: { userId, action: 'SESSION_CLOSED_FROM_LOGIN' },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: { metadata: true, createdAt: true },
+    });
+
     // Marca a sessão atual comparando o hash do token da requisição com o
     // armazenado (o token em si nunca sai do banco)
-    return sessions.map(({ token, ...rest }) => ({
-      ...rest,
-      isCurrent: !!currentToken && token === hashToken(currentToken),
-    }));
+    return {
+      sessions: sessions.map(({ token, ...rest }) => ({
+        ...rest,
+        isCurrent: !!currentToken && token === hashToken(currentToken),
+      })),
+      closedFromLoginHistory: closedFromLoginHistory.map((entry) => ({
+        device: (entry.metadata as any)?.device ?? 'Dispositivo',
+        location: (entry.metadata as any)?.location ?? null,
+        closedAt: entry.createdAt,
+      })),
+    };
   }
 
   async revokeSession(userId: string, sessionId: string) {

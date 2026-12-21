@@ -25,6 +25,7 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 import { TwoFactorLoginDto } from './dto/two-factor-login.dto';
+import { ResolveSessionDto } from './dto/resolve-session.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, JwtPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -73,7 +74,30 @@ export class AuthController {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
     const result = await this.authService.login(dto, ip, userAgent);
-    if ('accessToken' in result) {
+    if (!result.sessionLimitReached && 'accessToken' in result) {
+      setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
+    }
+    return result;
+  }
+
+  /**
+   * Resolve o limite de sessões NA TELA DE LOGIN: a usuária provou a senha
+   * (+2FA) e recebeu um token de resolução; aqui ela escolhe quais sessões
+   * encerrar e entra. Nunca exige upgrade para recuperar o acesso.
+   */
+  @Post('sessions/resolve')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Encerrar sessões escolhidas e entrar (limite atingido no login)' })
+  async resolveSessionLogin(
+    @Body() dto: ResolveSessionDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    const result = await this.authService.resolveSessionLogin(dto, ip, userAgent);
+    if (!result.sessionLimitReached && 'accessToken' in result) {
       setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
     }
     return result;
@@ -171,7 +195,7 @@ export class AuthController {
       const payload = Buffer.from(JSON.stringify(result), 'utf8').toString('base64url');
       // O refresh token também vai em cookie httpOnly (path /api/v1/auth):
       // o fragmento entrega o access token ao frontend, o cookie protege o refresh.
-      if ('accessToken' in result) {
+      if (!result.sessionLimitReached && 'accessToken' in result) {
         setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
       }
       return res.redirect(`${appUrl}/login/google-handler#payload=${payload}`);
@@ -247,7 +271,7 @@ export class AuthController {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || 'unknown';
     const userAgent = req.headers['user-agent'] || 'unknown';
     const result = await this.authService.completeTwoFactorLogin(dto.userId, dto.token, dto.tempToken, ip, userAgent);
-    if ('accessToken' in result) {
+    if (!result.sessionLimitReached && 'accessToken' in result) {
       setRefreshTokenCookie(res, result.refreshToken, this.config.get('nodeEnv') === 'production');
     }
     return result;

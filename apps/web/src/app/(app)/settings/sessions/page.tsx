@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Monitor, Smartphone, Tablet, X, Clock, Loader2, ShieldCheck } from 'lucide-react';
+import { Monitor, Smartphone, Tablet, X, Clock, Loader2, ShieldCheck, History, MonitorSmartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -48,6 +48,7 @@ const SESSION_LIMITS: Record<string, number> = {
 export default function SessionsSettingsPage() {
   const { user } = useAuth();
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [closedFromLogin, setClosedFromLogin] = useState<Array<{ device: string; location: string | null; closedAt: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [revoking, setRevoking] = useState(false);
   const [sessionToRevoke, setSessionToRevoke] = useState<Session | null>(null);
@@ -56,7 +57,8 @@ export default function SessionsSettingsPage() {
   const loadSessions = useCallback(async () => {
     try {
       const { data } = await authApi.getSessions();
-      setSessions(Array.isArray(data) ? data : []);
+      setSessions(Array.isArray(data?.sessions) ? data.sessions : Array.isArray(data) ? data : []);
+      setClosedFromLogin(data?.closedFromLoginHistory ?? []);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Erro ao carregar sessões');
     } finally {
@@ -198,6 +200,34 @@ export default function SessionsSettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {/* Histórico: sessões encerradas pela tela de login (item 6 do prompt) */}
+      {closedFromLogin.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <History className="h-5 w-5 text-muted-foreground" /> Sessões encerradas na tela de login
+            </CardTitle>
+            <CardDescription>Quando o limite de dispositivos é atingido, você pode encerrar um acesso direto no login</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {closedFromLogin.map((entry, i) => (
+              <div key={i} className="flex items-center justify-between gap-3 text-sm rounded-lg bg-muted/40 px-3 py-2">
+                <span className="flex items-center gap-2 min-w-0">
+                  <MonitorSmartphone className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                  <span className="truncate">{entry.device}</span>
+                  {entry.location && <span className="text-xs text-muted-foreground">· {entry.location}</span>}
+                </span>
+                <span className="text-xs text-muted-foreground flex-shrink-0">
+                  {new Date(entry.closedAt).toLocaleString('pt-BR', {
+                    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+                  })}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Confirmação de encerrar uma sessão */}
       <ConfirmDialog

@@ -7,12 +7,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, Shield, ArrowRight, ChefHat, Sparkles } from 'lucide-react';
-import { useAuth } from '@/stores/auth-store';
+import { Mail, Lock, Shield, ArrowRight, ChefHat, Sparkles, Smartphone } from 'lucide-react';
+import { useAuth, type LoginResult } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { GoogleAuthButton } from '@/components/shared/google-auth-button';
 
 const loginSchema = z.object({
@@ -39,9 +40,13 @@ function LoginForm() {
   const [showTwoFactor, setShowTwoFactor] = useState(false);
   const [twoFactorToken, setTwoFactorToken] = useState('');
   const [twoFactorUserId, setTwoFactorUserId] = useState('');
+  // Painel "encerrar sessão e entrar" (limite atingido — senha já validada)
+  const [sessionLimitInfo, setSessionLimitInfo] = useState<LoginResult | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
   // tempToken do fluxo OAuth do Google (vem do sessionStorage via google-handler)
   const [twoFactorTempToken, setTwoFactorTempToken] = useState('');
-  const { login, completeTwoFactor } = useAuth();
+  const { login, completeTwoFactor, resolveSessionLogin } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -65,6 +70,13 @@ function LoginForm() {
         return;
       }
 
+      if (result.sessionLimitReached) {
+        setSessionLimitInfo(result);
+        setSelectedSessionId(result.sessions?.[result.sessions.length - 1]?.id ?? null); // mais antiga pré-selecionada
+        setIsLoading(false);
+        return;
+      }
+
       toast.success('Login realizado com sucesso!');
       const redirect = searchParams.get('redirect') || '/dashboard';
       router.push(redirect);
@@ -82,7 +94,14 @@ function LoginForm() {
     }
     setIsLoading(true);
     try {
-      await completeTwoFactor(twoFactorUserId, twoFactorToken, twoFactorTempToken || undefined);
+      const result = await completeTwoFactor(twoFactorUserId, twoFactorToken, twoFactorTempToken || undefined);
+      if (result.sessionLimitReached) {
+        setSessionLimitInfo(result);
+        setSelectedSessionId(result.sessions?.[result.sessions.length - 1]?.id ?? null);
+        setShowTwoFactor(false);
+        setIsLoading(false);
+        return;
+      }
       toast.success('Login realizado com sucesso!');
       const redirect = searchParams.get('redirect') || '/dashboard';
       router.push(redirect);
@@ -90,6 +109,27 @@ function LoginForm() {
       toast.error('Código 2FA inválido');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // Encerra a sessão escolhida e entra
+  const handleResolveSessions = async () => {
+    if (!sessionLimitInfo?.resolveToken || !selectedSessionId) return;
+    setResolving(true);
+    try {
+      const result = await resolveSessionLogin(sessionLimitInfo.resolveToken, [selectedSessionId]);
+      if (result.sessionLimitReached) {
+        setSessionLimitInfo(result);
+        setSelectedSessionId(result.sessions?.[result.sessions.length - 1]?.id ?? null);
+        return;
+      }
+      toast.success('Login realizado com sucesso!');
+      const redirect = searchParams.get('redirect') || '/dashboard';
+      router.push(redirect);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Não foi possível encerrar a sessão. Tente novamente.');
+    } finally {
+      setResolving(false);
     }
   };
 
@@ -197,7 +237,100 @@ function LoginForm() {
 
           <CardContent>
             <AnimatePresence mode="wait">
-              {showTwoFactor ? (
+              {sessionLimitInfo ? (
+                <motion.div
+                  key="session-limit"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="space-y-4"
+                >
+                  <div className="flex justify-center">
+                    <Smartphone className="w-14 h-14 text-primary" />
+                  </div>
+                  <div className="text-center">
+                    <h3 className="text-white font-semibold text-lg">Muitos aparelhos conectados</h3>
+                    <p className="text-white/60 text-sm mt-1">
+                      {sessionLimitInfo.message ||
+                        'Você já está conectada em outros aparelhos. Quer encerrar um dos acessos e entrar aqui?'}
+                    </p>
+                    <p className="text-white/40 text-xs mt-1">
+                      Sua senha já foi verificada. Escolha qual acesso encerrar — nenhum upgrade é necessário.
+                    </p>
+                  </div>
+
+                  {/* Lista de sessões ativas (mais antiga primeiro) */}
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {[...(sessionLimitInfo.sessions ?? [])].reverse().map((session) => {
+                      const selected = selectedSessionId === session.id;
+                      const oldest = session.id === sessionLimitInfo.sessions?.[sessionLimitInfo.sessions.length - 1]?.id;
+                      return (
+                        <label
+                          key={session.id}
+                          className={cn(
+                            'flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all',
+                            selected
+                              ? 'border-primary bg-primary/10'
+                              : 'border-white/10 hover:border-white/25',
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="session"
+                            className="accent-emerald-500"
+                            checked={selected}
+                            onChange={() => setSelectedSessionId(session.id)}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm text-white font-medium truncate">
+                              {session.device || 'Dispositivo'}
+                              {oldest && (
+                                <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                                  mais antigo
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-xs text-white/50 truncate">
+                              Último acesso: {new Date(session.lastActiveAt).toLocaleString('pt-BR', {
+                                day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+                              })}
+                              {session.location ? ` · ${session.location}` : ''}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex gap-3 pt-1">
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      type="button"
+                      className="flex-1"
+                      onClick={() => {
+                        setSessionLimitInfo(null);
+                        setSelectedSessionId(null);
+                      }}
+                      disabled={resolving}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      variant="gradient"
+                      size="lg"
+                      type="button"
+                      className="flex-1"
+                      loading={resolving}
+                      disabled={!selectedSessionId}
+                      onClick={handleResolveSessions}
+                    >
+                      Encerrar e entrar
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </Button>
+                  </div>
+                </motion.div>
+              ) : showTwoFactor ? (
                 <motion.div
                   key="2fa-form"
                   initial={{ opacity: 0, y: 10 }}
