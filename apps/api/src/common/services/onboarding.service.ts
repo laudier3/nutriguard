@@ -6,7 +6,7 @@ import {
   EXAMPLE_CLIENT,
   EXAMPLE_INSPECTION,
   EXAMPLE_REPORT,
-} from '../../../prisma/checklist-templates';
+} from '../data/checklist-templates';
 
 /**
  * Dados de onboarding para conta nova (item 5/6 da auditoria): a empresa
