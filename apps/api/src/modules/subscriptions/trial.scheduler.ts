@@ -30,7 +30,7 @@ export class TrialScheduler {
   ) {}
 
   /** Roda a cada 2 horas — barato e cobre novos cadastros rapidamente. */
-  @Cron('0 */2 * * * *')
+  @Cron('0 0 */2 * * *')
   async run() {
     const now = new Date();
     const appUrl = this.config.get('appUrl');
