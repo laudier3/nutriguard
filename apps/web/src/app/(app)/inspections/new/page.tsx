@@ -38,10 +38,13 @@ export default function NewInspectionPage() {
   const checklists = checklistsData?.data || [];
 
   // Pré-seleciona o cliente vindo do link "Nova inspeção" do cadastro do
-  // cliente (?clientId=...) — item 5 do reteste
+  // cliente (?clientId=...) e o checklist vindo do botão "Usar em inspeção"
+  // dos modelos RDC (?checklistId=...) — itens 5 e 1.5 do reteste
   useEffect(() => {
     const clientIdParam = searchParams.get('clientId');
     if (clientIdParam && !clientId) setClientId(clientIdParam);
+    const checklistIdParam = searchParams.get('checklistId');
+    if (checklistIdParam && !checklistId) setChecklistId(checklistIdParam);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 

@@ -36,6 +36,7 @@ export class OnboardingService {
           type: EXAMPLE_CLIENT.type,
           cnpj: EXAMPLE_CLIENT.cnpj,
           segment: EXAMPLE_CLIENT.segment as any,
+          responsibleName: (EXAMPLE_CLIENT as any).responsibleName,
           street: EXAMPLE_CLIENT.street,
           city: EXAMPLE_CLIENT.city,
           state: EXAMPLE_CLIENT.state,
@@ -57,6 +58,8 @@ export class OnboardingService {
             description: template.description,
             category: template.category,
             status: 'PUBLISHED',
+            // Modelo semeado: a UI mostra o selo "Modelo RDC" e os atalhos
+            isTemplate: true,
             sections: {
               create: template.sections.map((section, sIdx) => ({
                 title: section.title,
@@ -71,6 +74,7 @@ export class OnboardingService {
                     required: question.required ?? true,
                     reference: question.reference,
                     helpText: question.helpText,
+                    critical: question.critical ?? false,
                     order: qIdx,
                   })),
                 },

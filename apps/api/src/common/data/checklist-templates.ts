@@ -12,6 +12,8 @@ export interface TemplateQuestion {
   weight?: number;
   required?: boolean;
   helpText?: string;
+  /** Item crítico de segurança de alimentos (ex.: temperaturas, água). */
+  critical?: boolean;
 }
 
 export interface TemplateSection {
@@ -35,6 +37,10 @@ const Q = (text: string, reference: string, extra?: Partial<TemplateQuestion>): 
   required: true,
   ...extra,
 });
+
+/** Item crítico — destacado na inspeção e no relatório. */
+const QC = (text: string, reference: string, extra?: Partial<TemplateQuestion>): TemplateQuestion =>
+  Q(text, reference, { ...extra, critical: true });
 
 // =====================================================================
 // RDC 216/2004 — Boas Práticas para Serviços de Alimentação (itens reais)
@@ -90,8 +96,8 @@ export const RDC216_TEMPLATE: ChecklistTemplate = {
     {
       title: '4. Abastecimento de Água',
       questions: [
-        Q('É utilizada somente água potável para manipulação de alimentos?', 'RDC 216/2004 — 4.4.1'),
-        Q('Quando utilizada solução alternativa de abastecimento, a potabilidade é atestada semestralmente por laudos laboratoriais?', 'RDC 216/2004 — 4.4.2'),
+        QC('É utilizada somente água potável para manipulação de alimentos?', 'RDC 216/2004 — 4.4.1'),
+        QC('Quando utilizada solução alternativa de abastecimento, a potabilidade é atestada semestralmente por laudos laboratoriais?', 'RDC 216/2004 — 4.4.2'),
         Q('O gelo para utilização em alimentos é fabricado a partir de água potável e manipulado em condições higiênicas?', 'RDC 216/2004 — 4.4.3'),
         Q('O vapor, quando utilizado em contato com alimentos, é produzido a partir de água potável?', 'RDC 216/2004 — 4.4.4'),
         Q('O reservatório de água é edificado e/ou revestido de materiais que não comprometam a qualidade da água, e é higienizado a cada 6 meses com registro?', 'RDC 216/2004 — 4.4.5 c/c RDC 275/2002'),
@@ -111,7 +117,7 @@ export const RDC216_TEMPLATE: ChecklistTemplate = {
         Q('Manipuladores com lesões, sintomas de enfermidades ou suspeita de problemas de saúde são afastados da atividade de preparação de alimentos?', 'RDC 216/2004 — 4.6.2'),
         Q('Os manipuladores apresentam asseio pessoal, uniformes compatíveis com a atividade, conservados e limpos?', 'RDC 216/2004 — 4.6.3'),
         Q('Os uniformes são trocados, no mínimo, diariamente e usados exclusivamente nas dependências internas do estabelecimento?', 'RDC 216/2004 — 4.6.4'),
-        Q('Os manipuladores lavam cuidadosamente as mãos ao chegar ao trabalho, antes e após manipular alimentos, após tocar em materiais contaminados, após usar os sanitários e sempre que se fizer necessário?', 'RDC 216/2004 — 4.6.5'),
+        QC('Os manipuladores lavam cuidadosamente as mãos ao chegar ao trabalho, antes e após manipular alimentos, após tocar em materiais contaminados, após usar os sanitários e sempre que se fizer necessário?', 'RDC 216/2004 — 4.6.5'),
         Q('Os manipuladores não fumam, não falam desnecessariamente, não cantam, assobiam, espirram, cospem ou praticam outros atos que possam contaminar o alimento durante a manipulação?', 'RDC 216/2004 — 4.6.6'),
         Q('Os manipuladores usam cabelos presos e protegidos por redes, toucas ou outros acessórios apropriados, e não usam barba?', 'RDC 216/2004 — 4.6.7'),
         Q('Os visitantes cumprem os requisitos de higiene e saúde estabelecidos para os manipuladores?', 'RDC 216/2004 — 4.6.8'),
@@ -135,19 +141,19 @@ export const RDC216_TEMPLATE: ChecklistTemplate = {
       title: '8. Preparação do Alimento',
       questions: [
         Q('Os alimentos são manipulados com o mínimo de contato manual e os utensílios de apoio são higienizados?', 'RDC 216/2004 — 4.8.1'),
-        Q('O tratamento térmico garante que todas as partes do alimento atinjam temperatura de, no mínimo, 70°C (ou combinações de tempo e temperatura cientificamente validadas)?', 'RDC 216/2004 — 4.8.2'),
+        QC('O tratamento térmico garante que todas as partes do alimento atinjam temperatura de, no mínimo, 70°C (ou combinações de tempo e temperatura cientificamente validadas)?', 'RDC 216/2004 — 4.8.2'),
         Q('Os óleos e gorduras utilizados nas frituras são aquecidos a temperaturas não superiores a 180°C?', 'RDC 216/2004 — 4.8.3'),
         Q('Os óleos e gorduras são substituídos imediatamente quando há sinais de alteração (escurecimento, espuma, fumaça, odor)?', 'RDC 216/2004 — 4.8.4'),
         Q('O descongelamento é realizado em condições de refrigeração (temperatura inferior a 5°C), em forno de micro-ondas (se o alimento for imediatamente submetido à cocção) ou como parte do processo de cocção?', 'RDC 216/2004 — 4.8.5'),
         Q('Os alimentos submetidos ao descongelamento não são recongelados?', 'RDC 216/2004 — 4.8.6'),
         Q('Após a cocção, os alimentos preparados são mantidos em condições de tempo e temperatura que não favoreçam a multiplicação microbiana?', 'RDC 216/2004 — 4.8.7'),
-        Q('Na conservação a quente, os alimentos são mantidos a temperatura superior a 60°C por, no máximo, 6 horas?', 'RDC 216/2004 — 4.8.8'),
-        Q('Na conservação sob refrigeração ou congelamento, os alimentos são mantidos a temperaturas inferiores a 5°C (refrigerados) ou conforme recomendações do fabricante (congelados)?', 'RDC 216/2004 — 4.8.9'),
-        Q('O resfriamento de alimentos preparados reduz a temperatura de 60°C a 10°C em até 2 horas?', 'RDC 216/2004 — 4.8.10'),
+        QC('Na conservação a quente, os alimentos são mantidos a temperatura superior a 60°C por, no máximo, 6 horas?', 'RDC 216/2004 — 4.8.8'),
+        QC('Na conservação sob refrigeração ou congelamento, os alimentos são mantidos a temperaturas inferiores a 5°C (refrigerados) ou conforme recomendações do fabricante (congelados)?', 'RDC 216/2004 — 4.8.9'),
+        QC('O resfriamento de alimentos preparados reduz a temperatura de 60°C a 10°C em até 2 horas?', 'RDC 216/2004 — 4.8.10'),
         Q('O prazo máximo de consumo de alimento preparado e conservado sob refrigeração (4°C ou inferior) é de 5 dias?', 'RDC 216/2004 — 4.8.11'),
         Q('Quando utilizados, os ovos são higienizados antes do uso e utilizados imediatamente?', 'RDC 216/2004 — 4.8.12'),
-        Q('Os alimentos são bem cozidos, atingindo 74°C no centro geométrico (ovos: gema e clara duras)?', 'RDC 216/2004 — 4.8.13'),
-        Q('Os funcionários que manipulam alimentos crus realizam a lavagem e a antissepsia das mãos antes de manusear alimentos preparados?', 'RDC 216/2004 — 4.8.14'),
+        QC('Os alimentos são bem cozidos, atingindo 74°C no centro geométrico (ovos: gema e clara duras)?', 'RDC 216/2004 — 4.8.13'),
+        QC('Os funcionários que manipulam alimentos crus realizam a lavagem e a antissepsia das mãos antes de manusear alimentos preparados?', 'RDC 216/2004 — 4.8.14'),
       ],
     },
     {
@@ -223,7 +229,7 @@ export const RDC275_TEMPLATE: ChecklistTemplate = {
     {
       title: '4. POP 3 — Higienização do Reservatório de Água',
       questions: [
-        Q('O POP de higienização do reservatório é executado a cada 6 meses e especifica os procedimentos, produtos e responsáveis?', 'RDC 275/2002 — 4.5.1'),
+        QC('O POP de higienização do reservatório é executado a cada 6 meses e especifica os procedimentos, produtos e responsáveis?', 'RDC 275/2002 — 4.5.1'),
         Q('Há registro da higienização do reservatório e, quando aplicável, laudo de potabilidade da água?', 'RDC 275/2002 — 4.5.2'),
       ],
     },
@@ -295,6 +301,9 @@ export const RDC_TEMPLATES: ChecklistTemplate[] = [RDC216_TEMPLATE, RDC275_TEMPL
 
 // =====================================================================
 // POPs modelo (Documentos) — criados junto com os checklists
+// Cada modelo traz: objetivo, campo de aplicação, responsáveis, frequência,
+// procedimento passo a passo, registros e ações corretivas, com espaços
+// para a usuária preencher os dados do estabelecimento.
 // =====================================================================
 export interface PopTemplate {
   type: 'POP';
@@ -304,31 +313,118 @@ export interface PopTemplate {
   tags: string[];
 }
 
+interface PopSection {
+  label: string;
+  content: string;
+}
+
+const ESTAB = '[NOME DO ESTABELECIMENTO]';
+const RT = '[NOME DO RESPONSÁVEL TÉCNICO]';
+
+const pop = (numero: string, titulo: string, norma: string, secoes: PopSection[], tags: string[]): PopTemplate => ({
+  type: 'POP',
+  title: `POP ${numero} — ${titulo}`,
+  category: 'Procedimentos Operacionais Padronizados',
+  description: secoes.map((sec) => `${sec.label}: ${sec.content}`).join('\n\n'),
+  tags: ['POP', norma, ...tags],
+});
+
 export const POP_TEMPLATES: PopTemplate[] = [
-  {
-    type: 'POP',
-    title: 'POP 01 — Higienização das Instalações, Equipamentos, Móveis e Utensílios',
-    category: 'Procedimentos Operacionais Padronizados',
-    description:
-      'Modelo de POP conforme RDC 275/2002 (item 4.3) e RDC 216/2004 (item 4.2). Objetivo: manter as instalações e equipamentos em condições higiênico-sanitárias apropriadas. Campo de aplicação: todas as áreas de manipulação e armazenamento de alimentos. Responsável: nutricionista/RT. Frequência: diária (instalações e utensílios) e conforme uso (equipamentos). Procedimento: 1) remover resíduos grosseiros; 2) lavar com água e detergente neutro aprovado; 3) enxaguar; 4) desinfetar com solução clorada ou saneante aprovado, respeitando tempo de contato; 5) secar naturalmente. Registros: planilha de controle de higienização (planilhas do NutriGuards). Ações corretivas: repetir a operação em caso de desvio.',
-    tags: ['POP', 'RDC 275', 'higienização'],
-  },
-  {
-    type: 'POP',
-    title: 'POP 02 — Controle Integrado de Vetores e Pragas Urbanas',
-    category: 'Procedimentos Operacionais Padronizados',
-    description:
-      'Modelo de POP conforme RDC 275/2002 (item 4.4) e RDC 216/2004 (item 4.3). Objetivo: impedir a atração, o abrigo, o acesso e/ou a proliferação de vetores e pragas urbanas. Medidas preventivas: telas milimétricas nas janelas, ralos sifonados/tampados, vedação de frestas, manejo correto de resíduos e higienização das áreas. Medidas corretivas: aplicação de controle químico somente por empresa especializada e regularizada, com produtos aprovados, protegendo previamente alimentos, utensílios e equipamentos. Registros: comprovante de execução do serviço (empresa especializada) e registros de monitoramento.',
-    tags: ['POP', 'RDC 275', 'pragas'],
-  },
-  {
-    type: 'POP',
-    title: 'POP 03 — Higiene e Saúde dos Manipuladores',
-    category: 'Procedimentos Operacionais Padronizados',
-    description:
-      'Modelo de POP conforme RDC 275/2002 (item 4.6) e RDC 216/2004 (item 4.6). Objetivo: garantir a higiene pessoal e o controle de saúde dos manipuladores. Etapas da lavagem e antissepsia das mãos: molhar, aplicar sabonete antisséptico, friccionar por 40-60 segundos (palmas, dorso, entre dedos, polegar, unhas), enxaguar, secar com papel toalha descartável e aplicar álcool 70%. Medidas em caso de lesões/enfermidades: afastamento temporário da manipulação até avaliação médica. Uniformes: limpos, trocados diariamente, uso exclusivo no estabelecimento; cabelos protegidos por touca/rede; sem adornos. Capacitação: treinamento periódico documentado em higiene pessoal e manipulação higiênica.',
-    tags: ['POP', 'RDC 275', 'manipuladores'],
-  },
+  pop('01', 'Higienização de instalações, equipamentos, móveis e utensílios', 'RDC 275',
+    [
+      { label: 'Objetivo', content: `Manter as instalações, equipamentos, móveis e utensílios de ${ESTAB} em condições higiênico-sanitárias apropriadas, prevenindo a contaminação dos alimentos.` },
+      { label: 'Campo de aplicação', content: 'Todas as áreas de manipulação, armazenamento e exposição de alimentos.' },
+      { label: 'Responsáveis', content: `${RT} (supervisão) e equipe de higienização treinada.` },
+      { label: 'Frequência', content: 'Diária (instalações e utensílios) e conforme o uso (equipamentos); registros a cada execução.' },
+      { label: 'Procedimento', content: '1) Remover resíduos grosseiros; 2) lavar com água e detergente neutro aprovado; 3) enxaguar com água potável; 4) desinfetar com solução clorada (200 ppm) ou saneante aprovado pela ANVISA, respeitando o tempo de contato do rótulo; 5) secar naturalmente; 6) guardar utensílios limpos em local protegido.' },
+      { label: 'Registros', content: 'Planilha de controle de higienização (data, hora, responsável e produtos utilizados) — use os modelos de planilhas do NutriGuards.' },
+      { label: 'Ações corretivas', content: 'Repetir a operação em caso de desvio; comunicar o RT; revisar a concentração do saneante se a desinfecção for ineficaz.' },
+    ],
+    ['higienização']),
+
+  pop('02', 'Controle integrado de vetores e pragas urbanas', 'RDC 275',
+    [
+      { label: 'Objetivo', content: `Impedir a atração, o abrigo, o acesso e a proliferação de vetores e pragas urbanas em ${ESTAB}.` },
+      { label: 'Campo de aplicação', content: 'Toda a edificação, áreas externas e adjacências.' },
+      { label: 'Responsáveis', content: `${RT} (supervisão) e empresa especializada regularizada (controle químico).` },
+      { label: 'Frequência', content: 'Monitoramento semanal; controle químico conforme contrato com a empresa especializada (no mínimo mensal).' },
+      { label: 'Procedimento', content: 'Medidas preventivas: telas milimétricas nas janelas, ralos sifonados/tampados, vedação de frestas, manejo correto de resíduos e higienização das áreas. Medidas corretivas: controle químico somente por empresa especializada, com produtos aprovados, protegendo previamente alimentos, utensílios e equipamentos.' },
+      { label: 'Registros', content: 'Comprovante de execução do serviço (empresa especializada) e registros de monitoramento.' },
+      { label: 'Ações corretivas', content: 'Intensificar medidas preventivas ao identificar sinais de infestação; acionar a empresa especializada.' },
+    ],
+    ['pragas']),
+
+  pop('03', 'Higienização do reservatório e potabilidade da água', 'RDC 275',
+    [
+      { label: 'Objetivo', content: `Garantir a potabilidade da água utilizada em ${ESTAB}, prevenindo contaminação pelo reservatório.` },
+      { label: 'Campo de aplicação', content: 'Reservatórios de água e pontos de uso.' },
+      { label: 'Responsáveis', content: `${RT} (supervisão) e profissional habilitado para a higienização do reservatório.` },
+      { label: 'Frequência', content: 'Higienização do reservatório a cada 6 meses; análise de potabilidade a cada 6 meses (ou conforme legislação municipal/estadual).' },
+      { label: 'Procedimento', content: '1) Fechar o registro de entrada; 2) esvaziar o reservatório; 3) lavar paredes e fundo com escova e água; 4) desinfetar com solução clorada; 5) enxaguar; 6) encher e descartar a primeira água; 7) coletar amostra para análise de potabilidade (coliformes totais, E. coli, cloro residual livre).' },
+      { label: 'Registros', content: 'Registro da higienização e laudo laboratorial de potabilidade arquivados.' },
+      { label: 'Ações corretivas', content: 'Em caso de laudo insatisfatório: nova higienização, verificação da vedação e nova análise.' },
+    ],
+    ['água', 'reservatório']),
+
+  pop('04', 'Higiene e saúde dos manipuladores', 'RDC 275',
+    [
+      { label: 'Objetivo', content: `Garantir a higiene pessoal e o controle de saúde dos manipuladores de ${ESTAB}.` },
+      { label: 'Campo de aplicação', content: 'Todos os manipuladores de alimentos, incluindo temporários.' },
+      { label: 'Responsáveis', content: `${RT} (supervisão e capacitação) e cada manipulador (cumprimento).` },
+      { label: 'Frequência', content: 'Diária (higiene pessoal); exames admissionais, periódicos e após afastamento por doença.' },
+      { label: 'Procedimento', content: 'Lavagem das mãos: molhar, aplicar sabonete antisséptico, friccionar por 40–60 s (palmas, dorso, entre dedos, polegar, unhas), enxaguar, secar com papel toalha descartável e aplicar álcool 70%. Uniformes limpos trocados diariamente, uso exclusivo no estabelecimento; cabelos protegidos; sem adornos. Manipuladores com lesões, sintomas ou suspeita de enfermidade são afastados da manipulação.' },
+      { label: 'Registros', content: 'Atestados de saúde ocupacional, lista de presença dos treinamentos e registro de afastamentos.' },
+      { label: 'Ações corretivas', content: 'Afastamento imediato do manipulador doente; reforço de treinamento em caso de não conformidade.' },
+    ],
+    ['manipuladores']),
+
+  pop('05', 'Manejo de resíduos', 'RDC 216',
+    [
+      { label: 'Objetivo', content: `Evitar a atração de pragas e a contaminação cruzada a partir dos resíduos gerados em ${ESTAB}.` },
+      { label: 'Campo de aplicação', content: 'Todas as áreas de geração, acondicionamento, coleta e estocagem de resíduos.' },
+      { label: 'Responsáveis', content: `${RT} (supervisão) e equipe de limpeza.` },
+      { label: 'Frequência', content: 'Coleta interna frequente (mínimo diária); remoção externa conforme contrato de coleta.' },
+      { label: 'Procedimento', content: '1) Recipientes identificados, íntegros, com tampa acionada sem contato manual e sacos de lixo adequados; 2) resíduos coletados frequentemente e estocados em local fechado e isolado da área de preparação; 3) higienização dos recipientes após cada esvaziamento; 4) destinação conforme legislação municipal.' },
+      { label: 'Registros', content: 'Registro de coleta/higienização dos recipientes e comprovantes da coleta externa.' },
+      { label: 'Ações corretivas', content: 'Aumentar a frequência de coleta se houver acúmulo; substituir recipientes danificados.' },
+    ],
+    ['resíduos']),
+
+  pop('06', 'Manutenção preventiva e calibração de equipamentos', 'RDC 216',
+    [
+      { label: 'Objetivo', content: `Manter os equipamentos de ${ESTAB} em adequado estado de funcionamento e garantir a confiabilidade dos instrumentos de medição (termômetros, balanças).` },
+      { label: 'Campo de aplicação', content: 'Equipamentos de conservação (geladeiras, freezers, câmaras), cocção, exposição e instrumentos de medição.' },
+      { label: 'Responsáveis', content: `${RT} (supervisão) e assistência técnica autorizada.` },
+      { label: 'Frequência', content: 'Preventiva conforme manual do fabricante (mínimo anual); calibração dos termômetros/balanças a cada 6–12 meses ou conforme uso.' },
+      { label: 'Procedimento', content: '1) Cronograma de manutenção preventiva por equipamento; 2) verificação diária de temperatura dos equipamentos de conservação; 3) calibração por laboratório acreditado ou método de verificação documentado; 4) manutenção corretiva imediata quando o equipamento afetar a segurança do alimento (se necessário, segregar os alimentos).' },
+      { label: 'Registros', content: 'Cronograma de manutenção, ordens de serviço, certificados de calibração e registros de verificação diária de temperatura.' },
+      { label: 'Ações corretivas', content: 'Equipamento com defeito: interdição de uso, transferência dos alimentos e acionamento da assistência técnica.' },
+    ],
+    ['equipamentos', 'calibração']),
+
+  pop('07', 'Seleção de matérias-primas, ingredientes e embalagens', 'RDC 216',
+    [
+      { label: 'Objetivo', content: `Garantir que as matérias-primas, ingredientes e embalagens recebidos por ${ESTAB} sejam seguros e de fornecedores qualificados.` },
+      { label: 'Campo de aplicação', content: 'Recepção e avaliação de fornecedores.' },
+      { label: 'Responsáveis', content: `${RT} (critérios de seleção) e responsável pela recepção treinado.` },
+      { label: 'Frequência', content: 'A cada recebimento; reavaliação de fornecedores anualmente.' },
+      { label: 'Procedimento', content: '1) Definir critérios de avaliação e seleção de fornecedores (documentação, histórico, auditorias); 2) na recepção: conferir validade, integridade das embalagens, temperatura (refrigerados ≤ 5°C; congelados ≤ -18°C ou conforme rótulo) e características sensoriais; 3) reprovar e devolver lotes com desvio; 4) armazenar conforme a categoria em local protegido, sobre paletes/estrados.' },
+      { label: 'Registros', content: 'Cadastro de fornecedores qualificados e registros de recebimento (data, lote, validade, temperatura, aprovação).' },
+      { label: 'Ações corretivas', content: 'Lotes reprovados: devolução imediata e registro; fornecedor reincidente: suspensão da qualificação.' },
+    ],
+    ['matérias-primas', 'fornecedores']),
+
+  pop('08', 'Programa de recolhimento de alimentos (recall)', 'RDC 216',
+    [
+      { label: 'Objetivo', content: `Definir o procedimento de recolhimento de alimentos impróprios distribuídos por ${ESTAB}, protegendo a saúde dos consumidores.` },
+      { label: 'Campo de aplicação', content: 'Produtos distribuídos/vendidos pelo estabelecimento.' },
+      { label: 'Responsáveis', content: `${RT} (coordenação) e responsável legal (comunicação às autoridades).` },
+      { label: 'Frequência', content: 'Sempre que identificado risco à saúde (simulados anuais recomendados).' },
+      { label: 'Procedimento', content: '1) Identificação do lote e do motivo (laudo, reclamação, autoridade sanitária); 2) interrupção imediata da distribuição; 3) comunicação aos clientes e à autoridade sanitária competente (modelo de comunicado padronizado); 4) recolhimento e segregação dos produtos; 5) destinação final (descarte/inutilização documentada); 6) investigação da causa raiz e correção.' },
+      { label: 'Registros', content: 'Ficha de recall com lote, quantidades, clientes notificados, prazos e destinação final.' },
+      { label: 'Ações corretivas', content: 'Correção da causa raiz, retreinamento e registro de lições aprendidas.' },
+    ],
+    ['recall']),
 ];
 
 // =====================================================================
@@ -339,13 +435,14 @@ export const EXAMPLE_CLIENT = {
   type: 'PJ' as const,
   cnpj: '12.345.678/0001-90',
   segment: 'RESTAURANT',
+  responsibleName: 'Ana Exemplo (responsável fictícia de demonstração)',
   street: 'Av. das Nações, 100',
   city: 'São Paulo',
   state: 'SP',
   zipCode: '01310-000',
   phone: '(11) 3000-0000',
   status: 'ACTIVE',
-  notes: 'Cliente fictício criado automaticamente para demonstração. Apague quando quiser.',
+  notes: 'Cliente fictício criado automaticamente para demonstração — todos os dados são ilustrativos. Apague quando quiser.',
 };
 
 export const EXAMPLE_INSPECTION = {

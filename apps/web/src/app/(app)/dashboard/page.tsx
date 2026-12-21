@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Users, ClipboardCheck, SearchCheck,
   AlertTriangle, CalendarDays,
-  ArrowRight, ChefHat,
+  ArrowRight, ChefHat, PartyPopper,
 } from 'lucide-react';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -42,6 +42,22 @@ function formatMonthLabel(month: string) {
 export default function DashboardPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+
+  // Onboarding concluído: o cartão de parabéns é dispensável (persiste no
+  // localStorage — some da tela sem voltar)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('onboarding-congrats-dismissed') === '1') {
+        setOnboardingDismissed(true);
+      }
+    } catch { /* localStorage indisponível — sem estado persistido */ }
+  }, []);
+
+  const dismissOnboarding = () => {
+    try { localStorage.setItem('onboarding-congrats-dismissed', '1'); } catch { /* ignora */ }
+    setOnboardingDismissed(true);
+  };
   const { stats, recentInspections, isLoading, error, refetch } = useDashboard();
   const { data: usage } = usePlanUsage();
 
@@ -280,64 +296,94 @@ export default function DashboardPage() {
         </ChartWrapper>
       </motion.div>
 
-      {/* Onboarding: checklist de progresso de 3 passos (item 6) */}
-      {!isLoading && stats && (
-        <motion.div variants={itemVariants}>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Comece por aqui</CardTitle>
-              <CardDescription>Em menos de 10 minutos você gera seu primeiro relatório em PDF</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {[
-                {
-                  done: (stats.totalClients ?? 0) > 0,
-                  label: 'Cadastre um cliente',
-                  hint: 'Use o cliente de exemplo ou crie o seu',
-                  href: '/clients/new',
-                },
-                {
-                  done: (stats.completed ?? 0) > 0,
-                  label: 'Aplique um checklist pronto',
-                  hint: 'RDC 216, 275 e 429 já estão na sua conta',
-                  href: '/inspections/new',
-                },
-                {
-                  done: (stats.reportsGenerated ?? 0) > 0,
-                  label: 'Gere o relatório em PDF',
-                  hint: 'Com assinatura digital e QR Code de validação',
-                  href: '/inspections',
-                },
-              ].map((step, i) => (
-                <Link
-                  key={step.label}
-                  href={step.href}
-                  className={cn(
-                    'flex items-center gap-3 p-3 rounded-lg border transition-colors',
-                    step.done ? 'border-success/30 bg-success/5' : 'border-border hover:bg-muted/50',
-                  )}
-                >
-                  <div
+      {/* Onboarding: checklist de progresso de 3 passos (item 5 do reteste).
+          Ao concluir os 3, vira um cartão de parabéns dispensável. */}
+      {!isLoading && stats && (() => {
+        const steps = [
+          {
+            done: (stats.totalClients ?? 0) > 0,
+            label: 'Cadastre ou use o cliente de exemplo',
+            hint: 'O cliente "Restaurante Exemplo" já está na sua conta',
+            href: '/clients',
+          },
+          {
+            done: (stats.completed ?? 0) > 0,
+            label: 'Aplique o checklist RDC 216 pronto',
+            hint: 'RDC 216, 275 e 429 já estão na sua conta',
+            href: '/inspections/new',
+          },
+          {
+            done: (stats.reportsGenerated ?? 0) > 0,
+            label: 'Gere e assine o relatório em PDF',
+            hint: 'Com QR Code que valida em página pública',
+            href: '/inspections',
+          },
+        ];
+        const allDone = steps.every((step) => step.done);
+        const dismissed = onboardingDismissed;
+        if (allDone && !dismissed) {
+          return (
+            <motion.div variants={itemVariants}>
+              <Card className="border-success/30 bg-success/5">
+                <CardHeader className="pb-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-base flex items-center gap-2">
+                        <PartyPopper className="h-4 w-4 text-success" /> Parabéns! Você completou o fluxo
+                      </CardTitle>
+                      <CardDescription>
+                        Cliente cadastrado, checklist aplicado e relatório em PDF gerado — você já domina o NutriGuards. 🎉
+                      </CardDescription>
+                    </div>
+                    <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={dismissOnboarding}>
+                      Dispensar
+                    </Button>
+                  </div>
+                </CardHeader>
+              </Card>
+            </motion.div>
+          );
+        }
+        if (allDone && dismissed) return null;
+        return (
+          <motion.div variants={itemVariants}>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Comece por aqui</CardTitle>
+                <CardDescription>Em menos de 10 minutos você gera seu primeiro relatório em PDF</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {steps.map((step, i) => (
+                  <Link
+                    key={step.label}
+                    href={step.href}
                     className={cn(
-                      'flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold flex-shrink-0',
-                      step.done ? 'bg-success text-white' : 'bg-muted text-muted-foreground',
+                      'flex items-center gap-3 p-3 rounded-lg border transition-colors',
+                      step.done ? 'border-success/30 bg-success/5' : 'border-border hover:bg-muted/50',
                     )}
                   >
-                    {step.done ? '✓' : i + 1}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className={cn('text-sm font-medium', step.done ? 'text-success' : 'text-foreground')}>
-                      {step.label}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{step.hint}</p>
-                  </div>
-                  {!step.done && <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
-                </Link>
-              ))}
-            </CardContent>
-          </Card>
-        </motion.div>
-      )}
+                    <div
+                      className={cn(
+                        'flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold flex-shrink-0',
+                        step.done ? 'bg-success text-white' : 'bg-muted text-muted-foreground',
+                      )}
+                    >
+                      {step.done ? '✓' : i + 1}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className={cn('text-sm font-medium', step.done ? 'text-success' : 'text-foreground')}>
+                        {step.label}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{step.hint}</p>
+                    </div>
+                    {!step.done && <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
+                  </Link>
+                ))}
+              </CardContent>
+            </Card>
+          </motion.div>
+        );
+      })()}
 
       {/* Recent inspections + Quick actions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

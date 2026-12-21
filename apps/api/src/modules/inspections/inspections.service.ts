@@ -199,6 +199,14 @@ export class InspectionsService {
     };
 
     // Get weights from questions or checklist
+    const nonConformitiesFromAnswers: Array<{
+      description: string;
+      reference: string | null;
+      category: string | null;
+      severity: 'MEDIUM' | 'HIGH' | 'LOW';
+      questionId: string;
+    }> = [];
+
     if (inspection.checklist) {
       for (const section of inspection.checklist.sections) {
         for (const question of section.questions) {
@@ -206,15 +214,33 @@ export class InspectionsService {
           if (answer && isNotApplicable(answer)) continue; // excluído do cálculo
           totalWeight += question.weight;
           if (answer) {
-            // Sim/Não conforma com booleano OU com texto 'yes' (formato legado do app)
-            if (
+            const conforms =
               answer.booleanValue === true ||
-              ['yes', 'sim', 'true', '1', 'conforme'].includes(String(answer.value ?? '').trim().toLowerCase())
-            ) {
+              ['yes', 'sim', 'true', '1', 'conforme'].includes(String(answer.value ?? '').trim().toLowerCase());
+            if (conforms) {
               totalScore += question.weight;
             } else if (answer.numericValue !== null && question.maxValue !== null) {
               // Weighted numeric: (value / max) * weight
               totalScore += (answer.numericValue! / question.maxValue) * question.weight;
+            } else if (question.type === 'YES_NO') {
+              // Item 3 do reteste: única fonte de verdade para não
+              // conformidades — registros derivados das respostas "Não
+              // conforme" (o detalhe, o relatório, o PDF e o dashboard
+              // leem os MESMOS registros). Aceita booleano false e o
+              // formato legado em texto ('no', 'não'...).
+              const isNegative =
+                answer.booleanValue === false ||
+                ['no', 'nao', 'não', 'false', '0', 'não conforme', 'nao conforme', 'nc']
+                  .includes(String(answer.value ?? '').trim().toLowerCase());
+              if (isNegative) {
+                nonConformitiesFromAnswers.push({
+                  description: question.text,
+                  reference: question.reference || null,
+                  category: section.title || null,
+                  severity: question.critical ? 'HIGH' : 'MEDIUM',
+                  questionId: question.id,
+                });
+              }
             }
           }
         }
@@ -241,6 +267,27 @@ export class InspectionsService {
     }
 
     const score = totalWeight > 0 ? (totalScore / totalWeight) * 100 : null;
+
+    // Grava as não conformidades derivadas das respostas (idempotente por
+    // inspeção: só existe um complete, mas se já houver NCs registradas —
+    // ex.: inspeção de demonstração — não duplica).
+    if (nonConformitiesFromAnswers.length > 0) {
+      const existingCount = await this.prisma.nonConformity.count({
+        where: { inspectionId: id },
+      });
+      if (existingCount === 0) {
+        await this.prisma.nonConformity.createMany({
+          data: nonConformitiesFromAnswers.map((nc) => ({
+            inspectionId: id,
+            description: nc.description,
+            reference: nc.reference,
+            category: nc.category,
+            severity: nc.severity as any,
+            status: 'PENDING',
+          })),
+        });
+      }
+    }
 
     return this.prisma.inspection.update({
       where: { id },

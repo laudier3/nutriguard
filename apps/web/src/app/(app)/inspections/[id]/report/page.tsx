@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { reportsApi, inspectionsApi } from '@/lib/api-services';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -146,6 +147,7 @@ export default function InspectionReportPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const reportRef = useRef<HTMLDivElement>(null);
+  const autoCreatedRef = useRef(false);
 
   const [inspection, setInspection] = useState<any>(null);
   const [report, setReport] = useState<any>(null);
@@ -163,6 +165,26 @@ export default function InspectionReportPage() {
     try {
       const { data: inspData } = await inspectionsApi.getById(id);
       setInspection(inspData);
+
+      // Item 2 do reteste: todo relatório de inspeção CONCLUÍDA nasce
+      // automaticamente (aparece em /reports) e o PDF+QR são gerados na
+      // hora — o QR fica visível antes mesmo de assinar.
+      if (inspData.status === 'COMPLETED' && (!inspData.reports || inspData.reports.length === 0) && !autoCreatedRef.current) {
+        autoCreatedRef.current = true;
+        try {
+          const { data: created } = await reportsApi.create({
+            type: 'INSPECTION',
+            title: inspData.title || 'Relatório de Inspeção',
+            inspectionId: id,
+          });
+          await reportsApi.generatePdf(created.id);
+          inspData.reports = [{ id: created.id }];
+          toast.success('Relatório gerado automaticamente — já está na lista de Relatórios.');
+        } catch (err: any) {
+          toast.error('Não foi possível gerar o relatório automaticamente: ' + (err?.response?.data?.message || 'tente novamente.'));
+        }
+      }
+
       if (inspData.reports?.length > 0) {
         const [{ data: reportData }, { data: images }] = await Promise.all([
           reportsApi.getById(inspData.reports[0].id),
@@ -294,12 +316,22 @@ export default function InspectionReportPage() {
       `}</style>
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl mx-auto space-y-6">
-        {/* Actions bar */}
-        <div className="flex items-center justify-between no-print">
+        {/* Actions bar — item 2: assinar/baixar/compartilhar sempre visíveis */}
+        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
           <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {report?.id && report.status !== 'SIGNED' && (
+              <Button variant="gradient" size="sm" onClick={() => setSignOpen(true)}>
+                <PenLine className="h-4 w-4 mr-1.5" /> Assinar digitalmente
+              </Button>
+            )}
+            {report?.id && report.status === 'SIGNED' && (
+              <Badge variant="success" className="h-8 px-3">
+                <PenLine className="h-3.5 w-3.5 mr-1" /> Assinado
+              </Badge>
+            )}
             <Button variant="outline" size="sm" onClick={handleShare}>
               <Share2 className="h-4 w-4 mr-1.5" /> Compartilhar
             </Button>

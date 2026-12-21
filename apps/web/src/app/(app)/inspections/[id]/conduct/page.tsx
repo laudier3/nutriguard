@@ -22,6 +22,7 @@ interface QuestionState {
   sectionId: string;
   value: any;
   answered: boolean;
+  notes?: string;
 }
 
 /** Valor conta como respondido se não for vazio, lista vazia ou '[]'. */
@@ -67,6 +68,7 @@ export default function InspectionConductPage() {
           sectionId: section.id,
           value,
           answered: !!existing,
+          notes: existing?.notes ?? '',
         };
       }
     }
@@ -78,6 +80,14 @@ export default function InspectionConductPage() {
   const section = sections[currentSection];
   const totalQuestions = sections.reduce((sum: number, s: any) => sum + (s.questions?.length || 0), 0);
   const answeredCount = Object.values(answers).filter((a) => a.answered).length;
+
+  const setNotes = (questionId: string, notes: string) => {
+    setAnswers((prev) => {
+      const current = prev[questionId];
+      if (!current) return prev;
+      return { ...prev, [questionId]: { ...current, notes } };
+    });
+  };
 
   const answerQuestion = (sectionId: string, question: any, value: any) => {
     setAnswers((prev) => ({
@@ -91,6 +101,7 @@ export default function InspectionConductPage() {
         // Múltipla escolha sem nenhuma alternativa marcada ([]) volta a
         // contar como NÃO respondida — obrigatórias bloqueiam o envio.
         answered: isAnsweredValue(question, value),
+        notes: prev[question.id]?.notes ?? '',
       },
     }));
   };
@@ -108,6 +119,7 @@ export default function InspectionConductPage() {
           questionId: a.questionId,
           sectionId: a.sectionId,
           value: a.value,
+          notes: a.notes || undefined,
           // Sim/Não também grava o booleano — score e relatório dependem dele
           ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
           // Numérica grava numericValue — o score pondera (numericValue / maxValue)
@@ -160,6 +172,7 @@ export default function InspectionConductPage() {
             questionId: a.questionId,
             sectionId: a.sectionId,
             value: a.value,
+            notes: a.notes || undefined,
             ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
           };
         });
@@ -514,10 +527,15 @@ export default function InspectionConductPage() {
                         <span className="text-xs font-bold text-muted-foreground mt-1">{qIdx + 1}.</span>
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-foreground">{question.text}</p>
-                          <div className="flex items-center gap-2 mt-1">
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
                             {question.required && (
                               <span className="text-xs text-amber-500 flex items-center gap-0.5">
                                 <AlertTriangle className="h-3 w-3" /> Obrigatório
+                              </span>
+                            )}
+                            {question.critical && (
+                              <span className="text-xs px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 font-medium flex items-center gap-0.5">
+                                <AlertTriangle className="h-3 w-3" /> Item crítico
                               </span>
                             )}
                             <span className="text-xs text-muted-foreground">Peso: {question.weight}</span>
@@ -533,6 +551,15 @@ export default function InspectionConductPage() {
 
                   {/* Question input */}
                   {renderQuestionInput(question)}
+
+                  {/* Observação por item (campo livre — vai para o relatório) */}
+                  <textarea
+                    value={state?.notes ?? ''}
+                    onChange={(e) => setNotes(question.id, e.target.value)}
+                    rows={2}
+                    placeholder="Observação deste item (opcional) — aparece no relatório"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
+                  />
 
                   {/* Help text */}
                   {question.helpText && (

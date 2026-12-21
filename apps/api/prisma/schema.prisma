@@ -591,6 +591,9 @@ model Checklist {
   category    String?
   version     Int             @default(1)
   status      ChecklistStatus @default(DRAFT)
+  /// Modelo semeado no onboarding (RDC 216/275/429) — a UI mostra o selo
+  /// "Modelo RDC" e os atalhos "Usar em inspeção" / "Duplicar e editar".
+  isTemplate  Boolean         @default(false)
 
   createdById String?
   createdBy   User?   @relation("ChecklistCreator", fields: [createdById], references: [id])
@@ -636,6 +639,9 @@ model ChecklistQuestion {
   description String?
   type        QuestionType @default(YES_NO)
   weight      Float        @default(1)
+  /// Item crítico (ex.: temperatura de cocção, potabilidade da água) —
+  /// destacado no fluxo de inspeção e no relatório.
+  critical    Boolean      @default(false)
   required    Boolean      @default(true)
   options     Json? // For MULTIPLE_CHOICE / SINGLE_CHOICE
   helpText    String?

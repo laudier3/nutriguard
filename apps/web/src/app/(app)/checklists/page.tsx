@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   Plus, ClipboardCheck, MoreVertical, Copy, Eye,
-  Edit, Trash2, Send, Archive, FileText, Clock,
+  Edit, Trash2, Send, Archive, FileText, Clock, SearchCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
@@ -166,11 +166,16 @@ export default function ChecklistsPage() {
                 >
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10">
                           <ClipboardCheck className="h-5 w-5 text-primary" />
                         </div>
                         <Badge variant={status.variant}>{status.label}</Badge>
+                        {checklist.isTemplate && (
+                          <Badge variant="default" className="bg-indigo-500/10 text-indigo-600">
+                            Modelo RDC
+                          </Badge>
+                        )}
                       </div>
                       <div className="opacity-0 group-hover:opacity-100 touch-always-visible transition-opacity">
                         <DropdownMenu>
@@ -234,6 +239,36 @@ export default function ChecklistsPage() {
                         {checklist._count?.inspections ?? checklist.inspectionsCount ?? 0} inspeções
                       </span>
                     </div>
+
+                    {/* Item 1.5: atalhos para os modelos RDC */}
+                    {checklist.isTemplate && checklist.status === 'PUBLISHED' && (
+                      <div className="flex gap-2 mt-3">
+                        <Button
+                          variant="gradient"
+                          size="sm"
+                          className="h-8 flex-1 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            router.push(`/inspections/new?checklistId=${checklist.id}`);
+                          }}
+                        >
+                          <SearchCheck className="h-3.5 w-3.5 mr-1" /> Usar em inspeção
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 flex-1 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            duplicateChecklist.mutate(checklist.id, {
+                              onSuccess: (copy: any) => router.push(`/checklists/${copy.id}/edit`),
+                            });
+                          }}
+                        >
+                          <Copy className="h-3.5 w-3.5 mr-1" /> Duplicar e editar
+                        </Button>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </motion.div>
