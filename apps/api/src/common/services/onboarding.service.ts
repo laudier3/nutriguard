@@ -23,13 +23,19 @@ export class OnboardingService {
 
   async seedForCompany(companyId: string, userId: string): Promise<{ seeded: boolean; reason?: string }> {
     try {
-      const existingChecklists = await this.prisma.checklist.count({ where: { companyId } });
-      if (existingChecklists > 0) {
-        return { seeded: false, reason: 'empresa já possui checklists' };
-      }
+      // Idempotente por PEÇA: cada etapa verifica a própria existência.
+      // Seguro para backfill de contas antigas (item 1.4 do reteste) —
+      // adiciona o que falta, nunca duplica nem apaga o que a usuária criou.
 
-      // ── 1. Cliente de exemplo ──────────────────────────────────────
-      const client = await this.prisma.client.create({
+      // ── 1. Cliente de exemplo (só se ainda não existir) ─────────────
+      const existingExampleClient = await this.prisma.client.findFirst({
+        where: { companyId, name: EXAMPLE_CLIENT.name },
+        select: { id: true },
+      });
+
+      const client = existingExampleClient
+        ? existingExampleClient
+        : await this.prisma.client.create({
         data: {
           companyId,
           name: EXAMPLE_CLIENT.name,
@@ -47,9 +53,18 @@ export class OnboardingService {
         },
       });
 
-      // ── 2. Checklists RDC publicados ───────────────────────────────
+      // ── 2. Checklists RDC publicados (só os que faltam) ─────────────
+      const existingTemplateNames = new Set(
+        (
+          await this.prisma.checklist.findMany({
+            where: { companyId, isTemplate: true },
+            select: { name: true },
+          })
+        ).map((c) => c.name),
+      );
       const createdChecklistIds: string[] = [];
       for (const template of RDC_TEMPLATES) {
+        if (existingTemplateNames.has(template.name)) continue; // já existe
         const checklist = await this.prisma.checklist.create({
           data: {
             companyId,
@@ -89,9 +104,13 @@ export class OnboardingService {
       }
       this.logger.log(`Checklists RDC criados para a empresa ${companyId}`);
 
-      // ── 3. POPs modelo (Documentos) ────────────────────────────────
-      for (const pop of POP_TEMPLATES) {
-        await this.prisma.document.create({
+      // ── 3. POPs modelo (Documentos — só se a empresa ainda não tem POPs)
+      const existingPopCount = await this.prisma.document.count({
+        where: { companyId, type: 'POP' },
+      });
+      if (existingPopCount === 0) {
+        for (const pop of POP_TEMPLATES) {
+          await this.prisma.document.create({
           data: {
             companyId,
             createdById: userId,
@@ -104,26 +123,38 @@ export class OnboardingService {
             version: 1,
           },
         });
+        }
       }
 
-      // ── 4. Modelo de relatório ─────────────────────────────────────
-      await this.prisma.report.create({
-        data: {
-          companyId,
-          title: 'Modelo de Relatório de Inspeção (use como referência)',
-          type: 'CUSTOM',
-          content: [],
-          status: 'DRAFT',
-        },
+      // ── 4. Modelo de relatório (só se não existir) ──────────────────
+      const existingModelReport = await this.prisma.report.findFirst({
+        where: { companyId, title: 'Modelo de Relatório de Inspeção (use como referência)' },
+        select: { id: true },
+      });
+      if (!existingModelReport) {
+        await this.prisma.report.create({
+          data: {
+            companyId,
+            title: 'Modelo de Relatório de Inspeção (use como referência)',
+            type: 'CUSTOM',
+            content: [],
+            status: 'DRAFT',
+          },
+        });
+      }
+
+      // ── 5. Inspeção de demonstração concluída (só se não existir) ────
+      const existingDemo = await this.prisma.inspection.findFirst({
+        where: { companyId, title: EXAMPLE_INSPECTION.title },
+        select: { id: true },
       });
 
-      // ── 5. Inspeção de demonstração concluída ──────────────────────
       const rdc216 = await this.prisma.checklist.findFirst({
-        where: { companyId, category: 'Boas Práticas' },
+        where: { companyId, category: 'Boas Práticas', isTemplate: true },
         include: { sections: { include: { questions: true } } },
       });
 
-      if (rdc216) {
+      if (rdc216 && !existingDemo) {
         const allQuestions = rdc216.sections.flatMap((s) => s.questions);
         const nonConformingTexts = new Set(EXAMPLE_INSPECTION.nonConforming.map((n) => n.question));
 
