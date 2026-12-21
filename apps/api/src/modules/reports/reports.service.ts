@@ -572,9 +572,15 @@ export class ReportsService {
       },
     });
 
-    // Regenera o PDF para incluir a assinatura e o QR de validação
+    // Regenera o PDF para incluir a assinatura e o QR de validação.
+    // generatePdf grava status GENERATED — o documento assinado volta a SIGNED.
     try {
-      return await this.generatePdf(id, companyId);
+      await this.generatePdf(id, companyId);
+      await this.prisma.report.update({
+        where: { id },
+        data: { status: 'SIGNED' },
+      });
+      return this.findById(id, companyId);
     } catch (error) {
       this.logger.error(`Signature saved but PDF regeneration failed for ${id}:`, error);
       return this.findById(id, companyId);
