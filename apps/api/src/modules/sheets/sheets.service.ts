@@ -244,12 +244,13 @@ export class SheetsService {
     }
 
     // Valida cliente pertencente à empresa (evita vazamento entre empresas)
+    let clientForUnit: { id: string; name: string } | null = null;
     if (dto.clientId) {
-      const client = await this.prisma.client.findFirst({
+      clientForUnit = await this.prisma.client.findFirst({
         where: { id: dto.clientId, companyId: targetCompanyId },
         select: { id: true, name: true },
       });
-      if (!client) throw new BadRequestException('Cliente/unidade não encontrado para esta empresa.');
+      if (!clientForUnit) throw new BadRequestException('Cliente/unidade não encontrado para esta empresa.');
     }
 
     const referenceDate = parseLocalDate(dto.referenceDate) ?? new Date(dto.referenceDate);
@@ -329,7 +330,9 @@ export class SheetsService {
         referenceDate,
         referenceEndAt,
         period,
-        unitName: dto.unitName ?? null,
+        // Item 20: unidade selecionada precisa aparecer na planilha — deriva
+        // o nome do cliente quando o usuário escolheu a unidade pela lista.
+        unitName: dto.unitName ?? clientForUnit?.name ?? null,
         responsibleName: dto.responsibleName ?? null,
         content: evaluated.content as any,
         meta: evaluated.meta as any,

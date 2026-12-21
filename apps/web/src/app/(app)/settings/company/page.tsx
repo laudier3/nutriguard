@@ -216,7 +216,13 @@ export default function CompanySettingsPage() {
   // ── Submit ───────────────────────────────────────────────────────────
   const onSubmit = async (data: any) => {
     const rawCnpj = (data.cnpj || '').replace(/\D/g, '');
-    if (rawCnpj && !validateCnpj(rawCnpj)) {
+
+    // Item 19: CNPJ é obrigatório (antes era exigido sem marcação na UI)
+    if (!rawCnpj) {
+      toast.error('CNPJ é obrigatório para continuar');
+      return;
+    }
+    if (!validateCnpj(rawCnpj)) {
       toast.error('CNPJ inválido');
       return;
     }
@@ -422,7 +428,7 @@ export default function CompanySettingsPage() {
               />
               <div className="relative">
                 <Input
-                  label="CNPJ"
+                  label="CNPJ *"
                   placeholder="00.000.000/0000-00"
                   name={cnpjRegister.name}
                   ref={cnpjRegister.ref}
@@ -433,7 +439,7 @@ export default function CompanySettingsPage() {
                   onBlur={cnpjRegister.onBlur}
                   icon={loadingCnpj ? <Loader2 className="h-4 w-4 animate-spin" /> : <Hash className="h-4 w-4" />}
                 />
-                <p className="text-[10px] text-muted-foreground mt-0.5">Digite o CNPJ para preencher automaticamente</p>
+                <p className="text-[10px] text-muted-foreground mt-0.5">Obrigatório — digite o CNPJ para preencher automaticamente</p>
               </div>
             </div>
 

@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MinLength, MaxLength, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsBoolean } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RegisterDto {
@@ -29,4 +29,14 @@ export class RegisterDto {
   @IsString()
   @MaxLength(40)
   ref?: string;
+
+  /**
+   * Aceite dos Termos de Uso e da Política de Privacidade (checkbox do
+   * cadastro). Obrigatório quando enviado; ausência mantém compatibilidade
+   * com clientes antigos.
+   */
+  @ApiPropertyOptional({ description: 'true quando o usuário aceitou Termos/Privacidade' })
+  @IsOptional()
+  @IsBoolean()
+  acceptTerms?: boolean;
 }

@@ -169,6 +169,9 @@ export class ClientsService {
         ...dto,
         companyId,
         tags: dto.tags || [],
+        // Normaliza o status para maiúsculas — o default do banco era
+        // "active" (minúsculo) e a UI comparava com "ACTIVE" (bug de inversão).
+        status: (dto as any).status ? String((dto as any).status).toUpperCase() : 'ACTIVE',
       },
       include: { contacts: true },
     });
@@ -177,9 +180,14 @@ export class ClientsService {
   async update(id: string, companyId: string, dto: UpdateClientDto) {
     await this.findById(id, companyId);
 
+    const { status, ...rest } = dto as any;
+
     return this.prisma.client.update({
       where: { id },
-      data: dto,
+      data: {
+        ...rest,
+        ...(status ? { status: String(status).toUpperCase() } : {}),
+      },
       include: { contacts: true },
     });
   }
@@ -190,7 +198,7 @@ export class ClientsService {
     // Soft delete - just mark as inactive
     return this.prisma.client.update({
       where: { id },
-      data: { status: 'inactive' },
+      data: { status: 'INACTIVE' },
     });
   }
 

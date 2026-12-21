@@ -125,6 +125,21 @@ function FloatingChat() {
     if (isOpen) textareaRef.current?.focus();
   }, [isOpen]);
 
+  // Item 22: outras páginas (ex.: não conformidades da inspeção) podem abrir
+  // o assistente com uma pergunta pré-montada via evento global.
+  // O envio só ocorre se o usuário confirmar o prompt (nada é automático).
+  useEffect(() => {
+    const onOpenRequest = (e: Event) => {
+      const detail = (e as CustomEvent<{ prompt?: string }>).detail;
+      if (detail?.prompt) {
+        setInput(String(detail.prompt));
+        open();
+      }
+    };
+    document.addEventListener('ng:chat-open', onOpenRequest);
+    return () => document.removeEventListener('ng:chat-open', onOpenRequest);
+  }, [open]);
+
   // Share Target: texto compartilhado pelo sistema chega via sessionStorage
   // (rota /share-target) e pré-preenche o chat — o envio só ocorre quando o
   // usuário tocar em enviar; nada é transmitido automaticamente.

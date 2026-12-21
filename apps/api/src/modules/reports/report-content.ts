@@ -6,12 +6,13 @@ import { BadRequestException } from '@nestjs/common';
 // `content` é uma lista ORDENADA de blocos — a ordem define a posição
 // de cada bloco no relatório (visualização, impressão e PDF).
 //
-// Hoje o único tipo é "image":
-//   { type: 'image', imageId: string, caption?: string, widthPct: number }
+// Tipos suportados:
+//   image: { type: 'image', imageId: string, caption?: string, widthPct: number }
+//   text:  { type: 'text', text: string }  (parágrafos de texto livre)
 //
-// `type` mantém o formato extensível (futuros blocos de texto etc.)
-// sem migração. widthPct ∈ {25, 50, 75, 100} — a altura acompanha a
-// proporção original da imagem (nunca distorce).
+// `type` mantém o formato extensível (futuros blocos) sem migração.
+// widthPct ∈ {25, 50, 75, 100} — a altura acompanha a proporção
+// original da imagem (nunca distorce).
 // ===================================================================
 
 export const REPORT_CONTENT_WIDTHS = [25, 50, 75, 100] as const;
@@ -19,6 +20,7 @@ export type ReportContentWidth = (typeof REPORT_CONTENT_WIDTHS)[number];
 
 export const MAX_REPORT_CONTENT_BLOCKS = 50;
 export const MAX_IMAGE_CAPTION_LENGTH = 280;
+export const MAX_TEXT_BLOCK_LENGTH = 8000;
 
 export interface ReportImageBlock {
   type: 'image';
@@ -27,7 +29,12 @@ export interface ReportImageBlock {
   widthPct: ReportContentWidth;
 }
 
-export type ReportContentBlock = ReportImageBlock;
+export interface ReportTextBlock {
+  type: 'text';
+  text: string;
+}
+
+export type ReportContentBlock = ReportImageBlock | ReportTextBlock;
 
 export interface ParsedContent {
   blocks: ReportContentBlock[];
@@ -56,6 +63,20 @@ export function parseReportContent(content: unknown): ParsedContent {
       throw new BadRequestException('Conteúdo do relatório inválido: bloco malformado.');
     }
     const block = raw as Record<string, unknown>;
+
+    if (block.type === 'text') {
+      const text = typeof block.text === 'string' ? block.text.trim() : '';
+      if (!text) {
+        throw new BadRequestException('Bloco de texto vazio.');
+      }
+      if (text.length > MAX_TEXT_BLOCK_LENGTH) {
+        throw new BadRequestException(
+          `Bloco de texto excede ${MAX_TEXT_BLOCK_LENGTH} caracteres.`,
+        );
+      }
+      blocks.push({ type: 'text', text });
+      continue;
+    }
 
     if (block.type !== 'image') {
       throw new BadRequestException(

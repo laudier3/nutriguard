@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
+import { LandingHeader, LandingCtaSection } from '@/components/features/landing-header';
+import Footer from '@/components/features/footer';
 import { ArrowLeft, CalendarDays, Clock, User, Tag } from 'lucide-react';
 
 const articles: Record<string, any> = {
@@ -137,6 +139,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
 
   return (
     <div className="min-h-screen bg-background">
+      <LandingHeader />
       <article className="max-w-3xl mx-auto px-4 py-16">
         <Link href="/blog" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-8">
           <ArrowLeft className="h-4 w-4" /> Voltar ao Blog
@@ -168,6 +171,9 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
           <Link href="/blog" className="text-sm font-medium text-primary hover:underline">← Voltar para todos os artigos</Link>
         </div>
       </article>
-    </div>
+    
+      <LandingCtaSection />
+      <Footer />
+</div>
   );
 }

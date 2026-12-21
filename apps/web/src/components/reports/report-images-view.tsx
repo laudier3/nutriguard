@@ -9,10 +9,9 @@ interface ReportImagesViewProps {
 }
 
 /**
- * Renderiza os blocos de imagem do conteúdo do relatório na ordem em que
- * foram inseridos, respeitando a largura escolhida e as proporções
- * originais (nunca corta nem distorce). Usado na visualização, na
- * impressão e na página de relatório da inspeção.
+ * Renderiza os blocos do conteúdo do relatório na ordem em que foram
+ * inseridos: imagens (respeitando largura e proporções) e textos livres.
+ * Usado na visualização, na impressão e na página de relatório da inspeção.
  */
 export function ReportImagesView({ blocks, imagesById }: ReportImagesViewProps) {
   if (!blocks.length) return null;
@@ -20,10 +19,22 @@ export function ReportImagesView({ blocks, imagesById }: ReportImagesViewProps) 
   return (
     <div className="mb-8">
       <h3 className="text-sm font-bold text-foreground mb-3 pb-2 border-b">
-        Registros Fotográficos
+        Conteúdo do Relatório
       </h3>
       <div className="space-y-4">
         {blocks.map((block, index) => {
+          if (block.type === 'text') {
+            return (
+              <div
+                key={`text-${index}`}
+                className="text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap"
+                style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+              >
+                {block.text}
+              </div>
+            );
+          }
+
           const image = imagesById[block.imageId];
           if (!image?.url) return null; // linha removida/URL expirada — não quebra a página
           return (

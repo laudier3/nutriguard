@@ -1388,6 +1388,26 @@ export class PaymentsService {
     // retornar (bug antigo: usuário pagava pelo novo plano e nunca o recebia).
     // Follow-up: proration/cancelamento da subscription antiga no Stripe.
     const existingSub = await this.prisma.subscription.findFirst({ where: { companyId: params.companyId } });
+
+    // Empresa já em trial sem cartão (ativado no cadastro): o checkout apenas
+    // salva o método de pagamento — o trial NÃO é reiniciado.
+    if (existingSub?.status === 'TRIALING' && !existingSub.stripeSubscriptionId && existingSub.trialEndsAt) {
+      return this.prisma.subscription.update({
+        where: { id: existingSub.id },
+        data: {
+          planId: plan.id,
+          billingCycle: (params.billingCycle as any) || 'MONTHLY',
+          status: 'TRIALING',
+          trialEndsAt: existingSub.trialEndsAt,
+          currentPeriodStart: existingSub.currentPeriodStart,
+          currentPeriodEnd: existingSub.currentPeriodEnd,
+          ...(params.stripeSubscriptionId ? { stripeSubscriptionId: params.stripeSubscriptionId } : {}),
+          ...(params.stripeCustomerId ? { stripeCustomerId: params.stripeCustomerId } : {}),
+          ...(params.couponId ? { couponId: params.couponId } : {}),
+        },
+      });
+    }
+
     return existingSub
       ? await this.prisma.subscription.update({ where: { id: existingSub.id }, data })
       : await this.prisma.subscription.create({ data: { companyId: params.companyId, ...data } });

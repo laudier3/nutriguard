@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { normalizeContentBlocks } from '@/lib/report-images';
 import { ReportImagesView } from '@/components/reports/report-images-view';
 import { ReportImageMeta } from '@/components/reports/report-images-editor';
+import { SignatureModal } from '@/components/reports/signature-modal';
 
 // ── Answer rendering per question type ─────────────────────────────────────
 interface ReportQuestion {
@@ -154,6 +155,7 @@ export default function InspectionReportPage() {
   const [downloading, setDownloading] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [signOpen, setSignOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -199,25 +201,11 @@ export default function InspectionReportPage() {
         setReport(newReport);
       }
 
-      // Generate real PDF with jsPDF on the backend
-      const { data: generated } = await reportsApi.generatePdf(reportId);
-
-      // Download the PDF file
-      const pdfUrl = generated.pdfUrl;
-      if (pdfUrl) {
-        const response = await fetch(pdfUrl);
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = `relatorio-${inspection?.title?.replace(/\s+/g, '-') || id}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-      }
+      // PDF gerado e baixado via API (stream autenticado — sem CORS/MinIO)
+      await reportsApi.download(reportId, `relatorio-${inspection?.title?.replace(/\s+/g, '-') || id}.pdf`);
+      toast.success('PDF baixado com sucesso!');
     } catch (err: any) {
-      toast.error('Erro ao gerar PDF: ' + (err?.response?.data?.message || err?.message));
+      toast.error('Erro ao gerar PDF: ' + (err?.response?.data?.message || 'Tente novamente em instantes.'));
     } finally {
       setDownloading(false);
     }
@@ -417,7 +405,8 @@ export default function InspectionReportPage() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <h1 className="text-xl font-bold text-foreground">RELATÓRIO DE INSPEÇÃO</h1>
+                  {/* Item 9: o título do relatório deve aparecer (não um cabeçalho fixo) */}
+                  <h1 className="text-xl font-bold text-foreground">{report?.title || 'Relatório de Inspeção'}</h1>
                   <p className="text-sm text-muted-foreground">Nº {inspection.id?.slice(0, 8).toUpperCase()}</p>
                 </div>
               </div>
@@ -546,9 +535,31 @@ export default function InspectionReportPage() {
                 <div className="text-center">
                   {report?.signedBy ? (
                     <div>
-                      <PenLine className="h-12 w-12 text-muted-foreground/30 mx-auto mb-2" />
+                      {report.signatureUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={report.signatureUrl}
+                          alt={`Assinatura de ${report.signedBy}`}
+                          className="mx-auto mb-2 max-w-[220px] max-h-[80px] object-contain"
+                        />
+                      )}
                       <p className="text-sm font-medium text-foreground">{report.signedBy}</p>
-                      <p className="text-xs text-muted-foreground">Assinado em {report.signedAt ? new Date(report.signedAt).toLocaleDateString('pt-BR') : '—'}</p>
+                      {report.signerDocument && (
+                        <p className="text-xs text-muted-foreground">{report.signerDocument}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        Assinado em {report.signedAt ? new Date(report.signedAt).toLocaleString('pt-BR') : '—'}
+                      </p>
+                      {report?.id && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-2 h-7 px-3 text-xs no-print"
+                          onClick={() => setSignOpen(true)}
+                        >
+                          <PenLine className="h-3.5 w-3.5 mr-1" /> Assinar novamente
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <div>
@@ -556,6 +567,16 @@ export default function InspectionReportPage() {
                         <FileText className="h-12 w-12 text-muted-foreground/30" />
                       </div>
                       <p className="text-sm text-muted-foreground border-t border-border pt-2">Assinatura do Responsável Técnico</p>
+                      {report?.id && (
+                        <Button
+                          variant="gradient"
+                          size="sm"
+                          className="mt-3 h-8 no-print"
+                          onClick={() => setSignOpen(true)}
+                        >
+                          <PenLine className="h-4 w-4 mr-1.5" /> Assinar digitalmente
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -565,7 +586,8 @@ export default function InspectionReportPage() {
               <div className="flex items-center justify-between mt-8 pt-6 border-t">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <QrCode className="h-4 w-4" />
-                  <span>Valide este relatório em: nutriguards.com.br/validar/{inspection.id}</span>
+                  {/* O QR Code do PDF aponta para o ID do RELATÓRIO (não da inspeção) */}
+                  <span>Valide este relatório em: nutriguards.com.br/validar/{report?.id || inspection.id}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">Gerado por NutriGuards em {new Date().toLocaleDateString('pt-BR')}</p>
               </div>
@@ -573,6 +595,16 @@ export default function InspectionReportPage() {
           </Card>
         </div>
       </motion.div>
+
+      {/* Assinatura digital */}
+      {report?.id && (
+        <SignatureModal
+          open={signOpen}
+          onOpenChange={setSignOpen}
+          reportId={report.id}
+          onSigned={() => fetchData()}
+        />
+      )}
     </>
   );
 }

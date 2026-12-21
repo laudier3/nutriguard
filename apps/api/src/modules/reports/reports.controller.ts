@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ReportsService } from './reports.service';
 import { CurrentCompanyId } from '../../common/decorators/current-user.decorator';
@@ -53,7 +54,27 @@ export class ReportsController {
   @Get(':id/pdf')
   @CanRead('reports')
   async getPdfUrl(@Param('id') id: string, @CurrentCompanyId() companyId: string) {
-    return { url: await this.reportsService.getPdfUrl(id, companyId) };
+    // O serviço já devolve { url } — sem duplo aninhamento (bug antigo)
+    return this.reportsService.getPdfUrl(id, companyId);
+  }
+
+  /**
+   * Download do PDF via servidor (stream). O navegador nunca acessa o
+   * armazenamento (MinIO) diretamente — evita "Failed to fetch" por
+   * CORS/CSP/host da URL assinada.
+   */
+  @Get(':id/download')
+  @CanRead('reports')
+  async download(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { buffer, filename, mimeType } = await this.reportsService.downloadPdf(id, companyId);
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length);
+    return new StreamableFile(buffer);
   }
 
   @Post(':id/sign')
@@ -61,9 +82,9 @@ export class ReportsController {
   async sign(
     @Param('id') id: string,
     @CurrentCompanyId() companyId: string,
-    @Body() body: { signatureUrl: string; signedBy: string },
+    @Body() body: { signatureUrl: string; signedBy: string; signerDocument?: string },
   ) {
-    return this.reportsService.sign(id, companyId, body.signatureUrl, body.signedBy);
+    return this.reportsService.sign(id, companyId, body.signatureUrl, body.signedBy, body.signerDocument);
   }
 
   @Post(':id/share')

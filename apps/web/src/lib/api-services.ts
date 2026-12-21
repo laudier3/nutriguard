@@ -234,6 +234,22 @@ export const reportsApi = {
 
   getPdfUrl: (id: string) => api.get(`/reports/${id}/pdf`),
 
+  /**
+   * Baixa o PDF via servidor (stream autenticado) — o navegador NUNCA
+   * acessa o MinIO diretamente (fix do "Failed to fetch" por CORS/CSP).
+   */
+  download: async (id: string, filename?: string) => {
+    const { data } = await api.get(`/reports/${id}/download`, { responseType: 'blob' });
+    const blobUrl = URL.createObjectURL(data as Blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename || `relatorio-${id}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
+  },
+
   sign: (id: string, data?: any) => api.post(`/reports/${id}/sign`, data),
 
   share: (id: string) => api.post(`/reports/${id}/share`),

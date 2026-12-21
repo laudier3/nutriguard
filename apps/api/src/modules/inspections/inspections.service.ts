@@ -128,12 +128,17 @@ export class InspectionsService {
       if (!client) throw new BadRequestException('Cliente não encontrado');
     }
 
+    // "Iniciar Agora" cria direto como IN_PROGRESS (com startedAt), senão nasce SCHEDULED.
+    const startNow = dto.status === 'IN_PROGRESS';
+    const { status: _status, ...data } = dto as any;
+
     return this.prisma.inspection.create({
       data: {
-        ...dto,
+        ...data,
         companyId,
         inspectorId,
-        status: 'SCHEDULED',
+        status: startNow ? 'IN_PROGRESS' : 'SCHEDULED',
+        startedAt: startNow ? new Date() : undefined,
       },
       include: {
         client: { select: { id: true, name: true } },
@@ -144,7 +149,7 @@ export class InspectionsService {
 
   async update(id: string, companyId: string, dto: Partial<CreateInspectionDto>) {
     await this.findById(id, companyId);
-    return this.prisma.inspection.update({ where: { id }, data: dto });
+    return this.prisma.inspection.update({ where: { id }, data: dto as any });
   }
 
   async delete(id: string, companyId: string) {
@@ -496,6 +501,9 @@ export class InspectionsService {
       avgScore,
       topNonConformities,
       timelineRows,
+      totalClients,
+      completedScores,
+      reportsGenerated,
     ] = await Promise.all([
       this.prisma.inspection.count({ where: whereCompany }),
       this.prisma.inspection.count({
@@ -527,6 +535,19 @@ export class InspectionsService {
         },
         select: { status: true, completedAt: true, scheduledAt: true },
       }),
+      // Clientes ativos (item 8: "Total de Clientes: –" era falso vazio)
+      this.prisma.client.count({
+        where: { ...whereCompany, status: { not: 'INACTIVE' } },
+      }),
+      // Scores reais das inspeções concluídas — distribuição honesta (item 8)
+      this.prisma.inspection.findMany({
+        where: { ...whereCompany, status: 'COMPLETED', score: { not: null } },
+        select: { score: true },
+      }),
+      // Relatórios com PDF gerado (passo 3 do onboarding)
+      this.prisma.report.count({
+        where: { ...whereCompany, pdfUrl: { not: null } },
+      }),
     ]);
 
     // Buckets do mais antigo para o mais recente, chaveados por YYYY-MM
@@ -554,6 +575,21 @@ export class InspectionsService {
       }
     }
 
+    // Distribuição de scores REAL (item 8): buckets honestos a partir do banco.
+    const scoreDistribution = [
+      { name: 'Excelente (90-100)', value: 0 },
+      { name: 'Bom (70-89)', value: 0 },
+      { name: 'Regular (50-69)', value: 0 },
+      { name: 'Crítico (<50)', value: 0 },
+    ];
+    for (const { score } of completedScores) {
+      const s = score ?? 0;
+      if (s >= 90) scoreDistribution[0].value++;
+      else if (s >= 70) scoreDistribution[1].value++;
+      else if (s >= 50) scoreDistribution[2].value++;
+      else scoreDistribution[3].value++;
+    }
+
     return {
       total,
       thisMonth,
@@ -563,6 +599,9 @@ export class InspectionsService {
       avgScore: avgScore._avg.score ? Math.round(avgScore._avg.score * 10) / 10 : null,
       topNonConformities,
       monthly,
+      totalClients,
+      reportsGenerated,
+      scoreDistribution,
     };
   }
 }

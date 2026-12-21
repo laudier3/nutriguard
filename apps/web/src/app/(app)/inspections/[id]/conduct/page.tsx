@@ -110,6 +110,10 @@ export default function InspectionConductPage() {
           value: a.value,
           // Sim/Não também grava o booleano — score e relatório dependem dele
           ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
+          // Numérica grava numericValue — o score pondera (numericValue / maxValue)
+          ...(question?.type === 'NUMERIC' && a.value !== '' && a.value != null
+            ? { numericValue: Number(a.value) }
+            : {}),
         };
       });
 

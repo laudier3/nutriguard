@@ -11,6 +11,8 @@ export interface UserPlan {
   slug: string;
   plan: string;
   features: PlanFeatures;
+  /** Trial sem cartão: fim do teste de 7 dias (banner "faltam X dias"). */
+  trialEndsAt?: string | null;
 }
 
 export interface User {
@@ -25,6 +27,8 @@ export interface User {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   plan?: UserPlan;
+  /** Trial encerrado sem assinatura (tela de assinatura no banner). */
+  trialExpired?: boolean;
 }
 
 interface AuthState {
@@ -44,7 +48,7 @@ export interface LoginResult {
 interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<LoginResult>;
   loginWithGoogle: (credential: string) => Promise<LoginResult>;
-  register: (data: { email: string; name: string; password: string; companyName?: string; ref?: string }) => Promise<void>;
+  register: (data: { email: string; name: string; password: string; companyName?: string; ref?: string; acceptTerms?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
   completeTwoFactor: (userId: string, token: string, tempToken?: string) => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -182,6 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string;
     companyName?: string;
     ref?: string;
+    acceptTerms?: boolean;
   }) => {
     const { data } = await authApi.register(registerData);
     setState((prev) => ({ ...prev, isLoading: false }));

@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ImagePlus, Loader2, Trash2, RefreshCw, ArrowUp, ArrowDown,
-  XCircle, UploadCloud, AlertTriangle,
+  XCircle, UploadCloud, AlertTriangle, Plus, Type,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -174,19 +174,36 @@ export function ReportImagesEditor({
     onChange(next);
   };
 
+  const addTextBlock = () => {
+    onChange([...blocks, { type: 'text' as const, text: '' }]);
+  };
+
+  const updateTextBlock = (index: number, text: string) => {
+    onChange(blocks.map((b, i) => (i === index ? { type: 'text' as const, text } : b)));
+  };
+
+  const removeTextBlock = (index: number) => {
+    onChange(blocks.filter((_, i) => i !== index));
+    toast.info('Texto removido do conteúdo — salve o relatório para aplicar.');
+  };
+
   const setCaption = (imageId: string, caption: string) => {
     onChange(
-      blocks.map((b) => (b.imageId === imageId ? { ...b, caption: caption || undefined } : b)),
+      blocks.map((b) =>
+        b.type === 'image' && b.imageId === imageId ? { ...b, caption: caption || undefined } : b,
+      ),
     );
   };
 
   const setWidth = (imageId: string, widthPct: ReportContentWidth) => {
-    onChange(blocks.map((b) => (b.imageId === imageId ? { ...b, widthPct } : b)));
+    onChange(blocks.map((b) =>
+      b.type === 'image' && b.imageId === imageId ? { ...b, widthPct } : b,
+    ));
   };
 
   const confirmRemove = () => {
     if (!removeTarget) return;
-    onChange(blocks.filter((b) => b.imageId !== removeTarget.imageId));
+    onChange(blocks.filter((b) => b.type !== 'image' || b.imageId !== removeTarget.imageId));
     toast.info('Imagem removida do conteúdo — salve o relatório para aplicar.');
     setRemoveTarget(null);
   };
@@ -236,16 +253,21 @@ export function ReportImagesEditor({
           </div>
         ) : (
           <>
-            <Button
-              variant="outline"
-              className="mx-auto"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <ImagePlus className="h-4 w-4 mr-2" /> Adicionar imagem
-            </Button>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <Button
+                variant="outline"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <ImagePlus className="h-4 w-4 mr-2" /> Adicionar imagem
+              </Button>
+              <Button variant="outline" onClick={addTextBlock}>
+                <Plus className="h-4 w-4 mr-2" /> Adicionar texto
+              </Button>
+            </div>
             <p className="text-xs text-muted-foreground mt-3">
               Arraste imagens para cá ou clique no botão. JPG/JPEG, PNG ou WEBP
-              · até {REPORT_IMAGE_MAX_SIZE_MB}MB por imagem.
+              · até {REPORT_IMAGE_MAX_SIZE_MB}MB por imagem. Textos aparecem no
+              relatório e no PDF, entre as imagens.
             </p>
           </>
         )}
@@ -255,6 +277,62 @@ export function ReportImagesEditor({
       {blocks.length > 0 && (
         <div className="space-y-3">
           {blocks.map((block, index) => {
+            // ── Bloco de texto livre ────────────────────────────────
+            if (block.type === 'text') {
+              return (
+                <div
+                  key={`text-${index}`}
+                  data-testid="report-text-block"
+                  className="rounded-xl border border-border bg-card p-3 sm:p-4"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                      <Type className="h-3.5 w-3.5" /> Texto {index + 1}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        title="Mover para cima"
+                        disabled={index === 0}
+                        onClick={() => moveBlock(index, -1)}
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        title="Mover para baixo"
+                        disabled={index === blocks.length - 1}
+                        onClick={() => moveBlock(index, 1)}
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-destructive"
+                        title="Remover texto"
+                        onClick={() => removeTextBlock(index)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </span>
+                  </div>
+                  <textarea
+                    value={block.text}
+                    onChange={(e) => updateTextBlock(index, e.target.value)}
+                    rows={5}
+                    maxLength={8000}
+                    placeholder="Escreva aqui o texto do relatório (análise, observações, recomendações…)"
+                    className="w-full rounded-lg border border-border bg-background p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
+                  />
+                </div>
+              );
+            }
+
             const image = imagesById[block.imageId];
             const replacing = replaceTargetId === block.imageId;
             return (

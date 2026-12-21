@@ -69,6 +69,7 @@ export class ChecklistsService {
         where,
         include: {
           _count: { select: { sections: true, inspections: true } },
+          sections: { select: { _count: { select: { questions: true } } } },
           createdBy: { select: { id: true, name: true } },
         },
         orderBy: { updatedAt: 'desc' },
@@ -78,8 +79,14 @@ export class ChecklistsService {
       this.prisma.checklist.count({ where }),
     ]);
 
+    // Contador de perguntas por card (a UI lê totalQuestions)
+    const data = checklists.map(({ sections, ...rest }) => ({
+      ...rest,
+      totalQuestions: (sections || []).reduce((sum, s) => sum + s._count.questions, 0),
+    }));
+
     return {
-      data: checklists,
+      data,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -127,9 +134,15 @@ export class ChecklistsService {
 
     const { sections, ...checklistData } = dto;
 
+    // Checklist criado no builder já nasce PUBLICADO (pronto para usar em
+    // inspeções) — o status "Rascunho" implícito confundia os usuários e
+    // bloqueava o uso ("Checklist não está publicado").
+    const { status: _ignoredStatus, ...restData } = checklistData as any;
+
     return this.prisma.checklist.create({
       data: {
-        ...checklistData,
+        ...restData,
+        status: 'PUBLISHED',
         companyId,
         createdById: userId,
         sections: {
@@ -195,6 +208,7 @@ export class ChecklistsService {
         name: `${original.name as string} (Cópia)`,
         description: original.description,
         category: original.category,
+        status: 'PUBLISHED',
         companyId,
         createdById: userId,
         sections: {

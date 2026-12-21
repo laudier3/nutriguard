@@ -79,7 +79,6 @@ export default function Footer() {
           <div>
             <h4 className="text-sm font-semibold text-foreground mb-3">Contato</h4>
             <a href="mailto:contato@nutriguards.com.br" className="block text-sm text-muted-foreground hover:text-foreground">contato@nutriguards.com.br</a>
-            <a href="tel:08001234567" className="block text-sm text-muted-foreground hover:text-foreground mt-1">0800-123-4567</a>
             <p className="text-xs text-muted-foreground mt-3">Seg a Sex: 9h às 18h</p>
           </div>
         </div>

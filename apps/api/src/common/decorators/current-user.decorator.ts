@@ -7,6 +7,8 @@ export interface PlanPayload {
   plan: string;
   features?: any;
   order?: number;
+  /** Trial sem cartão: fim do teste de 7 dias (alimenta o banner do front). */
+  trialEndsAt?: Date | null;
 }
 
 export interface JwtPayload {
@@ -16,6 +18,8 @@ export interface JwtPayload {
   companyId: string | null;
   jti?: string;
   plan?: PlanPayload;
+  /** Trial encerrado sem assinatura (front mostra a tela de assinatura). */
+  trialExpired?: boolean;
   /** Sobrescritas por usuário (least privilege): allow/deny por recurso. */
   permissions?: { allow?: string[]; deny?: string[] };
   iat?: number;

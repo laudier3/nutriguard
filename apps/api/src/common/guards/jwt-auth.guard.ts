@@ -119,13 +119,15 @@ export class JwtAuthGuard {
           include: { plan: { select: { id: true, name: true, slug: true, plan: true, features: true } } },
         });
         if (subscription?.plan && subscription.status === 'TRIALING') {
-          // Plano em modo de teste (trial com cartão validado) → todas as abas
+          // Trial (com ou sem cartão) → todas as abas; trialEndsAt alimenta
+          // o banner "Teste grátis: faltam X dias" no front.
           payload.plan = {
             id: TRIAL_PLAN.id,
             name: TRIAL_PLAN.name,
             slug: TRIAL_PLAN.slug,
             plan: TRIAL_PLAN.plan,
             features: TRIAL_PLAN.features,
+            trialEndsAt: subscription.trialEndsAt,
           };
         } else if (
           subscription?.plan &&
@@ -144,6 +146,15 @@ export class JwtAuthGuard {
         } else {
           // Sem assinatura ativa → remove plano "fantasma" do token
           // (os guards aplicam o fallback do plano Free)
+          if (
+            subscription &&
+            (subscription.status === 'EXPIRED' ||
+              (subscription.status === 'CANCELLED' &&
+                !subscription.stripeSubscriptionId &&
+                subscription.trialEndsAt !== null))
+          ) {
+            payload.trialExpired = true;
+          }
           delete payload.plan;
         }
       } else {

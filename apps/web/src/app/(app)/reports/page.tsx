@@ -51,40 +51,11 @@ export default function ReportsPage() {
     e.stopPropagation();
     setDownloadingId(report.id);
 
-    const doDownload = async (url: string) => {
-      // Fetch PDF as blob and trigger browser download
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `relatorio-${report.title?.replace(/\s+/g, '-') || report.id}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
-    };
-
     try {
-      const { data } = await reportsApi.getPdfUrl(report.id);
-      if (data.url) {
-        await doDownload(data.url);
-      } else {
-        throw new Error('URL não disponível');
-      }
-    } catch {
-      // Tenta gerar o PDF primeiro e depois baixar
-      try {
-        await reportsApi.generatePdf(report.id);
-        const { data: newData } = await reportsApi.getPdfUrl(report.id);
-        if (newData.url) {
-          await doDownload(newData.url);
-        } else {
-          throw new Error('URL não disponível');
-        }
-      } catch (genErr: any) {
-        alert('Erro ao gerar PDF: ' + (genErr?.response?.data?.message || genErr?.message));
-      }
+      // PDF gerado e baixado via API (stream autenticado — sem CORS/MinIO)
+      await reportsApi.download(report.id, `relatorio-${report.title?.replace(/\s+/g, '-') || report.id}.pdf`);
+    } catch (err: any) {
+      alert('Erro ao gerar PDF: ' + (err?.response?.data?.message || 'Tente novamente em instantes.'));
     } finally {
       setDownloadingId(null);
     }

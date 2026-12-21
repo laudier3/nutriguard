@@ -22,6 +22,9 @@ interface DashboardStats {
   revenue?: number;
   expenses?: number;
   monthly?: MonthlyInspections[];
+  /** Item 8: distribuição real de scores (buckets) e PDFs gerados (item 6). */
+  scoreDistribution?: { name: string; value: number }[];
+  reportsGenerated?: number;
 }
 
 interface DashboardData {

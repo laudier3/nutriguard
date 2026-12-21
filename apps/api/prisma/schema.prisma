@@ -347,6 +347,9 @@ model User {
   emailVerifyToken   String?
   emailVerifyExpires DateTime?
 
+  // Aceite de Termos de Uso e Política de Privacidade no cadastro
+  acceptedTermsAt DateTime?
+
   // Conta exclusiva de revisão do Google Play Console: recebe as features
   // de um plano ativo SEM assinatura/pagamento (REVIEW_PLAN), definida
   // apenas pelo script prisma/play-review-account.ts. As exceções de
@@ -918,9 +921,10 @@ model Report {
   qrCodeUrl String?
 
   // Signature
-  signedBy     String?
-  signedAt     DateTime?
-  signatureUrl String?
+  signedBy       String?
+  signerDocument String? // CPF/CRN informado na assinatura digital
+  signedAt       DateTime?
+  signatureUrl   String?
 
   status ReportStatus @default(DRAFT)
 
@@ -1546,6 +1550,11 @@ model Subscription {
   currentPeriodStart DateTime?
   currentPeriodEnd   DateTime?
   trialEndsAt        DateTime?
+
+  // Trial sem cartão (7 dias liberados no cadastro): lembretes por e-mail
+  // disparados uma única vez por assinatura (dia 3 e dia 6).
+  trialDay3EmailAt DateTime?
+  trialDay6EmailAt DateTime?
 
   // Cancellation
   cancelAtPeriodEnd  Boolean   @default(false)

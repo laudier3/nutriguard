@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Metadata } from 'next';
-import { Mail, Phone, Clock, Headphones, MessageCircle, ArrowRight, Shield } from 'lucide-react';
+import { Mail, Clock, Headphones, MessageCircle, ArrowRight, Shield } from 'lucide-react';
 import Footer from '@/components/features/footer';
 
 export const metadata: Metadata = {
@@ -15,13 +15,6 @@ const channels = [
     value: 'contato@nutriguards.com.br',
     href: 'mailto:contato@nutriguards.com.br',
     detail: 'Resposta em até 24h úteis',
-  },
-  {
-    icon: Phone,
-    title: 'Telefone',
-    value: '0800-123-4567',
-    href: 'tel:08001234567',
-    detail: 'Ligação gratuita em todo o Brasil',
   },
   {
     icon: Clock,

@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Metadata } from 'next';
 import { ArrowRight, CalendarDays, Clock, User } from 'lucide-react';
+import { LandingHeader, LandingCtaSection } from '@/components/features/landing-header';
+import Footer from '@/components/features/footer';
 
 export const metadata: Metadata = { title: 'Blog — NutriGuards', description: 'Artigos sobre segurança alimentar, ANVISA, HACCP e boas práticas para consultores.' };
 
@@ -64,6 +66,7 @@ const posts = [
 export default function BlogPage() {
   return (
     <div className="min-h-screen bg-background">
+      <LandingHeader />
       {/* Header */}
       <section className="py-16 md:py-24 border-b border-border">
         <div className="max-w-6xl mx-auto px-4 text-center">
@@ -94,6 +97,10 @@ export default function BlogPage() {
           </div>
         </div>
       </section>
+
+      {/* Item 17: chamada para teste grátis */}
+      <LandingCtaSection />
+      <Footer />
     </div>
   );
 }

@@ -8,16 +8,15 @@ import {
   Users, ChefHat, Sparkles, Zap, Globe,
   CreditCard, BarChart3, Bell, Smartphone,
   ArrowRight, CheckCircle2, Menu, X,
-  User, TrendingUp, Clock, Award, FileCheck,
+  User, FileCheck,
   PieChart, MessageCircle, Headphones, Lock,
   Building2, Store, UtensilsCrossed, Hammer,
-  Truck, Heart, BadgeCheck, Quote,
+  Truck, BadgeCheck,
   CalendarCheck, Download, QrCode, Wifi,
   HelpCircle, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { FeedbackTestimonialsSection } from '@/components/feedback/feedback-testimonials-section';
 import Footer from '@/components/features/footer';
 import { cn, getInitials } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
@@ -25,18 +24,19 @@ import { useAuth } from '@/stores/auth-store';
 
 // ── Data ────────────────────────────────────────────────────────────────────
 
+// Item 11: prova social sem números fabricados — benefícios concretos reais.
 const stats = [
-  { value: '500+', label: 'Consultores ativos', icon: Users },
-  { value: '15.000+', label: 'Inspeções realizadas', icon: SearchCheck },
-  { value: '98%', label: 'Satisfação dos clientes', icon: Heart },
-  { value: '85%', label: 'Economia de tempo', icon: Clock },
+  { value: 'RDC 216', label: 'Checklist completo pronto na sua conta', icon: ClipboardCheck },
+  { value: 'PDF', label: 'Relatório assinado com QR Code', icon: FileText },
+  { value: '28', label: 'Modelos de planilhas prontos', icon: FileCheck },
+  { value: '26', label: 'Leis e normas na biblioteca LEIS', icon: Shield },
 ];
 
 const features = [
   {
     icon: ClipboardCheck,
     title: 'Checklists Inteligentes',
-    description: 'Construtor visual drag-and-drop com 20+ templates prontos (RDC 216, RDC 275, ISO 22000). Categorias, pesos, referências normativas e modo offline.',
+    description: 'Checklists completos da RDC 216, RDC 275 e RDC 429 já prontos na sua conta, com base legal em cada item. Crie os seus no construtor visual, com categorias e pesos.',
     benefits: ['Templates ANVISA prontos', 'Pontuação automática', 'Fotos e comentários por item'],
     color: 'text-emerald-500',
     bgColor: 'bg-emerald-500/10',
@@ -110,7 +110,7 @@ const features = [
 const segments = [
   { icon: UtensilsCrossed, name: 'Restaurantes', desc: 'RDC 216 e boas práticas para food service' },
   { icon: Store, name: 'Supermercados', desc: 'BPF para retail, setores de perecíveis e padaria' },
-  { icon: Hammer, name: 'Indústrias', desc: 'APPCC, ISO 22000, RDC 275 e POPs obrigatórios' },
+  { icon: Hammer, name: 'Indústrias', desc: 'Checklists RDC 216/275/429 prontos, POPs e registros' },
   { icon: Truck, name: 'Distribuidores', desc: 'Controle de temperatura, rastreabilidade e recall' },
   { icon: Users, name: 'Consultorias', desc: 'Múltiplos clientes, relatórios profissionais e dashboards' },
   { icon: Building2, name: 'Redes e Franquias', desc: 'Padronização de checklists entre unidades' },
@@ -220,56 +220,8 @@ const plans: LandingPlan[] = [
   },
 ];
 
-const testimonials = [
-  {
-    name: 'Dra. Ana Beatriz Silva',
-    role: 'Nutricionista — Consultora de Segurança Alimentar',
-    avatar: 'AB',
-    content: 'Antes do NutriGuards eu levava 4 horas para gerar um relatório no Word. Hoje em 20 minutos está pronto, com fotos, assinatura digital e QR Code. Meus clientes adoram o visual profissional. Minha carteira dobrou em 6 meses.',
-    rating: 5,
-    result: 'Carteira dobrou em 6 meses',
-  },
-  {
-    name: 'Carlos Mendes Oliveira',
-    role: 'Proprietário — Rede Sabor Natural (12 unidades)',
-    avatar: 'CM',
-    content: 'Gerencio 12 restaurantes e antes era um caos: cada unidade usava um modelo de checklist diferente. Com o NutriGuards padronizei tudo. O dashboard me mostra em tempo real quais unidades estão em conformidade e quais precisam de atenção. Economizei R$ 4.500/mês em consultoria externa.',
-    rating: 5,
-    result: 'Economia de R$ 4.500/mês',
-  },
-  {
-    name: 'Dra. Juliana Costa',
-    role: 'Engenheira de Alimentos — Especialista em Rotulagem',
-    avatar: 'JC',
-    content: 'O módulo de rotulagem é um divisor de águas. Gerar uma tabela nutricional que antes levava 2h no Excel agora sai em 5 minutos. A base de dados TACO/IBGE integrada é perfeita. Já rotulei mais de 200 produtos esse ano usando o NutriGuards.',
-    rating: 5,
-    result: '200+ produtos rotulados no ano',
-  },
-  {
-    name: 'Marcos Antônio Ribeiro',
-    role: 'Diretor Técnico — FriGel Indústria de Alimentos',
-    avatar: 'MR',
-    content: 'A auditoria da ANVISA sempre foi nosso maior medo. Com o NutriGuards paramos de ter medo. Os checklists RDC 275, controle de POPs e histórico de inspeções deixaram tudo documentado. Passamos na última auditoria com 96% de conformidade, nosso melhor resultado em 8 anos.',
-    rating: 5,
-    result: '96% de conformidade na ANVISA',
-  },
-  {
-    name: 'Patrícia Albuquerque',
-    role: 'Consultora — Especialista em Food Service',
-    avatar: 'PA',
-    content: 'O que mais me impressiona é o app offline. Faço inspeção em cozinhas industriais sem sinal de internet, tiro fotos, registro tudo. Quando volto pro escritório conecta no Wi-Fi e sincroniza sozinho. Meus relatórios já saem prontos. Isso mudou minha produtividade completamente.',
-    rating: 5,
-    result: 'Produtividade triplicada',
-  },
-  {
-    name: 'Dr. Roberto Nogueira',
-    role: 'Médico Veterinário — Fiscal Sanitário',
-    avatar: 'RN',
-    content: 'Uso o NutriGuards há 1 ano e o que mais me dá segurança é o respaldo normativo. Cada item do checklist tem a referência da legislação. Quando aponto uma não conformidade, o cliente vê exatamente qual lei está sendo violada. Isso acaba com qualquer discussão. Profissionalismo total.',
-    rating: 5,
-    result: '1 ano de uso ininterrupto',
-  },
-];
+// Item 12: depoimentos fictícios removidos — a seção só voltará com
+// depoimentos reais (nome, cargo e autorização por escrito).
 
 const faqs = [
   {
@@ -286,7 +238,7 @@ const faqs = [
   },
   {
     q: 'Quais legislações os checklists cobrem?',
-    a: 'Templates prontos para RDC 216/2004, RDC 275/2002, RDC 429/2020 (rotulagem), ISO 22000:2018, BPF, APPCC/HACCP, entre outros. Você também pode criar seus próprios checklists do zero ou adaptar os existentes.',
+    a: 'Os checklists completos da RDC 216/2004, RDC 275/2002 e RDC 429/2020 já vêm prontos na sua conta, item por item com a base legal. Você também pode criar seus próprios checklists do zero ou adaptar os existentes.',
   },
   {
     q: 'Posso personalizar os relatórios com minha marca?',
@@ -302,7 +254,7 @@ const faqs = [
   },
   {
     q: 'Meus dados ficam seguros?',
-    a: 'Sim. Usamos criptografia AES-256 em trânsito e em repouso, servidores em data centers Tier III no Brasil (LGPD compliant), backup automático diário e autenticação de dois fatores (2FA) disponível.',
+    a: 'Sim. Toda a comunicação usa conexão criptografada (HTTPS/TLS), os dados são armazenados em servidores gerenciados com backup diário, o tratamento segue a LGPD e oferecemos autenticação de dois fatores (2FA).',
   },
 ];
 
@@ -339,7 +291,6 @@ export default function LandingPage() {
               <a href="#features" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Funcionalidades</a>
               <a href="#segments" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Segmentos</a>
               <a href="#plans" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Planos</a>
-              <a href="#testimonials" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Depoimentos</a>
               <a href="#faq" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Dúvidas</a>
               {isAuthenticated && user ? (
                 <button
@@ -383,7 +334,6 @@ export default function LandingPage() {
               <a href="#features" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Funcionalidades</a>
               <a href="#segments" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Segmentos</a>
               <a href="#plans" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Planos</a>
-              <a href="#testimonials" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Depoimentos</a>
               <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Dúvidas</a>
               <div className="flex items-center gap-3 pt-2">
                 {isAuthenticated ? (
@@ -425,7 +375,7 @@ export default function LandingPage() {
           >
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/20 bg-primary/5 text-primary text-sm font-medium mb-8">
               <Sparkles className="h-4 w-4" />
-              A plataforma #1 em segurança de alimentos no Brasil
+              Checklists RDC prontos · Relatório em PDF assinado
             </div>
           </motion.div>
 
@@ -505,11 +455,11 @@ export default function LandingPage() {
             </div>
             <div className="flex items-center gap-2">
               <Lock className="h-5 w-5 text-primary" />
-              <span>Criptografia AES-256 · LGPD compliant</span>
+              <span>Conexão criptografada (TLS) · Conforme a LGPD</span>
             </div>
             <div className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-primary" />
-              <span>Servidores Tier III no Brasil</span>
+              <span>Backup diário dos seus dados</span>
             </div>
             <div className="flex items-center gap-2">
               <Download className="h-5 w-5 text-primary" />
@@ -764,7 +714,9 @@ export default function LandingPage() {
                     </li>
                   ))}
                 </ul>
-                <Link href="/register" className="block">
+                {/* Item 14: "Falar com Vendas" (ENTERPRISE) leva para o contato,
+                    não para o cadastro */}
+                <Link href={plan.slug === 'enterprise' ? '/contact' : '/register'} className="block">
                   <Button
                     variant={plan.highlighted ? 'gradient' : 'outline'}
                     className="w-full"
@@ -779,38 +731,8 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ════════════════════════════════════════════════════════════════════
-          TESTIMONIALS
-          ════════════════════════════════════════════════════════════════════ */}
-      <section id="testimonials" className="py-24 bg-muted/30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-16">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-            >
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-border bg-card text-sm text-muted-foreground mb-4">
-                <Quote className="h-4 w-4 text-primary" />
-                Depoimentos
-              </div>
-              <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
-                Resultados reais de profissionais reais
-              </h2>
-              <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-                Centenas de consultores e empresas já transformaram sua rotina com o NutriGuards.
-                Veja o que eles dizem.
-              </p>
-            </motion.div>
-          </div>
-
-          {/* Depoimentos: prioriza os feedbacks APROVADOS pelo admin (vindos do
-              SaaS via /feedback/testimonials) e completa os 6 cards com os
-              depoimentos originais enquanto não houver aprovados suficientes */}
-          <FeedbackTestimonialsSection fallback={testimonials} />
-        </div>
-      </section>
-
+      {/* Item 12: seção de depoimentos REMOVIDA — só publicaremos depoimentos
+          reais, com nome, cargo e autorização por escrito. */}
       {/* ════════════════════════════════════════════════════════════════════
           FAQ
           ════════════════════════════════════════════════════════════════════ */}
@@ -881,8 +803,8 @@ export default function LandingPage() {
                 Pronto para revolucionar sua consultoria?
               </h2>
               <p className="mt-4 text-lg text-muted-foreground max-w-xl mx-auto">
-                Junte-se a <strong>500+ profissionais</strong> que já economizam horas de trabalho
-                e entregam relatórios impecáveis com o NutriGuards.
+                Cadastre-se e em poucos minutos aplique o checklist RDC 216 pronto
+                e baixe seu primeiro relatório em PDF assinado, com QR Code de validação.
               </p>
               <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link href="/register">

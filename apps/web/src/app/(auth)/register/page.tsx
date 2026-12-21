@@ -21,13 +21,16 @@ const registerSchema = z.object({
   email: z.string().email('Email inválido'),
   password: z
     .string()
-    .min(8, 'Mínimo 8 caracteres')
-    .regex(/[A-Z]/, 'Deve conter letra maiúscula')
-    .regex(/[0-9]/, 'Deve conter número'),
+    .min(8, 'A senha deve ter no mínimo 8 caracteres')
+    .regex(/[A-Z]/, 'A senha deve conter pelo menos uma letra maiúscula')
+    .regex(/[0-9]/, 'A senha deve conter pelo menos um número'),
   confirmPassword: z.string(),
   companyName: z.string().optional(),
+  acceptTerms: z.boolean().refine((v) => v === true, {
+    message: 'Você precisa aceitar os Termos de Uso e a Política de Privacidade',
+  }),
 }).refine((data) => data.password === data.confirmPassword, {
-  message: 'Senhas não conferem',
+  message: 'As senhas não conferem: os campos "Senha" e "Confirmar senha" precisam ser idênticos.',
   path: ['confirmPassword'],
 });
 
@@ -88,6 +91,7 @@ function RegisterForm() {
         password: data.password,
         companyName: data.companyName,
         ref,
+        acceptTerms: data.acceptTerms,
       });
       localStorage.removeItem('affiliate_ref');
       setRegistered(true);
@@ -217,6 +221,31 @@ function RegisterForm() {
                 error={errors.companyName?.message}
                 {...register('companyName')}
               />
+
+              {/* Aceite de Termos/Privacidade (item 15) */}
+              <div>
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 rounded border-white/30 bg-white/10 accent-emerald-500"
+                    {...register('acceptTerms')}
+                  />
+                  <span className="text-xs text-white/70 leading-relaxed">
+                    Li e aceito os{' '}
+                    <Link href="/terms" target="_blank" className="text-primary underline hover:text-primary/80">
+                      Termos de Uso
+                    </Link>{' '}
+                    e a{' '}
+                    <Link href="/privacy" target="_blank" className="text-primary underline hover:text-primary/80">
+                      Política de Privacidade
+                    </Link>
+                    .
+                  </span>
+                </label>
+                {errors.acceptTerms?.message && (
+                  <p className="text-xs text-red-400 mt-1.5">{errors.acceptTerms.message}</p>
+                )}
+              </div>
               <Button
                 variant="gradient"
                 size="lg"

@@ -161,8 +161,8 @@ export default function ClientsPage() {
                         <h3 className="text-base font-semibold text-foreground truncate">
                           {client.name || client.companyName}
                         </h3>
-                        <Badge variant={client.status === 'ACTIVE' ? 'success' : 'secondary'}>
-                          {client.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
+                        <Badge variant={String(client.status || '').toLowerCase() === 'active' ? 'success' : 'secondary'}>
+                          {String(client.status || '').toLowerCase() === 'active' ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-sm text-muted-foreground">

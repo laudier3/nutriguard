@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Metadata } from 'next';
 import { Shield, Scale, BookOpen, FileText, AlertTriangle, CheckCircle2, ExternalLink, ArrowRight } from 'lucide-react';
+import { LandingHeader } from '@/components/features/landing-header';
+import Footer from '@/components/features/footer';
 
 export const metadata: Metadata = {
   title: 'Legislação — NutriGuards',
@@ -114,6 +116,7 @@ const leis = [
 export default function LegislacaoPage() {
   return (
     <div className="min-h-screen bg-background">
+      <LandingHeader />
       {/* Hero */}
       <section className="py-16 md:py-24 border-b border-border bg-gradient-to-b from-primary/5 to-background">
         <div className="max-w-6xl mx-auto px-4 text-center">
@@ -180,6 +183,7 @@ export default function LegislacaoPage() {
           </Link>
         </div>
       </section>
+      <Footer />
     </div>
   );
 }

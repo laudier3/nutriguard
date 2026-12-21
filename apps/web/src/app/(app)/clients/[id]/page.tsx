@@ -247,8 +247,8 @@ export default function ClientDetailPage() {
                   <h1 className="text-2xl font-bold text-foreground min-w-0 break-words">
                     {client?.fantasyName || client?.name || client?.companyName}
                   </h1>
-                  <Badge variant={client?.status === 'ACTIVE' ? 'success' : 'secondary'}>
-                    {client?.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
+                  <Badge variant={String(client?.status || '').toLowerCase() === 'active' ? 'success' : 'secondary'}>
+                    {String(client?.status || '').toLowerCase() === 'active' ? 'Ativo' : 'Inativo'}
                   </Badge>
                 </div>
                 {client?.fantasyName && (

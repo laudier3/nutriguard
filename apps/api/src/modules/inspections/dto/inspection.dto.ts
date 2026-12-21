@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsNumber, IsArray, IsDateString, IsBoolean, MinLength, ValidateNested } from 'class-validator';
+import { IsString, IsOptional, IsNumber, IsArray, IsDateString, IsBoolean, MinLength, ValidateNested, IsIn } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -42,6 +42,16 @@ export class CreateInspectionDto {
   @IsOptional()
   @IsString()
   locationAddress?: string;
+
+  /**
+   * Status inicial opcional (o front do "Iniciar Agora" envia IN_PROGRESS).
+   * Aceito apenas SCHEDULED (padrão) ou IN_PROGRESS — outros status são
+   * alcançados pelos endpoints de workflow (start/complete/cancel).
+   */
+  @ApiPropertyOptional({ enum: ['SCHEDULED', 'IN_PROGRESS'] })
+  @IsOptional()
+  @IsIn(['SCHEDULED', 'IN_PROGRESS'], { message: 'Status inicial inválido. Use SCHEDULED ou IN_PROGRESS.' })
+  status?: string;
 }
 
 export class AnswerDto {

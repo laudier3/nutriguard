@@ -26,6 +26,8 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 import { JwtPayload } from '../../common/decorators/current-user.decorator';
 import { MailService } from '../../common/services/mail.service';
+import { TrialService } from '../../common/services/trial.service';
+import { OnboardingService } from '../../common/services/onboarding.service';
 import { AffiliatesService } from '../affiliates/affiliates.service';
 import { UploadService } from '../upload/upload.service';
 import { StripeService } from '../payments/stripe.service';
@@ -46,6 +48,8 @@ export class AuthService {
     private readonly affiliates: AffiliatesService,
     private readonly uploads: UploadService,
     private readonly stripe: StripeService,
+    private readonly trial: TrialService,
+    private readonly onboarding: OnboardingService,
   ) {}
 
   // ===================================================================
@@ -54,6 +58,11 @@ export class AuthService {
 
   async register(dto: RegisterDto, cookies?: Record<string, string>) {
     const { email, password, name, companyName } = dto;
+
+    // Aceite de Termos/Privacidade: quando o campo é enviado, precisa ser true
+    if (dto.acceptTerms === false) {
+      throw new BadRequestException('É necessário aceitar os Termos de Uso e a Política de Privacidade para criar a conta');
+    }
 
     // Check existing user
     const existingUser = await this.prisma.user.findUnique({
@@ -105,6 +114,8 @@ export class AuthService {
         referredByClickId: referral?.clickId,
         emailVerifyToken,
         emailVerifyExpires,
+        // Registro do aceite de Termos/Privacidade (checkbox do cadastro)
+        acceptedTermsAt: dto.acceptTerms === true ? new Date() : null,
       },
     });
 
@@ -122,6 +133,12 @@ export class AuthService {
         where: { id: companyId },
         data: { ownerId: user.id },
       });
+
+      // Trial de 7 dias SEM cartão: todas as abas liberadas desde o 1º dia
+      await this.trial.activateForCompany(companyId);
+
+      // Onboarding: checklists RDC prontos, POPs, cliente e inspeção de exemplo
+      await this.onboarding.seedForCompany(companyId, user.id);
     }
 
     return {
@@ -397,8 +414,11 @@ export class AuthService {
     // (o teste de 7 dias da empresa sem assinatura não libera abas).
     if (!subscription?.plan) return null;
 
-    // Plano em modo de teste (trial com cartão validado) → todas as abas
-    if (subscription.status === 'TRIALING') return TRIAL_PLAN;
+    // Plano em modo de teste (trial, com ou sem cartão) → todas as abas.
+    // trialEndsAt alimenta o banner "Teste grátis: faltam X dias".
+    if (subscription.status === 'TRIALING') {
+      return { ...TRIAL_PLAN, trialEndsAt: subscription.trialEndsAt };
+    }
 
     // Assinatura cancelada/expirada NÃO concede features do plano (fallback FREE).
     // PAST_DUE mantém o acesso em carência enquanto o Stripe tenta a cobrança.
@@ -509,6 +529,7 @@ export class AuthService {
         emailVerified: user.emailVerified,
         twoFactorEnabled: user.twoFactorEnabled,
         plan: planData,
+        trialExpired: await this.getTrialExpired(user),
       },
       session: {
         id: session.id,
@@ -1265,6 +1286,7 @@ export class AuthService {
     if (!user) throw new NotFoundException('Usuário não encontrado');
 
     const planData = await this.getUserPlan(user);
+    const trialExpired = await this.getTrialExpired(user);
 
     return {
       id: user.id,
@@ -1278,7 +1300,30 @@ export class AuthService {
       emailVerified: user.emailVerified,
       twoFactorEnabled: user.twoFactorEnabled,
       plan: planData,
+      trialExpired,
     };
+  }
+
+  /**
+   * Trial encerrado sem assinatura: a empresa operou o teste de 7 dias e
+   * agora está no plano Free — o front usa para mostrar a tela de assinatura.
+   */
+  private async getTrialExpired(user: any): Promise<boolean> {
+    if (!user.companyId || user.isPlayReviewer) return false;
+    const subscription = await this.prisma.subscription.findUnique({
+      where: { companyId: user.companyId },
+      select: { status: true, stripeSubscriptionId: true, trialEndsAt: true },
+    });
+    if (!subscription) return false;
+    if (subscription.status === 'EXPIRED') return true;
+    if (
+      subscription.status === 'CANCELLED' &&
+      !subscription.stripeSubscriptionId &&
+      subscription.trialEndsAt !== null
+    ) {
+      return true;
+    }
+    return false;
   }
 
   async getSessions(userId: string, currentToken?: string) {

@@ -6,7 +6,7 @@ import { Sidebar } from '@/components/shared/sidebar';
 import { Header } from '@/components/shared/header';
 import { BottomNav } from '@/components/shared/bottom-nav';
 import { TopLoader } from '@/components/shared/top-loader';
-import { PageLoading } from '@/components/shared/page-loading';
+import { TrialBanner } from '@/components/shared/trial-banner';
 import { NavigationProvider } from '@/stores/navigation-store';
 import { MobileSidebarContext } from '@/stores/mobile-sidebar-store';
 import { useAuth } from '@/stores/auth-store';
@@ -111,7 +111,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     >
       <NavigationProvider>
         <TopLoader />
-        <PageLoading />
+        {/* Item 21: tela "Carregando..." borrada removida — apenas a barra
+            fina de progresso (TopLoader) indica a navegação */}
         <div className="flex min-h-screen">
           {/* Desktop sidebar */}
           <aside className="hidden lg:block flex-shrink-0">
@@ -136,6 +137,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {/* Main area */}
           <div className="flex-1 flex flex-col min-w-0">
             <Header />
+            <TrialBanner />
             {/* Bottom nav (56px) + safe area + folga: nada fica coberto no mobile */}
             <main className="flex-1 overflow-auto p-4 md:p-6 pb-[calc(env(safe-area-inset-bottom,0px)+104px)] lg:pb-6">
               {children}

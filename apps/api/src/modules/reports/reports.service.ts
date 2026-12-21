@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaClient, ReportType } from '@prisma/client';
+import { createHash } from 'crypto';
 import * as QRCode from 'qrcode';
 import { v4 as uuid } from 'uuid';
 import { UploadService } from '../upload/upload.service';
@@ -180,7 +181,7 @@ export class ReportsService {
 
     // Generate real PDF with jsPDF
     try {
-      const pdfBuffer = await this.buildPdf(report, inspection, qrCodeDataUrl, questionMap);
+      const pdfBuffer = await this.buildPdf(report, inspection, qrCodeDataUrl, validationUrl, questionMap);
 
       // Upload PDF to MinIO
       const uploadResult = await this.upload.uploadBuffer(
@@ -210,7 +211,7 @@ export class ReportsService {
     }
   }
 
-  private async buildPdf(report: any, inspection: any, qrCodeDataUrl: string, questionMap: Record<string, any>): Promise<Buffer> {
+  private async buildPdf(report: any, inspection: any, qrCodeDataUrl: string, validationUrl: string, questionMap: Record<string, any>): Promise<Buffer> {
     const { jsPDF: JsPDF, autoTable: at } = await ensureJsPDF();
 
     const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -438,11 +439,27 @@ export class ReportsService {
       doc.setFontSize(11);
       doc.setTextColor(30, 30, 30);
       doc.text('Assinatura', margin, y);
-      y += 6;
+      y += 8;
+      if (report.signatureUrl) {
+        // Assinatura desenhada (data URL PNG) ou URL de imagem
+        try {
+          const imgData = await this.resolveImageData(report.signatureUrl);
+          const sigW = 60;
+          const sigH = 20;
+          doc.addImage(imgData, 'PNG', margin, y, sigW, sigH);
+          y += sigH + 4;
+        } catch {
+          y += 4;
+        }
+      }
       doc.setFontSize(9);
       doc.setTextColor(80, 80, 80);
       doc.text(`Assinado por: ${report.signedBy}`, margin, y);
       y += 5;
+      if (report.signerDocument) {
+        doc.text(`Documento: ${report.signerDocument}`, margin, y);
+        y += 5;
+      }
       if (report.signedAt) {
         doc.text(`Data: ${this.formatDate(report.signedAt)}`, margin, y);
         y += 5;
@@ -453,7 +470,7 @@ export class ReportsService {
       doc.setTextColor(150, 150, 150);
       doc.text('_________________________________', margin, y);
       y += 5;
-      doc.text('Assinatura do Responsável', margin, y);
+      doc.text('Assinatura do Responsável Técnico', margin, y);
       y += 10;
     }
 
@@ -462,8 +479,9 @@ export class ReportsService {
     doc.addImage(qrCodeDataUrl, 'PNG', pageWidth - margin - qrSize, y - 5, qrSize, qrSize);
     doc.setFontSize(7);
     doc.setTextColor(120, 120, 120);
-    doc.text('Valide este relatório', pageWidth - margin - qrSize - 2, y + qrSize - 3, { align: 'right' });
-    doc.text('escaneando o QR code', pageWidth - margin - qrSize - 2, y + qrSize + 2, { align: 'right' });
+    doc.text('Valide este relatório', pageWidth - margin - qrSize - 2, y + qrSize - 5, { align: 'right' });
+    doc.text('escaneando o QR code', pageWidth - margin - qrSize - 2, y + qrSize, { align: 'right' });
+    doc.text(validationUrl, pageWidth - margin - qrSize - 2, y + qrSize + 5, { align: 'right' });
 
     // --- Footer ---
     doc.setFontSize(7);
@@ -499,22 +517,68 @@ export class ReportsService {
     return { url: report.pdfUrl };
   }
 
+  /**
+   * Baixa o PDF pelo servidor (stream) — o navegador nunca acessa o MinIO
+   * diretamente, eliminando o "Failed to fetch" por CORS/CSP/host do
+   * S3_ENDPOINT assinado.
+   */
+  async downloadPdf(id: string, companyId: string): Promise<{ buffer: Buffer; filename: string; mimeType: string }> {
+    const report: any = await this.findById(id, companyId);
+
+    let key = report.pdfUrl ? this.extractKeyFromUrl(report.pdfUrl) : null;
+    if (!key) {
+      // Gera (e envia ao armazenamento) se ainda não existir
+      const generated: any = await this.generatePdf(id, companyId);
+      key = this.extractKeyFromUrl(generated.pdfUrl || '');
+    }
+    if (!key) {
+      throw new BadRequestException('Não foi possível localizar o PDF no armazenamento');
+    }
+
+    const { buffer, mimeType } = await this.upload.getFileBuffer(key);
+    return {
+      buffer,
+      mimeType,
+      filename: `relatorio-${report.id.slice(0, 8)}.pdf`,
+    };
+  }
+
   // ===================================================================
   // SIGNATURE
   // ===================================================================
 
-  async sign(id: string, companyId: string, signatureUrl: string, signedBy: string) {
+  async sign(
+    id: string,
+    companyId: string,
+    signatureUrl: string,
+    signedBy: string,
+    signerDocument?: string,
+  ) {
     await this.findById(id, companyId);
 
-    return this.prisma.report.update({
+    // Limite de tamanho da assinatura (data URL PNG) — evita payload gigante
+    if (signatureUrl && signatureUrl.length > 300_000) {
+      throw new BadRequestException('Imagem de assinatura muito grande — assine novamente');
+    }
+
+    await this.prisma.report.update({
       where: { id },
       data: {
         signedBy,
+        signerDocument: signerDocument || null,
         signatureUrl,
         signedAt: new Date(),
         status: 'SIGNED',
       },
     });
+
+    // Regenera o PDF para incluir a assinatura e o QR de validação
+    try {
+      return await this.generatePdf(id, companyId);
+    } catch (error) {
+      this.logger.error(`Signature saved but PDF regeneration failed for ${id}:`, error);
+      return this.findById(id, companyId);
+    }
   }
 
   // ===================================================================
@@ -543,14 +607,17 @@ export class ReportsService {
         title: true,
         status: true,
         signedBy: true,
+        signerDocument: true,
         signedAt: true,
         qrCodeUrl: true,
         createdAt: true,
         inspection: {
           select: {
+            title: true,
             score: true,
             completedAt: true,
             client: { select: { name: true } },
+            inspector: { select: { name: true } },
           },
         },
       },
@@ -558,15 +625,26 @@ export class ReportsService {
 
     if (!report) throw new NotFoundException('Relatório não encontrado');
 
+    // Código de verificação: hash curto e estável derivado do documento
+    const verificationCode = createHash('sha256')
+      .update(`${report.id}:${report.createdAt.toISOString()}`)
+      .digest('hex')
+      .slice(0, 12)
+      .toUpperCase();
+
     return {
       valid: true,
+      verificationCode,
       report: {
         id: report.id,
         title: report.title,
+        inspectionTitle: report.inspection?.title,
         client: report.inspection?.client?.name,
+        inspector: report.inspection?.inspector?.name,
         score: report.inspection?.score,
         date: report.inspection?.completedAt || report.createdAt,
         signedBy: report.signedBy,
+        signerDocument: report.signerDocument,
         signedAt: report.signedAt,
         status: report.status,
       },
@@ -604,13 +682,43 @@ export class ReportsService {
 
     doc.setFontSize(13);
     doc.setTextColor(30, 30, 30);
-    doc.text('Registros Fotográficos', margin, y);
+    doc.text('Conteúdo do Relatório', margin, y);
     y += 6;
 
     const contentWidth = pageWidth - 2 * margin;
     const maxImageHeight = pageHeight * 0.45;
 
     for (const block of blocks) {
+      // ── Bloco de texto livre (item 9: o editor aceita texto além de imagens)
+      if (block.type === 'text') {
+        const lines = doc.splitTextToSize(block.text, contentWidth) as string[];
+        // Nunca deixa o bloco "vazar" da página: quebra antes de desenhar
+        const lineHeight = 4.5;
+        if (y + lines.length * lineHeight > pageHeight - 30) {
+          // Se o bloco inteiro não cabe, quebra por partes
+          let i = 0;
+          while (i < lines.length) {
+            if (y + lineHeight > pageHeight - 30) {
+              doc.addPage();
+              y = 20;
+            }
+            const chunk = lines.slice(i, i + Math.max(1, Math.floor((pageHeight - 30 - y) / lineHeight)));
+            doc.setFontSize(9);
+            doc.setTextColor(60, 60, 60);
+            doc.text(chunk, margin, y + 4);
+            y += chunk.length * lineHeight;
+            i += chunk.length;
+          }
+        } else {
+          doc.setFontSize(9);
+          doc.setTextColor(60, 60, 60);
+          doc.text(lines, margin, y + 4);
+          y += lines.length * lineHeight;
+        }
+        y += 4;
+        continue;
+      }
+
       const image = imagesById.get(block.imageId);
       if (!image) continue;
 
@@ -691,6 +799,18 @@ export class ReportsService {
   private formatDate(date: string | Date): string {
     const d = new Date(date);
     return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  /**
+   * Converte uma assinatura (data URL PNG ou URL externa) em dados de imagem
+   * aceitos pelo jsPDF.
+   */
+  private async resolveImageData(url: string): Promise<string> {
+    if (url.startsWith('data:image/')) return url;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    return `data:image/png;base64,${buf.toString('base64')}`;
   }
 
   /**

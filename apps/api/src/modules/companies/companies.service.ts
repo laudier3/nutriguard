@@ -1,9 +1,11 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, BadRequestException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { generateSlug } from '../../common/utils/slug.util';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { StripeService } from '../payments/stripe.service';
 import { UploadService } from '../upload/upload.service';
+import { TrialService } from '../../common/services/trial.service';
+import { OnboardingService } from '../../common/services/onboarding.service';
 import { generateLogoPng } from './logo-generator';
 
 @Injectable()
@@ -13,16 +15,17 @@ export class CompaniesService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly stripeService: StripeService,
+    private readonly trial: TrialService,
+    private readonly onboarding: OnboardingService,
     @Optional() private readonly uploadService?: UploadService,
   ) {}
 
   /**
    * Cria uma nova empresa sob a conta do usuário.
-   * Replica o comportamento do register: TRIALING + trial de 7 dias,
-   * sem assinatura (a empresa assina o próprio plano depois).
+   * Trial de 7 dias SEM cartão ativado automaticamente (todas as abas).
    */
   async createCompany(userId: string, dto: CreateCompanyDto) {
-    return this.prisma.company.create({
+    const company = await this.prisma.company.create({
       data: {
         name: dto.name,
         slug: generateSlug(dto.name),
@@ -31,6 +34,13 @@ export class CompaniesService {
         ownerId: userId,
       },
     });
+
+    await this.trial.activateForCompany(company.id);
+
+    // Onboarding: checklists RDC prontos, POPs, cliente e inspeção de exemplo
+    await this.onboarding.seedForCompany(company.id, userId);
+
+    return company;
   }
 
   /**
@@ -146,6 +156,27 @@ export class CompaniesService {
     state?: string;
     zipCode?: string;
   }) {
+    // Item 19: CNPJ obrigatório (o formulário marca com *). Valida os dígitos
+    // verificadores antes de gravar — nunca aceita CNPJ inválido no perfil.
+    if (data.cnpj !== undefined && data.cnpj !== '') {
+      const cleaned = data.cnpj.replace(/\D/g, '');
+      if (cleaned.length !== 14 || /^(\d)\1{13}$/.test(cleaned)) {
+        throw new BadRequestException('CNPJ inválido');
+      }
+      const calc = (digits: string, weights: number[]): number => {
+        const sum = digits.split('').reduce((acc, d, i) => acc + parseInt(d, 10) * weights[i], 0);
+        const rest = sum % 11;
+        return rest < 2 ? 0 : 11 - rest;
+      };
+      const body = cleaned.slice(0, 12);
+      const d1 = calc(body, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+      const d2 = calc(body + d1, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+      if (d1 !== parseInt(cleaned[12], 10) || d2 !== parseInt(cleaned[13], 10)) {
+        throw new BadRequestException('CNPJ inválido');
+      }
+      data = { ...data, cnpj: cleaned };
+    }
+
     return this.prisma.company.update({
       where: { id: companyId },
       data,

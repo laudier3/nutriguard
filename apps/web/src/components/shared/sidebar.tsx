@@ -9,7 +9,7 @@ import {
   SearchCheck, FileText, FileCheck, ChefHat,
   Tag, Truck, Package, DollarSign,
   LineChart, FileSignature, GraduationCap, CreditCard,
-  Bell, Settings, ChevronLeft, ChevronRight,
+  Bell, Settings, ChevronLeft, ChevronRight, ChevronDown,
   Shield, Lock, X, HelpCircle, Table2, FileSpreadsheet, HeartPulse, MessageSquareHeart,
   Wallet, Scale, type LucideIcon
 } from 'lucide-react';
@@ -49,16 +49,18 @@ const mainNavItems: NavItem[] = [
 ];
 
 const toolsNavItems: NavItem[] = [
-  { label: 'Receitas', href: '/recipes', icon: ChefHat, color: 'text-red-500', feature: 'recipes' },
+  // Item 21: Rotulagem, CRM e LEIS primeiro — as "Ferramentas" mais usadas
+  // aparecem sem precisar rolar
   { label: 'Rotulagem', href: '/labeling', icon: Tag, color: 'text-yellow-600', feature: 'labeling' },
+  { label: 'CRM', href: '/crm', icon: LineChart, color: 'text-blue-600', feature: 'crm' },
+  { label: 'LEIS', href: '/laws', icon: Scale, color: 'text-indigo-500' },
+  { label: 'Receitas', href: '/recipes', icon: ChefHat, color: 'text-red-500', feature: 'recipes' },
   { label: 'Fornecedores', href: '/suppliers', icon: Truck, color: 'text-sky-500' },
   { label: 'Estoque', href: '/inventory', icon: Package, color: 'text-purple-500' },
   { label: 'Financeiro', href: '/financial', icon: DollarSign, color: 'text-green-600', feature: 'financial' },
-  { label: 'CRM', href: '/crm', icon: LineChart, color: 'text-blue-600', feature: 'crm' },
   { label: 'Contratos', href: '/contracts', icon: FileSignature, color: 'text-pink-500', feature: 'contracts' },
   { label: 'Treinamentos', href: '/training', icon: GraduationCap, color: 'text-teal-600', feature: 'training' },
   { label: 'Meu Financeiro', href: '/financeiro', icon: Wallet, color: 'text-emerald-600' },
-  { label: 'LEIS', href: '/laws', icon: Scale, color: 'text-indigo-500' },
   { label: 'Assinatura', href: '/subscriptions/plans', icon: CreditCard, color: 'text-amber-600' },
   { label: 'Afiliados', href: '/affiliates', icon: Users2, color: 'text-cyan-600' },
 ];
@@ -70,6 +72,7 @@ const bottomNavItems: NavItem[] = [
 
 export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
   const logoUrl = useFileViewUrl(companyLogo);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -128,7 +131,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           <NavLink
             href="/portal"
             className={cn(
-              'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200',
+              'flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200',
               portalActive
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
@@ -165,13 +168,22 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
     if (filteredItems.length === 0) return null;
 
+    const sectionCollapsed = !!(title && collapsedSections[title]);
+
     return (
-      <div className="mb-4">
-        {!collapsed && (
-          <h3 className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {title}
-          </h3>
+      <div className="mb-1.5">
+        {!collapsed && title && (
+          <button
+            type="button"
+            onClick={() => setCollapsedSections((prev) => ({ ...prev, [title]: !prev[title] }))}
+            className="mb-0.5 px-3 py-1 w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+            aria-expanded={!sectionCollapsed}
+          >
+            <span>{title}</span>
+            <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', sectionCollapsed && '-rotate-90')} />
+          </button>
         )}
+        {sectionCollapsed ? null : (
         <nav className="space-y-0.5">
           {filteredItems.map((item) => {
             // Verifica acesso pelo plano (feature flag ou exclusivo de pago)
@@ -188,7 +200,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                   key={item.href}
                   href="/subscriptions/plans"
                   className={cn(
-                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200',
+                    'flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200',
                     'text-muted-foreground/60 hover:bg-accent hover:text-accent-foreground',
                     collapsed && 'justify-center px-2',
                   )}
@@ -210,7 +222,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200',
+                  'flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200',
                   isActive
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
@@ -224,6 +236,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             );
           })}
         </nav>
+        )}
       </div>
     );
   };

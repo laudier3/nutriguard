@@ -124,8 +124,7 @@ export default function DashboardPage() {
           <>
             <StatCard
               label="Total de Clientes"
-              value={stats?.totalClients ?? '–'}
-              trend={stats?.clientsGrowth ? { value: `+${stats.clientsGrowth}%`, positive: true } : undefined}
+              value={stats ? String(stats.totalClients ?? 0) : '–'}
               icon={Users}
               variant="info"
             />
@@ -242,37 +241,103 @@ export default function DashboardPage() {
 
         {/* Score distribution */}
         <ChartWrapper title="Distribuição de Scores" description="Performance das inspeções" loading={isLoading}>
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={[
-                  { name: 'Excelente (90-100)', value: 35 },
-                  { name: 'Bom (70-89)', value: 40 },
-                  { name: 'Regular (50-69)', value: 15 },
-                  { name: 'Crítico (<50)', value: 10 },
-                ]}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={90}
-                paddingAngle={3}
-                dataKey="value"
-              >
-                {COLORS.map((color, i) => (
-                  <Cell key={i} fill={color} />
-                ))}
-              </Pie>
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: 'var(--popover)',
-                  border: '1px solid var(--border)',
-                  borderRadius: '12px',
-                }}
-              />
-            </PieChart>
-          </ResponsiveContainer>
+          {!isLoading && stats && (stats.scoreDistribution ?? []).every((d: any) => d.value === 0) ? (
+            <div className="h-full flex flex-col items-center justify-center text-center gap-2 p-4">
+              <SearchCheck className="h-8 w-8 text-muted-foreground/50" />
+              <p className="text-sm text-muted-foreground">
+                Nenhuma inspeção ainda — comece a primeira
+              </p>
+              <Link href="/inspections/new">
+                <Button variant="link" size="sm">Criar primeira inspeção</Button>
+              </Link>
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={stats?.scoreDistribution ?? []}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={55}
+                  outerRadius={90}
+                  paddingAngle={3}
+                  dataKey="value"
+                >
+                  {COLORS.map((color, i) => (
+                    <Cell key={i} fill={color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--popover)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '12px',
+                  }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
         </ChartWrapper>
       </motion.div>
+
+      {/* Onboarding: checklist de progresso de 3 passos (item 6) */}
+      {!isLoading && stats && (
+        <motion.div variants={itemVariants}>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Comece por aqui</CardTitle>
+              <CardDescription>Em menos de 10 minutos você gera seu primeiro relatório em PDF</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {[
+                {
+                  done: (stats.totalClients ?? 0) > 0,
+                  label: 'Cadastre um cliente',
+                  hint: 'Use o cliente de exemplo ou crie o seu',
+                  href: '/clients/new',
+                },
+                {
+                  done: (stats.completed ?? 0) > 0,
+                  label: 'Aplique um checklist pronto',
+                  hint: 'RDC 216, 275 e 429 já estão na sua conta',
+                  href: '/inspections/new',
+                },
+                {
+                  done: (stats.reportsGenerated ?? 0) > 0,
+                  label: 'Gere o relatório em PDF',
+                  hint: 'Com assinatura digital e QR Code de validação',
+                  href: '/inspections',
+                },
+              ].map((step, i) => (
+                <Link
+                  key={step.label}
+                  href={step.href}
+                  className={cn(
+                    'flex items-center gap-3 p-3 rounded-lg border transition-colors',
+                    step.done ? 'border-success/30 bg-success/5' : 'border-border hover:bg-muted/50',
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold flex-shrink-0',
+                      step.done ? 'bg-success text-white' : 'bg-muted text-muted-foreground',
+                    )}
+                  >
+                    {step.done ? '✓' : i + 1}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className={cn('text-sm font-medium', step.done ? 'text-success' : 'text-foreground')}>
+                      {step.label}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{step.hint}</p>
+                  </div>
+                  {!step.done && <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
+                </Link>
+              ))}
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
 
       {/* Recent inspections + Quick actions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

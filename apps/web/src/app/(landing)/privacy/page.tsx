@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 const sections = [
   {
     title: '1. Quem Somos',
-    content: 'A NutriGuards ("nós") é a controladora dos dados pessoais tratados por meio da plataforma NutriGuards e do site nutriguards.com.br. Esta Política explica quais dados coletamos, para que finalidades, com quem compartilhamos e quais são os seus direitos, em conformidade com a Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 — LGPD).',
+    content: 'A NutriGuards ("nós") é a controladora dos dados pessoais tratados por meio da plataforma NutriGuards e do site nutriguards.com.br. Dados cadastrais: Razão social [em formalização]; CNPJ [em formalização]; Endereço [em formalização]. Esta Política explica quais dados coletamos, para que finalidades, com quem compartilhamos e quais são os seus direitos, em conformidade com a Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 — LGPD).',
   },
   {
     title: '2. Dados que Coletamos',
@@ -30,7 +30,7 @@ const sections = [
   },
   {
     title: '6. Armazenamento e Segurança',
-    content: 'Seus dados são armazenados em servidores localizados no Brasil, em data centers Tier III, com criptografia AES-256 em trânsito e em repouso, backups automáticos diários, controle de acesso baseado em funções e autenticação de dois fatores (2FA). Adotamos medidas técnicas e organizacionais compatíveis com o estado da técnica, mas nenhum sistema é infalível — em caso de incidente com risco relevante, notificaremos você e a ANPD conforme a LGPD.',
+    content: 'Seus dados trafegam sempre por conexão criptografada (HTTPS/TLS) e são armazenados em servidores gerenciados com backup diário, controle de acesso baseado em funções e autenticação de dois fatores (2FA). Adotamos medidas técnicas e organizacionais compatíveis com o estado da técnica, mas nenhum sistema é infalível — em caso de incidente com risco relevante, notificaremos você e a ANPD conforme a LGPD.',
   },
   {
     title: '7. Seus Direitos (LGPD)',
@@ -38,11 +38,11 @@ const sections = [
   },
   {
     title: '8. Retenção de Dados',
-    content: 'Mantemos seus dados pelo tempo necessário às finalidades desta Política e às obrigações legais (como fiscais e tributárias). Ao cancelar a conta, seus dados ficam disponíveis para exportação por 30 dias e são excluídos em seguida, salvo obrigações legais de retenção ou exercício regular de direitos em processos judiciais e administrativos.',
+    content: 'Mantemos seus dados pelo tempo necessário às finalidades desta Política e pelo prazo exigido pelas obrigações legais aplicáveis (como fiscais e tributárias). Ao cancelar a assinatura, seus dados ficam disponíveis para leitura e exportação por 30 dias e são excluídos em seguida, salvo obrigações legais de retenção ou exercício regular de direitos em processos judiciais e administrativos. Ao excluir a conta nas configurações, a exclusão é imediata, ressalvadas as mesmas obrigações legais.',
   },
   {
     title: '9. Transferência Internacional',
-    content: 'Em regra, seus dados permanecem no Brasil. Eventuais transferências internacionais, quando necessárias (por exemplo, provedores de email e pagamento com servidores no exterior), ocorrem somente para países com nível adequado de proteção reconhecido ou sob salvaguardas contratuais compatíveis com a LGPD.',
+    content: 'Nossos servidores são operados por provedor de infraestrutura de nuvem europeu (Alemanha), sob salvaguardas contratuais compatíveis com a LGPD, e provedores auxiliares (email, pagamento) podem processar dados em outros países. Em todos os casos, a transferência internacional ocorre com as salvaguardas exigidas pelo art. 33 da LGPD.',
   },
   {
     title: '10. Alterações nesta Política',
@@ -50,7 +50,7 @@ const sections = [
   },
   {
     title: '11. Contato e Encarregado (DPO)',
-    content: 'Para qualquer questão sobre esta Política ou sobre o tratamento de seus dados, fale com nosso Encarregado de Proteção de Dados (DPO): privacidade@nutriguards.com.br. Você também pode peticionar diretamente à Autoridade Nacional de Proteção de Dados (ANPD).',
+    content: 'Para qualquer questão sobre esta Política ou sobre o tratamento de seus dados, fale com nosso Encarregado de Proteção de Dados (DPO) — nome: [em formalização] — pelo email privacidade@nutriguards.com.br. Você também pode peticionar diretamente à Autoridade Nacional de Proteção de Dados (ANPD).',
   },
 ];
 
@@ -67,7 +67,7 @@ export default function PrivacyPage() {
           <p className="text-lg text-muted-foreground mt-4 max-w-2xl mx-auto">
             Como tratamos seus dados pessoais, com transparência e em conformidade com a LGPD.
           </p>
-          <p className="text-sm text-muted-foreground mt-4">Última atualização: 20 de agosto de 2026</p>
+          <p className="text-sm text-muted-foreground mt-4">Última atualização: 21 de dezembro de 2026</p>
         </div>
       </section>
 
@@ -88,7 +88,7 @@ export default function PrivacyPage() {
               <Shield className="h-5 w-5 text-primary" />
             </div>
             <p className="text-sm text-muted-foreground">
-              Seus dados são protegidos com criptografia AES-256 e servidores no Brasil (LGPD compliant).
+              Seus dados são protegidos com criptografia em trânsito (TLS), backup diário e tratamento conforme a LGPD.
               Leia também os nossos{' '}
               <a href="/terms" className="text-primary hover:underline font-medium">Termos de Uso</a>.
             </p>

@@ -20,7 +20,22 @@ describe('parseReportContent', () => {
 
   it('usa widthPct 100 como padrão', () => {
     const parsed = parseReportContent([{ type: 'image', imageId: 'img-1' }]);
-    expect(parsed.blocks[0].widthPct).toBe(100);
+    expect((parsed.blocks[0] as any).widthPct).toBe(100);
+  });
+
+  it('aceita blocos de texto livre e valida tamanho', () => {
+    const parsed = parseReportContent([
+      { type: 'text', text: '  Análise geral da inspeção  ' },
+      { type: 'image', imageId: 'img-1' },
+    ]);
+    expect(parsed.blocks[0]).toEqual({ type: 'text', text: 'Análise geral da inspeção' });
+    expect(parsed.blocks[1].type).toBe('image');
+    expect(parsed.imageIds).toEqual(['img-1']);
+
+    expect(() => parseReportContent([{ type: 'text', text: '   ' }]))
+      .toThrow(BadRequestException);
+    expect(() => parseReportContent([{ type: 'text', text: 'x'.repeat(8001) }]))
+      .toThrow(BadRequestException);
   });
 
   it('rejeita conteúdo que não é array', () => {
@@ -73,13 +88,13 @@ describe('parseReportContent', () => {
     const parsed = parseReportContent([
       { type: 'image', imageId: 'img-1', caption: 'x'.repeat(500) },
     ]);
-    expect(parsed.blocks[0].caption).toHaveLength(280);
+    expect((parsed.blocks[0] as any).caption).toHaveLength(280);
   });
 
   it('rejeita caption não-textual silenciosamente (vira undefined)', () => {
     const parsed = parseReportContent([
       { type: 'image', imageId: 'img-1', caption: { html: '<script>' } },
     ]);
-    expect(parsed.blocks[0].caption).toBeUndefined();
+    expect((parsed.blocks[0] as any).caption).toBeUndefined();
   });
 });

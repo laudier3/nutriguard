@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { normalizeContentBlocks } from '@/lib/report-images';
 import { ReportImagesView } from '@/components/reports/report-images-view';
 import { ReportImageMeta } from '@/components/reports/report-images-editor';
+import { SignatureModal } from '@/components/reports/signature-modal';
 
 // ── Share targets ──────────────────────────────────────────────────────────
 interface ShareTarget {
@@ -101,6 +102,7 @@ export default function ReportDetailPage() {
   const [downloading, setDownloading] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [signOpen, setSignOpen] = useState(false);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -127,29 +129,14 @@ export default function ReportDetailPage() {
   const client = inspection.client || {};
   const shareDesc = `Relatório de inspeção — ${client.name || 'Cliente'} — Score: ${inspection.score != null ? Math.round(inspection.score) + '%' : 'N/A'}`;
 
-  // ── PDF Download (real PDF via backend jsPDF) ──────────────────────
+  // ── PDF Download (PDF real gerado no backend e baixado via API) ────
   const handleDownload = async () => {
     setDownloading(true);
     try {
-      // Generate real PDF with jsPDF on the backend
-      const { data: generated } = await reportsApi.generatePdf(id);
-
-      // Download the PDF file
-      const pdfUrl = generated.pdfUrl;
-      if (pdfUrl) {
-        const response = await fetch(pdfUrl);
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = `relatorio-${report?.title?.replace(/\s+/g, '-') || id}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-      }
+      await reportsApi.download(id, `relatorio-${report?.title?.replace(/\s+/g, '-') || id}.pdf`);
+      toast.success('PDF baixado com sucesso!');
     } catch (err: any) {
-      toast.error('Erro ao gerar PDF: ' + (err?.response?.data?.message || err?.message));
+      toast.error('Erro ao gerar PDF: ' + (err?.response?.data?.message || 'Tente novamente em instantes.'));
     } finally {
       setDownloading(false);
     }
@@ -332,7 +319,8 @@ export default function ReportDetailPage() {
                   </div>
                 </div>
                 <div className="text-right ml-auto">
-                  <h1 className="text-xl font-bold text-foreground">RELATÓRIO DE INSPEÇÃO</h1>
+                  {/* Item 9: o título do relatório deve aparecer (não um cabeçalho fixo) */}
+                  <h1 className="text-xl font-bold text-foreground">{report.title || 'Relatório de Inspeção'}</h1>
                   <p className="text-sm text-muted-foreground">Nº {report.id?.slice(0, 8).toUpperCase()}</p>
                 </div>
               </div>
@@ -442,11 +430,29 @@ export default function ReportDetailPage() {
                 <div className="text-center">
                   {report.signedBy ? (
                     <div>
-                      <PenLine className="h-12 w-12 text-muted-foreground/30 mx-auto mb-2" />
+                      {report.signatureUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={report.signatureUrl}
+                          alt={`Assinatura de ${report.signedBy}`}
+                          className="mx-auto mb-2 max-w-[220px] max-h-[80px] object-contain"
+                        />
+                      )}
                       <p className="text-sm font-medium text-foreground">{report.signedBy}</p>
+                      {report.signerDocument && (
+                        <p className="text-xs text-muted-foreground">{report.signerDocument}</p>
+                      )}
                       <p className="text-xs text-muted-foreground">
-                        Assinado em {report.signedAt ? new Date(report.signedAt).toLocaleDateString('pt-BR') : '—'}
+                        Assinado em {report.signedAt ? new Date(report.signedAt).toLocaleString('pt-BR') : '—'}
                       </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-2 h-7 px-3 text-xs no-print"
+                        onClick={() => setSignOpen(true)}
+                      >
+                        <PenLine className="h-3.5 w-3.5 mr-1" /> Assinar novamente
+                      </Button>
                     </div>
                   ) : (
                     <div>
@@ -456,6 +462,14 @@ export default function ReportDetailPage() {
                       <p className="text-sm text-muted-foreground border-t border-border pt-2">
                         Assinatura do Responsável Técnico
                       </p>
+                      <Button
+                        variant="gradient"
+                        size="sm"
+                        className="mt-3 h-8 no-print"
+                        onClick={() => setSignOpen(true)}
+                      >
+                        <PenLine className="h-4 w-4 mr-1.5" /> Assinar digitalmente
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -475,6 +489,14 @@ export default function ReportDetailPage() {
           </Card>
         </div>
       </motion.div>
+
+      {/* Assinatura digital */}
+      <SignatureModal
+        open={signOpen}
+        onOpenChange={setSignOpen}
+        reportId={report.id}
+        onSigned={() => fetchReport()}
+      />
     </>
   );
 }

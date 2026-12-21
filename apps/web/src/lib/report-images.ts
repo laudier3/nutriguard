@@ -87,7 +87,12 @@ export interface ReportImageBlock {
   widthPct: ReportContentWidth;
 }
 
-export type ReportContentBlock = ReportImageBlock;
+export interface ReportTextBlock {
+  type: 'text';
+  text: string;
+}
+
+export type ReportContentBlock = ReportImageBlock | ReportTextBlock;
 
 /** Blocos gravados por versões anteriores/outros clientes → normaliza. */
 export function normalizeContentBlocks(content: unknown): ReportContentBlock[] {
@@ -96,6 +101,11 @@ export function normalizeContentBlocks(content: unknown): ReportContentBlock[] {
   for (const raw of content) {
     if (!raw || typeof raw !== 'object') continue;
     const block = raw as Record<string, unknown>;
+    if (block.type === 'text') {
+      if (typeof block.text !== 'string' || !block.text.trim()) continue;
+      blocks.push({ type: 'text', text: block.text });
+      continue;
+    }
     if (block.type !== 'image' || typeof block.imageId !== 'string' || !block.imageId) {
       continue;
     }

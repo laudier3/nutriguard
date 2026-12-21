@@ -6,7 +6,7 @@ import { motion } from 'framer-motion';
 import {
   ArrowLeft, Play, Edit, Trash2, Clock,
   MapPin, Building2, User, AlertTriangle,
-  CalendarDays, Save, Eye, FileText,
+  CalendarDays, Save, Eye, FileText, Bot,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -262,8 +262,33 @@ export default function InspectionDetailPage() {
       {nonConformities.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-500" />Não Conformidades</CardTitle>
-            <CardDescription>{nonConformities.length} encontradas</CardDescription>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-500" />Não Conformidades</CardTitle>
+                <CardDescription>{nonConformities.length} encontradas</CardDescription>
+              </div>
+              {/* Item 22: assistente de IA acessível no trial — sugere um
+                  plano de ação a partir das não conformidades */}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs"
+                onClick={() => {
+                  const list = nonConformities
+                    .map((nc: any, i: number) => `${i + 1}. ${nc.description}${nc.reference ? ` (${nc.reference})` : ''}`)
+                    .join('\n');
+                  document.dispatchEvent(
+                    new CustomEvent('ng:chat-open', {
+                      detail: {
+                        prompt: `Preciso montar um plano de ação para corrigir estas não conformidades de uma inspeção sanitária:\n${list}\n\nSugira ações corretivas com responsáveis, prazos e medidas de verificação, considerando as boas práticas da RDC 216/2004.`,
+                      },
+                    }),
+                  );
+                }}
+              >
+                <Bot className="h-3.5 w-3.5 mr-1.5" /> Gerar plano de ação com IA
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
             {nonConformities.map((nc: any) => (
