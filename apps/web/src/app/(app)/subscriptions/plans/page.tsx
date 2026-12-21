@@ -13,6 +13,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { subscriptionsApi } from '@/lib/api-services';
 import { annualTotal, annualSavings } from '@/lib/plan-display';
 import { cn, formatCurrency } from '@/lib/utils';
+import { useAuth } from '@/stores/auth-store';
 
 // Usuários incluídos no plano (a única diferença entre planos)
 const usersIncludedLabel = (plan: any) => {
@@ -91,6 +92,7 @@ function CompareCellView({ cell }: { cell: Cell }) {
 }
 
 export default function PlansPage() {
+  const { user } = useAuth();
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
   const [plans, setPlans] = useState<any[]>([]);
   const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
@@ -150,6 +152,24 @@ export default function PlansPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-10">
+      {/* Item 1 (reteste): quem está em trial vê os dias restantes em vez do
+          convite genérico para começar o teste */}
+      {user?.plan?.plan === 'TRIAL' && user.plan.trialEndsAt && (
+        <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <Sparkles className="h-4 w-4" />
+          <span>
+            <strong>Você está no teste grátis.</strong>{" "}
+            {(() => {
+              const msLeft = new Date(user.plan.trialEndsAt).getTime() - Date.now();
+              const daysLeft = Math.max(0, Math.ceil(msLeft / 86400000));
+              if (msLeft < 86400000) return "Seu teste termina hoje.";
+              return daysLeft <= 1 ? "Seu teste termina amanhã." : `Faltam ${daysLeft} dias.`;
+            })()}{" "}
+            Escolha um plano para continuar depois — sem cobrança automática.
+          </span>
+        </div>
+      )}
+
       {/* Cabeçalho */}
       <div className="text-center max-w-2xl mx-auto">
         <h1 className="text-3xl font-bold text-foreground">

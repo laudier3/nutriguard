@@ -2,12 +2,15 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaClient } from '@prisma/client';
 import { MailService } from '../../common/services/mail.service';
+import { TrialService } from '../../common/services/trial.service';
 import { ConfigService } from '../../config/config.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Trial de 7 dias SEM cartão (assinaturas TRIALING sem vínculo Stripe):
+ *  - backfill: empresas antigas ainda em janela de teste (TRIALING, sem
+ *    assinatura) recebem o trial automaticamente (item 1 do reteste);
  *  - envia lembretes por e-mail no dia 3 e no dia 6 (uma única vez cada);
  *  - expira a assinatura quando trialEndsAt passa (sem cobrança automática —
  *    a empresa cai para o plano Free, mantendo leitura/exportação).
@@ -23,6 +26,7 @@ export class TrialScheduler {
     private readonly prisma: PrismaClient,
     private readonly mail: MailService,
     private readonly config: ConfigService,
+    private readonly trial: TrialService,
   ) {}
 
   /** Roda a cada 2 horas — barato e cobre novos cadastros rapidamente. */
@@ -30,6 +34,24 @@ export class TrialScheduler {
   async run() {
     const now = new Date();
     const appUrl = this.config.get('appUrl');
+
+    // ── Backfill: empresas em janela de teste sem assinatura ganham o trial.
+    // Cobre contas criadas antes da correção (ex.: conta da auditoria).
+    const companiesWithoutSub = await this.prisma.company.findMany({
+      where: {
+        status: 'TRIALING',
+        trialEndsAt: { gte: now },
+        subscriptions: { none: {} },
+      },
+      select: { id: true },
+    });
+    for (const company of companiesWithoutSub) {
+      try {
+        await this.trial.activateForCompany(company.id);
+      } catch (error) {
+        this.logger.error(`Backfill de trial falhou para a empresa ${company.id}:`, error);
+      }
+    }
 
     const trials = await this.prisma.subscription.findMany({
       where: { status: 'TRIALING', stripeSubscriptionId: null, trialEndsAt: { not: null } },

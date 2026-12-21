@@ -164,7 +164,13 @@ export class ReportsService {
       if (questionIds.length) {
         const questions = await this.prisma.checklistQuestion.findMany({
           where: { id: { in: questionIds } },
-          select: { id: true, text: true, type: true, options: true },
+          select: {
+            id: true,
+            text: true,
+            type: true,
+            options: true,
+            section: { select: { title: true } },
+          },
         });
         questionMap = Object.fromEntries(questions.map((q) => [q.id, q]));
       }
@@ -263,10 +269,30 @@ export class ReportsService {
         doc.text(`Cliente: ${inspection.client.name}`, margin, y);
         doc.text(`Inspetor: ${inspection.inspector?.name || '—'}`, margin + 80, y);
         y += 5;
+
+        // Item 3 (reteste): endereço do estabelecimento no relatório
+        const address = [
+          inspection.client.street,
+          inspection.client.number,
+          inspection.client.neighborhood,
+          inspection.client.city,
+          inspection.client.state,
+        ].filter(Boolean).join(', ');
+        if (address) {
+          doc.text(`Endereço: ${address}`, margin, y);
+          y += 5;
+        }
       }
 
       if (inspection.score != null) {
         doc.text(`Pontuação: ${Math.round(inspection.score)}%`, margin, y);
+        y += 5;
+      }
+
+      // Observações gerais da inspeção (item 3)
+      if (inspection.generalNotes) {
+        doc.text(`Observações: ${inspection.generalNotes}`, margin, y);
+        y += 5;
       }
     }
     y += 8;
@@ -304,15 +330,17 @@ export class ReportsService {
       const tableData = inspection.answers.map((answer: any) => {
         const question = questionMap[answer.questionId];
         return [
+          question?.section?.title || '',
           question?.text || answer.questionId?.slice(0, 8) || '—',
           this.formatAnswerResult(question, answer),
+          question?.reference || '',
           answer.notes || '',
         ];
       });
 
       at(doc, {
         startY: y,
-        head: [['Item', 'Resultado', 'Observações']],
+        head: [['Seção', 'Item', 'Resultado', 'Base legal', 'Observações']],
         body: tableData,
         headStyles: {
           fillColor: [5, 150, 105],
@@ -320,12 +348,14 @@ export class ReportsService {
           fontSize: 8,
           fontStyle: 'bold',
         },
-        bodyStyles: { fontSize: 8, textColor: [50, 50, 50] },
+        bodyStyles: { fontSize: 7, textColor: [50, 50, 50] },
         alternateRowStyles: { fillColor: [245, 250, 248] },
         columnStyles: {
-          0: { cellWidth: 80 },
-          1: { cellWidth: 30 },
-          2: { cellWidth: 'auto' },
+          0: { cellWidth: 34 },
+          1: { cellWidth: 62 },
+          2: { cellWidth: 20 },
+          3: { cellWidth: 30 },
+          4: { cellWidth: 'auto' },
         },
         margin: { left: margin, right: margin },
         didDrawPage: () => {
@@ -839,6 +869,9 @@ export class ReportsService {
       case 'YES_NO': {
         const answered = typeof booleanValue === 'boolean' || String(value ?? '').trim() !== '';
         if (!answered) return '—';
+        if (['na', 'n/a', 'não se aplica', 'nao se aplica', 'n.a.'].includes(String(value ?? '').trim().toLowerCase())) {
+          return 'Não se aplica';
+        }
         return isConform() ? 'Conforme' : 'Não Conforme';
       }
       case 'MULTIPLE_CHOICE': {

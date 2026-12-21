@@ -191,12 +191,20 @@ export class InspectionsService {
     let totalScore = 0;
     let totalWeight = 0;
 
+    // Respostas "Não se aplica" (na) ficam FORA do score: não contam como
+    // conforme nem entram no peso total (item 2 do reteste).
+    const isNotApplicable = (answer?: { value?: string | null }) => {
+      const v = String(answer?.value ?? '').trim().toLowerCase();
+      return ['na', 'n/a', 'não se aplica', 'nao se aplica', 'n.a.'].includes(v);
+    };
+
     // Get weights from questions or checklist
     if (inspection.checklist) {
       for (const section of inspection.checklist.sections) {
         for (const question of section.questions) {
-          totalWeight += question.weight;
           const answer = answers.find((a) => a.questionId === question.id);
+          if (answer && isNotApplicable(answer)) continue; // excluído do cálculo
+          totalWeight += question.weight;
           if (answer) {
             // Sim/Não conforma com booleano OU com texto 'yes' (formato legado do app)
             if (

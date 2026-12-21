@@ -21,13 +21,20 @@ export function TrialBanner() {
   const trialEndsAt = user.plan?.trialEndsAt ? new Date(user.plan.trialEndsAt) : null;
 
   if (trialEndsAt && trialEndsAt.getTime() > Date.now()) {
-    const daysLeft = Math.max(1, Math.ceil((trialEndsAt.getTime() - Date.now()) / 86400000));
+    const msLeft = trialEndsAt.getTime() - Date.now();
+    const daysLeft = Math.ceil(msLeft / 86400000);
+    const lastDay = daysLeft <= 1;
     return (
       <div className="bg-emerald-50 border-b border-emerald-200 text-emerald-900 px-4 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
         <span className="flex items-center gap-2">
           <Sparkles className="h-4 w-4" />
           <strong>Teste grátis:</strong>{" "}
-          {daysLeft === 1 ? "termina amanhã" : `faltam ${daysLeft} dias`} · todas as abas liberadas
+          {lastDay
+            ? msLeft < 86400000
+              ? "seu teste termina hoje"
+              : "termina amanhã"
+            : `faltam ${daysLeft} dias`}{" "}
+          · todas as abas liberadas
         </span>
         <Button
           size="sm"

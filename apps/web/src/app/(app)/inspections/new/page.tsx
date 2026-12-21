@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, SearchCheck, Building2, ClipboardCheck,
@@ -28,6 +28,7 @@ export default function NewInspectionPage() {
   const [description, setDescription] = useState('');
   const [linkedChecklists, setLinkedChecklists] = useState<any[]>([]);
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const createInspection = useCreateInspection();
   const { data: clientsData, isLoading: loadingClients } = useClients({ limit: 100 });
@@ -36,19 +37,35 @@ export default function NewInspectionPage() {
   const clients = clientsData?.data || [];
   const checklists = checklistsData?.data || [];
 
+  // Pré-seleciona o cliente vindo do link "Nova inspeção" do cadastro do
+  // cliente (?clientId=...) — item 5 do reteste
+  useEffect(() => {
+    const clientIdParam = searchParams.get('clientId');
+    if (clientIdParam && !clientId) setClientId(clientIdParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
   // When client changes, fetch client details and linked checklists
   useEffect(() => {
     if (!clientId) {
       setLinkedChecklists([]);
       return;
     }
+
+    // Endereço: usa os dados já carregados da listagem (sem request extra)
+    // e complementa com o fetch do detalhe quando a listagem não trouxer.
+    const applyAddress = (data: any) => {
+      const addr = [data.street, data.number, data.neighborhood, data.city, data.state]
+        .filter(Boolean).join(', ');
+      if (addr) setLocationAddress(addr);
+    };
+
+    const fromList = clients.find((c: any) => c.id === clientId);
+    if (fromList) applyAddress(fromList);
+
     api.get(`/clients/${clientId}`)
       .then(({ data }) => {
-        if (data) {
-          const addr = [data.street, data.number, data.neighborhood, data.city, data.state]
-            .filter(Boolean).join(', ');
-          if (addr) setLocationAddress(addr);
-        }
+        if (data) applyAddress(data);
       })
       .catch(() => {});
 

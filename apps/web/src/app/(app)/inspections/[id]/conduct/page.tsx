@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft, Camera, MapPin, CheckCircle2, XCircle,
   AlertTriangle, ChevronRight, ChevronLeft, Clock,
-  Star, Loader2,
+  Star, Loader2, Ban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -209,6 +209,19 @@ export default function InspectionConductPage() {
               )}
             >
               <XCircle className="h-5 w-5" /> Não / Não Conforme
+            </button>
+            {/* Item 2 (reteste): resposta "Não se aplica" — fica fora do score */}
+            <button
+              onClick={() => answerQuestion(section!.id, question, 'na')}
+              title="Não se aplica — este item não conta no score"
+              className={cn(
+                'flex-1 flex items-center justify-center gap-2 py-4 rounded-xl border-2 font-medium transition-all',
+                value === 'na'
+                  ? 'border-blue-500 bg-blue-500/10 text-blue-600'
+                  : 'border-border hover:border-blue-500/30',
+              )}
+            >
+              <Ban className="h-5 w-5" /> N/A
             </button>
           </div>
         );

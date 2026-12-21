@@ -135,6 +135,8 @@ export default function ReportDetailPage() {
     try {
       await reportsApi.download(id, `relatorio-${report?.title?.replace(/\s+/g, '-') || id}.pdf`);
       toast.success('PDF baixado com sucesso!');
+      // Recarrega o relatório para exibir o QR Code recém-gerado
+      fetchReport();
     } catch (err: any) {
       toast.error('Erro ao gerar PDF: ' + (err?.response?.data?.message || 'Tente novamente em instantes.'));
     } finally {
@@ -477,9 +479,27 @@ export default function ReportDetailPage() {
 
               {/* Footer */}
               <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pt-6 border-t">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
-                  <QrCode className="h-4 w-4 flex-shrink-0" />
-                  <span className="break-words">Valide este relatório em: nutriguards.com.br/validar/{report.id}</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  {/* Item 4 (reteste): QR code escaneável visível na tela */}
+                  {report.qrCodeUrl ? (
+                    <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={report.qrCodeUrl}
+                        alt="QR Code de validação do relatório"
+                        className="w-20 h-20 rounded-lg border border-border bg-white p-1"
+                      />
+                      <div className="text-xs text-muted-foreground">
+                        <p className="font-medium text-foreground">Escaneie para validar a autenticidade</p>
+                        <p className="break-words">nutriguards.com.br/validar/{report.id}</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+                      <QrCode className="h-4 w-4 flex-shrink-0" />
+                      <span className="break-words">Valide este relatório em: nutriguards.com.br/validar/{report.id}</span>
+                    </div>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Gerado por NutriGuards em {new Date().toLocaleDateString('pt-BR')}
