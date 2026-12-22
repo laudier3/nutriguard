@@ -6,6 +6,7 @@ import { v4 as uuid } from 'uuid';
 import { UploadService } from '../upload/upload.service';
 import { ConfigService } from '../../config/config.service';
 import { ReportsImagesService } from './reports-images.service';
+import { ClientPortalService } from '../portal/client-portal.service';
 import { parseReportContent } from './report-content';
 
 // jsPDF types — we use dynamic import for ESM compatibility
@@ -33,6 +34,7 @@ export class ReportsService {
     private readonly upload: UploadService,
     private readonly config: ConfigService,
     private readonly reportsImages: ReportsImagesService,
+    private readonly portal: ClientPortalService,
   ) {}
 
   async findAll(companyId: string, query: {
@@ -610,7 +612,13 @@ export class ReportsService {
         where: { id },
         data: { status: 'SIGNED' },
       });
-      return this.findById(id, companyId);
+      // Item 5 dos diferenciais: avisa o cliente quando o relatório
+      // assinado entra no portal dele (se o acesso estiver ativo)
+      const signed = await this.findById(id, companyId);
+      if ((signed as any).inspection?.clientId) {
+        await this.portal.notifyReportPublished((signed as any).inspection.clientId);
+      }
+      return signed;
     } catch (error) {
       this.logger.error(`Signature saved but PDF regeneration failed for ${id}:`, error);
       return this.findById(id, companyId);

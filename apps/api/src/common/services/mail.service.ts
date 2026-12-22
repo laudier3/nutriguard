@@ -112,6 +112,41 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Portal do cliente (item 5 dos diferenciais)
+  // ---------------------------------------------------------------
+  async sendPortalAccessCode(params: BaseParams & { clientName: string; code: string; portalUrl: string }): Promise<{ sent: boolean }> {
+    const { to, name, clientName, code, portalUrl } = params;
+    const safeName = this.escapeHtml(name || 'Cliente');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Sua consultora criou um portal para você acompanhar os relatórios de inspeção de <strong>${this.escapeHtml(clientName)}</strong>.</p>
+      <p style="margin:0 0 8px">Acesse: <a href="${portalUrl}" style="color:${BRAND.primary}">${portalUrl}</a></p>
+      <p style="margin:0 0 24px">Código de acesso: <strong style="font-size:22px;letter-spacing:4px">${this.escapeHtml(code)}</strong></p>`;
+    return this.send(
+      to,
+      `Portal de acompanhamento — ${clientName}`,
+      this.layout('Seu portal de acompanhamento', content),
+      `Código de acesso ao portal para ${to}`,
+    );
+  }
+
+  async sendPortalReportPublished(params: BaseParams & { clientName: string; portalUrl: string }): Promise<{ sent: boolean }> {
+    const { to, name, clientName, portalUrl } = params;
+    const safeName = this.escapeHtml(name || 'Cliente');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 24px">Um novo relatório de inspeção foi publicado no seu portal. Acesse com seu código para ver o relatório, o score de conformidade e as tarefas em aberto.</p>
+      ${this.button(portalUrl, 'Abrir meu portal')}
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">${this.escapeHtml(clientName)} — portal de acompanhamento NutriGuards.</p>`;
+    return this.send(
+      to,
+      `Novo relatório publicado no seu portal — ${clientName}`,
+      this.layout('Novo relatório publicado', content),
+      `Relatório publicado no portal para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
   // Alerta de mudança de legislação (item 3 dos diferenciais)
   // ---------------------------------------------------------------
   async sendLawChangeAlert(params: BaseParams & {

@@ -37,6 +37,7 @@ import { SheetsModule } from './modules/sheets/sheets.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
 import { LawsModule } from './modules/laws/laws.module';
+import { ClientPortalModule } from './modules/portal/client-portal.module';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import { LawsModule } from './modules/laws/laws.module';
     PatientsModule,
     FeedbackModule,
     LawsModule,
+    ClientPortalModule,
   ],
   providers: [
     {

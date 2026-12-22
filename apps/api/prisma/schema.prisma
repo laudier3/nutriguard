@@ -516,6 +516,7 @@ model Client {
 
   // Relations
   complianceTasks  ComplianceTask[]
+  portalAccess     ClientPortalAccess?
   contacts         ClientContact[]
   files            ClientFile[]
   inspections      Inspection[]
@@ -2534,6 +2535,25 @@ model LawAlert {
   @@index([companyId])
   @@index([eventId])
   @@index([readAt])
+}
+
+// Item 5 dos diferenciais: portal do cliente da consultora.
+// Acesso por código (6 dígitos, hash SHA-256) — a consultora controla o
+// que aparece e pode revogar quando quiser.
+model ClientPortalAccess {
+  id         String  @id @default(uuid())
+  clientId   String  @unique
+  client     Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  codeHash   String  @unique
+  enabled    Boolean @default(true)
+  showReports Boolean @default(true)
+  showTasks   Boolean @default(true)
+  showDocs    Boolean @default(true)
+  createdAt  DateTime @default(now())
+  lastAccessAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([enabled])
 }
 
 // Tarefa de adequação criada a partir de um alerta (2 cliques)

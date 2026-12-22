@@ -31,6 +31,14 @@ export const clientsApi = {
 
   getActionPlans: (id: string) => api.get(`/clients/${id}/action-plans`),
 
+  // Portal do cliente (item 5 dos diferenciais)
+  getPortal: (id: string) => api.get(`/clients/${id}/portal`),
+  generatePortal: (id: string, sendEmail?: boolean) =>
+    api.post(`/clients/${id}/portal/generate`, { sendEmail }),
+  updatePortalSettings: (id: string, data: any) =>
+    api.post(`/clients/${id}/portal/settings`, data),
+  revokePortal: (id: string) => api.post(`/clients/${id}/portal/revoke`),
+
   addContact: (id: string, data: any) =>
     api.post(`/clients/${id}/contacts`, data),
 

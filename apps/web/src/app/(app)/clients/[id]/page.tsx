@@ -20,6 +20,7 @@ import { Skeleton, SkeletonCard } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ClientPortalCard } from '@/components/clients/client-portal-card';
 import {
   useClient,
   useClientHistory,
@@ -835,6 +836,11 @@ export default function ClientDetailPage() {
 
         {/* Sidebar */}
         <div className="space-y-4">
+          {/* Portal do cliente (item 5 dos diferenciais) */}
+          {client && (
+            <ClientPortalCard clientId={client.id} clientEmail={client.email} />
+          )}
+
           {/* Stats summary */}
           <Card>
             <CardHeader><CardTitle className="text-base">Resumo</CardTitle></CardHeader>
