@@ -296,6 +296,8 @@ model Company {
   // Relations
   users          User[]
   clients        Client[]
+  lawAlerts      LawAlert[]
+  complianceTasks ComplianceTask[]
   checklists     Checklist[]
   inspections    Inspection[]
   events         Event[]
@@ -513,6 +515,7 @@ model Client {
   status  String          @default("active")
 
   // Relations
+  complianceTasks  ComplianceTask[]
   contacts         ClientContact[]
   files            ClientFile[]
   inspections      Inspection[]
@@ -2472,6 +2475,7 @@ model Law {
   number          String // ex.: "RDC nº 216/2004" (normalizado para busca)
   title           String // nome oficial completo
   organ           String // ANVISA | Ministério da Saúde | MAPA | DOU ...
+  state           String? // UF quando a norma é estadual/municipal (ex.: "SP"); null = federal
   category        String // slug de uma das 8 categorias fixas (validadas no serviço)
   publishDate     DateTime?
   lastUpdateDate  DateTime?
@@ -2485,6 +2489,8 @@ model Law {
   replacedById    String?
   replacedBy      Law?      @relation("LawSuccession", fields: [replacedById], references: [id])
   replacedLaws    Law[]     @relation("LawSuccession")
+  changeEvents    LawChangeEvent[]
+  tasks           ComplianceTask[]
   lastVerifiedAt  DateTime? // última verificação das URLs/status (fonte oficial)
 
   createdAt DateTime @default(now())
@@ -2495,4 +2501,57 @@ model Law {
   @@index([organ])
   @@index([status])
   @@index([publishDate])
+  @@index([state])
+}
+
+// Item 3 dos diferenciais: histórico de mudanças de legislação (novidades)
+model LawChangeEvent {
+  id            String   @id @default(uuid())
+  lawId         String
+  law           Law      @relation(fields: [lawId], references: [id], onDelete: Cascade)
+  type          String // CREATED | UPDATED | REVOKED
+  summary       String // em linguagem simples: o que mudou
+  effectiveDate DateTime?
+  createdAt     DateTime @default(now())
+  alerts        LawAlert[]
+
+  @@index([lawId])
+  @@index([createdAt])
+}
+
+// Alerta por empresa: quem é afetado por uma mudança de norma
+model LawAlert {
+  id           String    @id @default(uuid())
+  companyId    String
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  eventId      String
+  event        LawChangeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  clientIds    Json // ids dos clientes afetados (segmento/UF)
+  checklistIds Json // ids dos checklists que citam a norma
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([companyId])
+  @@index([eventId])
+  @@index([readAt])
+}
+
+// Tarefa de adequação criada a partir de um alerta (2 cliques)
+model ComplianceTask {
+  id          String    @id @default(uuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId    String?
+  client      Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  lawId       String?
+  law         Law?      @relation(fields: [lawId], references: [id], onDelete: SetNull)
+  title       String
+  description String
+  deadline    DateTime?
+  status      String    @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([companyId])
+  @@index([clientId])
 }

@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
   Scale, ExternalLink, FileDown, CalendarDays, RefreshCcw,
-  Loader2, AlertCircle, ScrollText, ShieldCheck, ArrowRightLeft, Clock,
+  Loader2, AlertCircle, ScrollText, ShieldCheck, ArrowRightLeft, Clock, Bell,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -167,9 +168,16 @@ export default function LawsPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground shrink-0">
-          <ShieldCheck className="h-4 w-4 text-success" />
-          <span>Fontes oficiais verificadas em {formatDate('2026-11-05')}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link href="/laws/novidades">
+            <Button variant="outline" size="sm">
+              <Bell className="h-4 w-4 mr-1.5" /> Novidades da legislação
+            </Button>
+          </Link>
+          <span className="hidden md:flex items-center gap-2 text-xs text-muted-foreground">
+            <ShieldCheck className="h-4 w-4 text-success" />
+            <span>Fontes oficiais verificadas em {formatDate('2026-11-05')}</span>
+          </span>
         </div>
       </div>
 

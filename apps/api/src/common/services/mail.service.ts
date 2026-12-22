@@ -112,6 +112,40 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Alerta de mudança de legislação (item 3 dos diferenciais)
+  // ---------------------------------------------------------------
+  async sendLawChangeAlert(params: BaseParams & {
+    lawNumber: string;
+    lawTitle: string;
+    changeType: string;
+    summary: string;
+    effectiveDate: string | null;
+    affectedClients: string[];
+    lawsUrl: string;
+  }): Promise<{ sent: boolean }> {
+    const { to, name, lawNumber, lawTitle, changeType, summary, effectiveDate, affectedClients, lawsUrl } = params;
+    const safeName = this.escapeHtml(name || 'usuária');
+    const clientsList = affectedClients.length
+      ? affectedClients.slice(0, 8).map((c) => `<li style="margin-bottom:4px">${this.escapeHtml(c)}</li>`).join('')
+      : '<li style="margin-bottom:4px">Nenhum cliente direto — seus checklists citam esta norma.</li>';
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px"><strong>${this.escapeHtml(changeType)}</strong>: ${this.escapeHtml(lawNumber)} — ${this.escapeHtml(lawTitle)}.</p>
+      <p style="margin:0 0 16px"><strong>O que mudou:</strong> ${this.escapeHtml(summary)}</p>
+      ${effectiveDate ? `<p style="margin:0 0 16px"><strong>Vale a partir de:</strong> ${this.escapeHtml(effectiveDate)}</p>` : ''}
+      <p style="margin:0 0 8px"><strong>Seus clientes afetados (${affectedClients.length}):</strong></p>
+      <ul style="margin:0 0 16px;padding-left:20px;color:${BRAND.text}">${clientsList}</ul>
+      ${this.button(lawsUrl, 'Ver clientes afetados e criar tarefa de adequação')}
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">NutriGuards — alertas automáticos de legislação.</p>`;
+    return this.send(
+      to,
+      `⚠ ${changeType}: ${lawNumber} — ${affectedClients.length} cliente(s) afetado(s)`,
+      this.layout('Mudança de legislação', content),
+      `Alerta de legislação ${lawNumber} para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
   // Lembrete de tarefa de adequação (plano de ação) — item 4
   // ---------------------------------------------------------------
   async sendActionPlanReminder(params: BaseParams & { clientName: string; description: string; deadlineLabel: string; inspectionUrl: string }): Promise<{ sent: boolean }> {

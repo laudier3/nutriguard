@@ -391,6 +391,7 @@ async function main() {
 
   type LawSeed = {
     number: string; title: string; organ: string; category: string;
+    state?: string; // UF para normas estaduais (ex.: 'SP'); ausente = federal
     publishDate: string; lastUpdateDate?: string; status: string;
     summary: string; objective: string; keyRequirements: string[];
     applicability: string; officialUrl: string; officialPdfUrl?: string;
@@ -398,6 +399,30 @@ async function main() {
   };
 
   const laws: LawSeed[] = [
+    {
+      number: 'Portaria CVS nº 5/2013', organ: 'CVS-SP', category: 'servicos-alimentacao', state: 'SP',
+      title: 'Regulamento Técnico sobre Boas Práticas para Estabelecimentos Comerciais de Alimentos e Serviços de Alimentação (SP)',
+      publishDate: '2013-04-19', status: 'revogada',
+      summary: 'Norma estadual de São Paulo (CVS) sobre boas práticas para estabelecimentos comerciais de alimentos — revogada e substituída pela Portaria CVS nº 3/2026 a partir de 01/02/2027.',
+      objective: 'Histórico: requisitos de boas práticas de SP até 31/01/2027.',
+      keyRequirements: ['Substituída pela Portaria CVS nº 3/2026 (vigência 01/02/2027)'],
+      applicability: 'Estabelecimentos comerciais de alimentos e serviços de alimentação no estado de São Paulo.',
+      officialUrl: 'https://www.cvs.saude.sp.gov.br/legislacao',
+      replacedByNumber: 'Portaria CVS nº 3/2026',
+    },
+    {
+      number: 'Portaria CVS nº 3/2026', organ: 'CVS-SP', category: 'servicos-alimentacao', state: 'SP',
+      title: 'Regulamento Técnico sobre Boas Práticas para Estabelecimentos Comerciais de Alimentos e Serviços de Alimentação (SP) — substitui a CVS 5/2013',
+      publishDate: '2026-12-15', status: 'vigente',
+      summary: 'Nova norma estadual de São Paulo que substitui a Portaria CVS 5/2013 a partir de 01/02/2027, atualizando os requisitos de boas práticas para estabelecimentos comerciais de alimentos e serviços de alimentação.',
+      objective: 'Atualizar os requisitos sanitários de boas práticas no estado de São Paulo, alinhados às normas federais vigentes.',
+      keyRequirements: [
+        'Requisitos atualizados de boas práticas para serviços de alimentação (substitui a CVS 5/2013)',
+        'Vigência a partir de 01/02/2027',
+      ],
+      applicability: 'Estabelecimentos comerciais de alimentos e serviços de alimentação no estado de São Paulo, a partir de 01/02/2027.',
+      officialUrl: 'https://www.cvs.saude.sp.gov.br/legislacao',
+    },
     {
       number: 'RDC nº 216/2004', organ: 'ANVISA', category: 'servicos-alimentacao',
       title: 'Regulamento Técnico de Boas Práticas para Serviços de Alimentação',
@@ -743,6 +768,7 @@ async function main() {
         number: law.number,
         title: law.title,
         organ: law.organ,
+        state: law.state ?? null,
         category: law.category,
         publishDate: new Date(law.publishDate),
         lastUpdateDate: law.lastUpdateDate ? new Date(law.lastUpdateDate) : null,
@@ -757,6 +783,7 @@ async function main() {
       },
       update: {
         title: law.title,
+        state: law.state ?? null,
         category: law.category,
         publishDate: new Date(law.publishDate),
         lastUpdateDate: law.lastUpdateDate ? new Date(law.lastUpdateDate) : null,
