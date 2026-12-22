@@ -52,25 +52,9 @@ export class LawsController {
     return this.laws.meta();
   }
 
-
-
-  @Get(':id')
-  @ApiOperation({ summary: 'Detalhe de uma norma (inclui sucessora/sucedidas)' })
-  async findById(@Param('id') id: string) {
-    return this.laws.findById(id);
-  }
-
-  // ===================================================================
-  // ADMINISTRAÇÃO (atualização periódica da biblioteca — SUPER_ADMIN)
-  // ===================================================================
-
-  // ===================================================================
-  // ADMINISTRAÇÃO (atualização periódica da biblioteca — SUPER_ADMIN)
-  // ===================================================================
-
   // ===================================================================
   // NOVIDADES E ALERTAS DE MUDANÇA DE LEGISLAÇÃO (item 3)
-  // ROTAS FIXAS ANTES DE :id
+  // ROTAS FIXAS ANTES DE :id (ordem de match do Nest)
   // ===================================================================
 
   @Get('changes')
@@ -113,6 +97,12 @@ export class LawsController {
   @ApiOperation({ summary: 'Tarefas de adequação da empresa' })
   async tasks(@CurrentCompanyId() companyId: string) {
     return this.alertService.listTasks(companyId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Detalhe de uma norma (inclui sucessora/sucedidas)' })
+  async findById(@Param('id') id: string) {
+    return this.laws.findById(id);
   }
 
   // ===================================================================
