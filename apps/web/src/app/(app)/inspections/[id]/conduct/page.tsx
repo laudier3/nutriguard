@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useInspection, useCompleteInspection } from '@/hooks/use-inspections';
 import { inspectionsApi } from '@/lib/api-services';
+import { enqueueOffline } from '@/lib/offline-queue';
 
 interface QuestionState {
   questionId: string;
@@ -46,6 +47,7 @@ export default function InspectionConductPage() {
   const [answers, setAnswers] = useState<Record<string, QuestionState>>({});
   const [submitting, setSubmitting] = useState(false);
   const [answersInitialized, setAnswersInitialized] = useState(false);
+  const [offlinePending, setOfflinePending] = useState(false);
 
   // Init answers from loaded inspection data
   useEffect(() => {
@@ -132,8 +134,17 @@ export default function InspectionConductPage() {
     if (sectionAnswers.length === 0) return;
     try {
       await inspectionsApi.submitAnswers(id, { answers: sectionAnswers });
-    } catch {
-      // silent — retry later
+      setOfflinePending(false);
+    } catch (err: any) {
+      // Item 2 dos diferenciais: sem conexão → salva na fila do aparelho.
+      // O OfflineSync reenvia automaticamente quando o sinal voltar.
+      const isNetworkError = !err?.response || err?.code === "ERR_NETWORK" || err?.message?.includes("Network");
+      if (isNetworkError) {
+        await enqueueOffline("POST", `/api/v1/inspections/${id}/answers`, { answers: sectionAnswers });
+        setOfflinePending(true);
+        toast.info("Sem conexão — respostas salvas neste aparelho e serão sincronizadas automaticamente.", { id: "offline-answers" });
+      }
+      // outros erros: silencioso (retry na próxima seção)
     }
   };
 
@@ -177,11 +188,34 @@ export default function InspectionConductPage() {
           };
         });
       if (allAnswers.length > 0) {
-        await inspectionsApi.submitAnswers(id, { answers: allAnswers });
+        try {
+          await inspectionsApi.submitAnswers(id, { answers: allAnswers });
+        } catch (err: any) {
+          const isNetworkError = !err?.response || err?.code === "ERR_NETWORK" || err?.message?.includes("Network");
+          if (isNetworkError) {
+            // Item 2: respostas finais entram na fila do aparelho
+            await enqueueOffline("POST", `/api/v1/inspections/${id}/answers`, { answers: allAnswers });
+          } else {
+            throw err;
+          }
+        }
       }
-      await completeInspection.mutateAsync(id);
-      toast.success('Inspeção concluída!');
-      router.push(`/inspections/${id}/report`);
+      try {
+        await completeInspection.mutateAsync(id);
+        toast.success('Inspeção concluída!');
+        router.push(`/inspections/${id}/report`);
+      } catch (err: any) {
+        const isNetworkError = !err?.response || err?.code === "ERR_NETWORK" || err?.message?.includes("Network");
+        if (isNetworkError) {
+          // Item 2: finalização offline — o relatório fica pendente de
+          // sincronização e é gerado quando o sinal voltar
+          await enqueueOffline("POST", `/api/v1/inspections/${id}/complete`, {});
+          toast.success("Inspeção finalizada offline — o relatório será gerado quando o aparelho sincronizar.");
+          router.push(`/inspections/${id}/report`);
+        } else {
+          toast.error(err?.response?.data?.message || "Erro ao finalizar inspeção");
+        }
+      }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Erro ao finalizar inspeção');
     } finally {
@@ -415,23 +449,50 @@ export default function InspectionConductPage() {
           />
         );
 
-      case 'PHOTO':
+      case 'PHOTO': {
+        // Captura real com câmera (mobile) ou galeria — a imagem é
+        // redimensionada para no máx. 800px e guardada como data URL no
+        // próprio aparelho; funciona OFFLINE e sincroniza depois.
+        const photos = Array.isArray(value) ? value : [];
+        const onPhotoPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const max = 800;
+              const scale = Math.min(1, max / Math.max(img.width, img.height));
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.round(img.width * scale);
+              canvas.height = Math.round(img.height * scale);
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return;
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+              answerQuestion(section!.id, question, dataUrl);
+            };
+            img.src = String(reader.result);
+          };
+          reader.readAsDataURL(file);
+        };
         return (
           <div className="grid grid-cols-2 gap-3">
-            {(Array.isArray(value) ? value : []).map((photo: string, i: number) => (
-              <div key={i} className="aspect-square rounded-xl bg-muted flex items-center justify-center">
-                <Camera className="h-10 w-10 text-muted-foreground" />
+            {photos.map((photo: string, i: number) => (
+              <div key={i} className="aspect-square rounded-xl bg-muted overflow-hidden relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photo} alt={`Foto ${i + 1}`} className="w-full h-full object-cover" />
               </div>
             ))}
-            <button
-              onClick={() => answerQuestion(section!.id, question, `photo_${Date.now()}`)}
-              className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-primary flex flex-col items-center justify-center gap-2 transition-all"
-            >
+            <label className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-primary flex flex-col items-center justify-center gap-2 transition-all cursor-pointer">
               <Camera className="h-8 w-8 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Tirar Foto</span>
-            </button>
+              <input type="file" accept="image/*" capture="environment" className="hidden" onChange={onPhotoPicked} />
+            </label>
           </div>
         );
+      }
 
       default:
         return <p className="text-sm text-muted-foreground text-center py-4">Tipo: {question.type}</p>;

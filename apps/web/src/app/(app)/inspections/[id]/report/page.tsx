@@ -202,6 +202,14 @@ export default function InspectionReportPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Item 2 dos diferenciais: após a sincronização offline, recarrega e
+  // gera o relatório pendente automaticamente
+  useEffect(() => {
+    const onSynced = () => fetchData();
+    window.addEventListener('ng:offline-synced', onSynced);
+    return () => window.removeEventListener('ng:offline-synced', onSynced);
+  }, [fetchData]);
+
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
   const shareTitle = inspection?.title || 'Relatório de Inspeção';
   const shareDesc = `Relatório de inspeção — ${inspection?.client?.name || 'Cliente'} — Score: ${inspection?.score != null ? Math.round(inspection.score) + '%' : 'N/A'}`;
@@ -344,6 +352,17 @@ export default function InspectionReportPage() {
             </Button>
           </div>
         </div>
+
+        {/* Item 2: inspeção finalizada offline aguardando sincronização */}
+        {inspection && inspection.status === 'IN_PROGRESS' && (
+          <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 no-print">
+            <Loader2 className="h-4 w-4 animate-spin flex-shrink-0" />
+            <span>
+              <strong>Relatório pendente de sincronização.</strong> Sua inspeção foi finalizada offline —
+              quando o aparelho reconectar, as respostas sincronizam e o relatório é gerado automaticamente.
+            </span>
+          </div>
+        )}
 
         {/* Share modal */}
         <AnimatePresence>

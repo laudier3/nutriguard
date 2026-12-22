@@ -9,6 +9,7 @@
 //   armazenam nem reenviam tokens/senhas/dados privados do usuário.
 
 const CACHE = 'nutriguards-v4';
+const DATA_CACHE = 'nutriguards-data-v1';
 const OFFLINE_URL = '/offline';
 
 // ── Mensagens da página ────────────────────────────────────────────────
@@ -133,6 +134,35 @@ self.addEventListener('fetch', (event) => {
         return cached || caches.match(OFFLINE_URL);
       }),
     );
+    return;
+  }
+
+  // ── Dados de campo (item 2 dos diferenciais) ──────────────────────────
+  // GETs da API: network-first com fallback para o cache local DO APARELHO.
+  // Os dados ficam guardados somente neste dispositivo (IndexedDB/Cache API
+  // locais) — clientes, checklists e inspeções continuam disponíveis sem
+  // internet dentro da cozinha. Nada é armazenado em servidor alheio.
+  if (url.pathname.startsWith('/api/') && request.method === 'GET') {
+    // Exclui rotas de autenticação (nunca cacheia tokens/sessões)
+    if (url.pathname.includes('/auth/')) return;
+    event.respondWith(
+      caches.open(DATA_CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          return new Response(JSON.stringify({ offline: true, message: 'Sem conexão' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }),
+    );
   }
 });
 
@@ -158,8 +188,19 @@ function revalidateShell() {
 
 // ── Background Sync ─────────────────────────────────────────────────────
 // Disparado pelo navegador quando a conectividade volta (SyncManager).
-// A página registra com registerBackgroundSync('nutriguards-revalidate').
+// A página registra com registerBackgroundSync('nutriguards-revalidate')
+// ou 'nutriguards-sync' (fila de respostas offline).
 self.addEventListener('sync', (event) => {
+  if (event.tag === 'nutriguards-sync') {
+    // Avisa a página aberta para esvaziar a fila offline (IndexedDB)
+    event.waitUntil(
+      self.clients
+        .matchAll({ type: 'window' })
+        .then((clients) => clients.forEach((client) => client.postMessage({ type: 'SYNC_REQUESTED', tag: event.tag })))
+        .catch(() => {}),
+    );
+    return;
+  }
   if (event.tag !== 'nutriguards-revalidate') return;
   event.waitUntil(
     revalidateShell()
