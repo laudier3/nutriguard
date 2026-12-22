@@ -202,6 +202,30 @@ export class ClientsService {
     });
   }
 
+  /** Tarefas de adequação (planos de ação) de todas as inspeções do cliente. */
+  async getActionPlans(clientId: string, companyId: string) {
+    await this.findById(clientId, companyId);
+    const plans = await this.prisma.actionPlan.findMany({
+      where: {
+        inspection: { clientId, companyId },
+      },
+      include: {
+        inspection: { select: { id: true, title: true, completedAt: true } },
+      },
+      orderBy: { deadline: 'asc' },
+    });
+    return plans.map((plan) => ({
+      id: plan.id,
+      description: plan.description,
+      status: plan.status,
+      deadline: plan.deadline,
+      responsibleName: plan.responsibleName,
+      inspectionId: plan.inspection.id,
+      inspectionTitle: plan.inspection.title,
+      inspectionDate: plan.inspection.completedAt,
+    }));
+  }
+
   // ===================================================================
   // CONTACTS
   // ===================================================================

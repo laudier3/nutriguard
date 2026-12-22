@@ -91,6 +91,17 @@ export class ClientsController {
     return this.clientsService.getHistory(id, companyId);
   }
 
+  // Item 4 dos diferenciais: tarefas de adequação do cliente
+  @Get(':id/action-plans')
+  @CanRead('clients')
+  @ApiOperation({ summary: 'Tarefas de adequação (planos de ação) do cliente' })
+  async getActionPlans(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+  ) {
+    return this.clientsService.getActionPlans(id, companyId);
+  }
+
   // ===================================================================
   // CONTACTS
   // ===================================================================

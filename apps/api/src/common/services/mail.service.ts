@@ -112,6 +112,25 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Lembrete de tarefa de adequação (plano de ação) — item 4
+  // ---------------------------------------------------------------
+  async sendActionPlanReminder(params: BaseParams & { clientName: string; description: string; deadlineLabel: string; inspectionUrl: string }): Promise<{ sent: boolean }> {
+    const { to, name, clientName, description, deadlineLabel, inspectionUrl } = params;
+    const safeName = this.escapeHtml(name || 'usuária');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">A tarefa de adequação abaixo do cliente <strong>${this.escapeHtml(clientName)}</strong> vence em <strong>${this.escapeHtml(deadlineLabel)}</strong>:</p>
+      <p style="margin:0 0 24px;padding:12px;background:#fafafa;border-left:4px solid ${BRAND.primary};border-radius:8px">${this.escapeHtml(description)}</p>
+      ${this.button(inspectionUrl, 'Abrir a inspeção')}`;
+    return this.send(
+      to,
+      `Tarefa de adequação vence em breve: ${description.slice(0, 60)}`,
+      this.layout('Tarefa de adequação vence em breve', content),
+      `Lembrete de tarefa para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
   // Trial de 14 dias — dia 7 (metade do teste)
   // ---------------------------------------------------------------
   async sendTrialDay7(params: BaseParams & { dashboardUrl: string; daysLeft: number }): Promise<{ sent: boolean }> {

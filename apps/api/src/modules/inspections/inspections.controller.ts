@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InspectionsService } from './inspections.service';
+import { ActionPlanSuggestionsService } from './action-plan-suggestions.service';
 import {
   CreateInspectionDto, SubmitAnswersDto,
   CreateNonConformityDto, UpdateNonConformityDto,
@@ -20,7 +21,10 @@ import { CanRead, CanCreate, CanUpdate, CanDelete, RequirePlanFeature } from '..
 @Controller('inspections')
 @UseGuards(JwtAuthGuard, PermissionsGuard, PlanLimitGuard)
 export class InspectionsController {
-  constructor(private readonly inspectionsService: InspectionsService) {}
+  constructor(
+    private readonly inspectionsService: InspectionsService,
+    private readonly suggestions: ActionPlanSuggestionsService,
+  ) {}
 
   @Get('stats')
   @CanRead('inspections')
@@ -146,6 +150,28 @@ export class InspectionsController {
     @Param('id') id: string, @CurrentCompanyId() companyId: string, @Body() dto: CreateActionPlanDto,
   ) {
     return this.inspectionsService.addActionPlan(id, companyId, dto);
+  }
+
+  // Item 4 dos diferenciais: sugestões automáticas + aceite em 1 clique
+  @Get(':id/action-plan-suggestions')
+  @CanRead('inspections')
+  @ApiOperation({ summary: 'Sugestões automáticas de plano de ação para as não conformidades' })
+  async actionPlanSuggestions(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+  ) {
+    return this.suggestions.suggestForInspection(id, companyId);
+  }
+
+  @Post(':id/action-plans/accept-suggestions')
+  @CanUpdate('inspections')
+  @ApiOperation({ summary: 'Aceita as sugestões (com edições opcionais) e cria os planos de ação' })
+  async acceptSuggestions(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+    @Body() body: { plans: Array<{ nonConformityId: string; description?: string; responsibleName?: string; deadline?: string }> },
+  ) {
+    return this.suggestions.acceptSuggestions(id, companyId, body.plans ?? []);
   }
 
   @Patch(':id/action-plans/:apId')

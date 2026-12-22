@@ -107,7 +107,39 @@ export class InspectionsService {
       answerMap[answer.questionId] = answer;
     }
 
-    return { ...inspection, answerMap };
+    // Item 4 dos diferenciais: não conformidades de inspeções ANTERIORES
+    // do mesmo cliente (reincidência destacada na próxima inspeção)
+    let previousNonConformities: any[] = [];
+    if (inspection.clientId) {
+      const previous = await this.prisma.inspection.findMany({
+        where: { clientId: inspection.clientId, companyId: inspection.companyId, id: { not: id } },
+        orderBy: { completedAt: 'desc' },
+        take: 3,
+        select: {
+          id: true,
+          title: true,
+          completedAt: true,
+          nonConformities: {
+            select: {
+              id: true,
+              description: true,
+              status: true,
+              actionPlans: { select: { status: true, deadline: true } },
+            },
+          },
+        },
+      });
+      previousNonConformities = previous
+        .filter((p) => p.nonConformities.length > 0)
+        .map((p) => ({
+          inspectionId: p.id,
+          inspectionTitle: p.title,
+          completedAt: p.completedAt,
+          nonConformities: p.nonConformities,
+        }));
+    }
+
+    return { ...inspection, answerMap, previousNonConformities };
   }
 
   async create(companyId: string, inspectorId: string, dto: CreateInspectionDto) {

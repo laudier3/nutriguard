@@ -29,6 +29,8 @@ export const clientsApi = {
   getHistory: (id: string, params?: any) =>
     api.get(`/clients/${id}/history`, { params }),
 
+  getActionPlans: (id: string) => api.get(`/clients/${id}/action-plans`),
+
   addContact: (id: string, data: any) =>
     api.post(`/clients/${id}/contacts`, data),
 
@@ -129,6 +131,9 @@ export const eventsApi = {
 // Inspections
 // ---------------------------------------------------------------------------
 export const inspectionsApi = {
+  getActionPlanSuggestions: (id: string) => api.get(`/inspections/${id}/action-plan-suggestions`),
+  acceptActionPlanSuggestions: (id: string, data: any) =>
+    api.post(`/inspections/${id}/action-plans/accept-suggestions`, data),
   getAll: (params?: any) => api.get('/inspections', { params }),
 
   calendar: (params?: { from: string; to: string }) => api.get('/inspections/calendar', { params }),

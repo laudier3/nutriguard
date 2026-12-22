@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft, Building2, Phone, Mail, MapPin, Hash,
+  ArrowLeft, Building2, Phone, Mail, MapPin, Hash, ListChecks,
   Edit, Trash2, SearchCheck, FileText, FileSignature,
   Plus, Users, CalendarDays, Clock, Download,
   ExternalLink, Paperclip, User, Upload, Image, Video,
@@ -23,6 +23,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   useClient,
   useClientHistory,
+  useClientActionPlans,
   useClientFiles,
   useDeleteClient,
   useDeleteContact,
@@ -57,6 +58,7 @@ export default function ClientDetailPage() {
 
   const { data: client, isLoading, error, refetch } = useClient(id);
   const { data: history } = useClientHistory(id);
+  const { data: actionPlans } = useClientActionPlans(id);
   const { data: files } = useClientFiles(id);
   const deleteClient = useDeleteClient();
   const deleteContact = useDeleteContact(id);
@@ -335,6 +337,10 @@ export default function ClientDetailPage() {
               <TabsTrigger value="checklists" className="flex-1">
                 <ClipboardCheck className="h-4 w-4 mr-2" />
                 Checklists ({linkedChecklists.length})
+              </TabsTrigger>
+              <TabsTrigger value="tasks" className="flex-1">
+                <ListChecks className="h-4 w-4 mr-2" />
+                Tarefas ({actionPlans?.length ?? 0})
               </TabsTrigger>
             </TabsList>
 
@@ -776,6 +782,50 @@ export default function ClientDetailPage() {
                         </div>
                       )})}
                     </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Tarefas de adequação — item 4 dos diferenciais */}
+            <TabsContent value="tasks" className="mt-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <ListChecks className="h-4 w-4 text-primary" /> Tarefas de adequação
+                  </CardTitle>
+                  <CardDescription>
+                    Planos de ação gerados a partir das não conformidades deste cliente — com prazo e status.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {(!actionPlans || actionPlans.length === 0) ? (
+                    <p className="text-sm text-muted-foreground py-4 text-center">
+                      Nenhuma tarefa ainda. Conclua uma inspeção com não conformidades e aceite o plano de ação sugerido.
+                    </p>
+                  ) : (
+                    actionPlans.map((task: any) => {
+                      const statusMap: Record<string, { label: string; variant: any }> = {
+                        PENDING: { label: 'Pendente', variant: 'warning' },
+                        IN_PROGRESS: { label: 'Em andamento', variant: 'default' },
+                        COMPLETED: { label: 'Concluída', variant: 'success' },
+                        OVERDUE: { label: 'Atrasada', variant: 'destructive' },
+                      };
+                      const st = statusMap[task.status] ?? { label: task.status, variant: 'secondary' };
+                      return (
+                        <div key={task.id} className="flex items-start gap-3 p-3 rounded-lg bg-muted/30">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-foreground">{task.description}</p>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              {task.responsibleName ? `Responsável: ${task.responsibleName} · ` : ''}
+                              Prazo: {task.deadline ? new Date(task.deadline).toLocaleDateString('pt-BR') : '—'}
+                              {task.inspectionTitle ? ` · ${task.inspectionTitle}` : ''}
+                            </p>
+                          </div>
+                          <Badge variant={st.variant} className="flex-shrink-0">{st.label}</Badge>
+                        </div>
+                      );
+                    })
                   )}
                 </CardContent>
               </Card>

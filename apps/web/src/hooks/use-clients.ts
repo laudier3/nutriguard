@@ -104,6 +104,17 @@ export function useClientHistory(id: string) {
   });
 }
 
+export function useClientActionPlans(id: string) {
+  return useQuery({
+    queryKey: ['clients', id, 'action-plans'],
+    queryFn: async () => {
+      const { data } = await clientsApi.getActionPlans(id);
+      return data;
+    },
+    enabled: !!id,
+  });
+}
+
 export function useClientFiles(id: string) {
   return useQuery({
     queryKey: ['clients', id, 'files'],

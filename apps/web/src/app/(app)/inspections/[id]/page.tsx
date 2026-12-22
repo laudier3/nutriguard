@@ -7,6 +7,7 @@ import {
   ArrowLeft, Play, Edit, Trash2, Clock,
   MapPin, Building2, User, AlertTriangle,
   CalendarDays, Save, Eye, FileText, Bot,
+  History, CheckCircle2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +15,7 @@ import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ActionPlanSuggestions } from '@/components/inspections/action-plan-suggestions';
 import { ErrorState } from '@/components/ui/error-state';
 import { cn, formatDate } from '@/lib/utils';
 import { useInspection, useUpdateInspection, useDeleteInspection, useStartInspection } from '@/hooks/use-inspections';
@@ -308,6 +310,63 @@ export default function InspectionDetailPage() {
                 <Badge variant={nc.status === 'COMPLETED' ? 'success' : 'warning'} className="flex-shrink-0">
                   {nc.status === 'COMPLETED' ? 'Resolvida' : 'Pendente'}
                 </Badge>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Item 4: plano de ação automático sugerido (inspeção concluída) */}
+      {insp?.status === 'COMPLETED' && (
+        <ActionPlanSuggestions
+          inspectionId={insp.id}
+          onAccepted={() => refetch()}
+        />
+      )}
+
+      {/* Item 4: reincidência — NCs de inspeções anteriores do cliente */}
+      {insp?.previousNonConformities?.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <History className="h-4 w-4 text-muted-foreground" /> Não conformidades anteriores deste cliente
+            </CardTitle>
+            <CardDescription>
+              Verifique se os itens abaixo foram corrigidos — itens repetidos nesta inspeção aparecem marcados como reincidentes.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {insp.previousNonConformities.map((prev: any) => (
+              <div key={prev.inspectionId} className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">
+                  {prev.inspectionTitle} · {prev.completedAt ? new Date(prev.completedAt).toLocaleDateString('pt-BR') : '—'}
+                </p>
+                {prev.nonConformities.map((nc: any) => {
+                  const recurrent = nonConformities.some(
+                    (current: any) =>
+                      current.description &&
+                      nc.description &&
+                      current.description.toLowerCase().includes(nc.description.toLowerCase().slice(0, 40)),
+                  );
+                  const resolved = nc.actionPlans?.some((ap: any) => ap.status === 'COMPLETED');
+                  return (
+                    <div key={nc.id} className="flex items-start gap-2 text-sm rounded-lg bg-muted/30 px-3 py-2">
+                      {recurrent ? (
+                        <AlertTriangle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
+                      ) : resolved ? (
+                        <CheckCircle2 className="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
+                      ) : (
+                        <Clock className="h-4 w-4 text-amber-500 mt-0.5 flex-shrink-0" />
+                      )}
+                      <span className={cn('flex-1', recurrent ? 'text-destructive font-medium' : 'text-foreground')}>
+                        {nc.description}
+                      </span>
+                      {recurrent && (
+                        <Badge variant="destructive" className="flex-shrink-0 text-[10px]">Reincidente</Badge>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </CardContent>
