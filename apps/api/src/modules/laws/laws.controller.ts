@@ -52,11 +52,17 @@ export class LawsController {
     return this.laws.meta();
   }
 
+
+
   @Get(':id')
   @ApiOperation({ summary: 'Detalhe de uma norma (inclui sucessora/sucedidas)' })
   async findById(@Param('id') id: string) {
     return this.laws.findById(id);
   }
+
+  // ===================================================================
+  // ADMINISTRAÇÃO (atualização periódica da biblioteca — SUPER_ADMIN)
+  // ===================================================================
 
   // ===================================================================
   // ADMINISTRAÇÃO (atualização periódica da biblioteca — SUPER_ADMIN)
