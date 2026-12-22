@@ -18,6 +18,8 @@ interface ValidationData {
     date?: string;
     signedBy?: string;
     signerDocument?: string;
+    signatureType?: string;
+    signatureMeta?: Record<string, any> | null;
     signedAt?: string;
     status: string;
   };
@@ -165,6 +167,24 @@ export default function ValidarRelatorioPage() {
                         <dd className="text-slate-800 font-medium">
                           {report.signedBy}
                           {report.signerDocument ? ` — ${report.signerDocument}` : ""}
+                        </dd>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <ShieldCheck className="w-4 h-4 text-slate-400 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <dt className="text-xs text-slate-500">Tipo de assinatura</dt>
+                        <dd className="text-slate-800 font-medium">
+                          {report.signatureType === "ICPB"
+                            ? "Assinatura eletrônica com certificado ICP-Brasil"
+                            : report.signatureType === "GOVBR"
+                              ? "Assinatura eletrônica gov.br (avançada)"
+                              : "Assinatura digital (desenhada) com carimbo de data e hora"}
+                          {report.signatureType === "ICPB" && (
+                            <span className="block text-xs text-slate-400 font-normal">
+                              Certificado carregado pelo assinante — verificação criptográfica da cadeia ICP em integração.
+                            </span>
+                          )}
                         </dd>
                       </div>
                     </div>

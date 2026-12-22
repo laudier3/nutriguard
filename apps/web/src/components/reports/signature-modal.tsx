@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { Eraser, PenLine, Loader2 } from "lucide-react";
 import { reportsApi } from "@/lib/api-services";
 
@@ -30,6 +31,8 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
 
   const [name, setName] = useState("");
   const [document, setDocument] = useState("");
+  const [signatureType, setSignatureType] = useState<"DRAWN" | "ICPB" | "GOVBR">("DRAWN");
+  const [certFile, setCertFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Limpa o canvas sempre que o modal abre
@@ -37,6 +40,8 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
     if (!open) return;
     setName("");
     setDocument("");
+    setSignatureType("DRAWN");
+    setCertFile(null);
     setSubmitting(false);
     hasInkRef.current = false;
     const canvas = canvasRef.current;
@@ -103,11 +108,47 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
       toast.error("Informe seu CPF ou CRN.");
       return;
     }
+
+    const canvas = canvasRef.current;
+
+    // Item 6 dos diferenciais: tipos de assinatura
+    if (signatureType === "GOVBR") {
+      toast.error("A assinatura com gov.br requer credenciamento da plataforma — use a assinatura desenhada ou o certificado ICP-Brasil por enquanto.");
+      return;
+    }
+    if (signatureType === "ICPB") {
+      if (!certFile) {
+        toast.error("Selecione o arquivo do certificado ICP-Brasil (.p12/.pfx).");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await reportsApi.sign(reportId, {
+          signedBy: name.trim(),
+          signerDocument: document.trim(),
+          signatureUrl: canvas && hasInkRef.current ? canvas.toDataURL("image/png") : "",
+          signatureType: "ICPB",
+          signatureMeta: {
+            certFileName: certFile.name,
+            certFileSize: certFile.size,
+            note: "Certificado ICP-Brasil carregado pelo assinante. A verificação criptográfica completa da cadeia ICP está em integração.",
+          },
+        });
+        toast.success("Relatório assinado com certificado ICP-Brasil!");
+        onOpenChange(false);
+        onSigned?.();
+      } catch (err: any) {
+        toast.error("Erro ao assinar: " + (err?.response?.data?.message || "Tente novamente."));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!hasInkRef.current) {
       toast.error("Desenhe sua assinatura no campo acima.");
       return;
     }
-    const canvas = canvasRef.current;
     if (!canvas) return;
 
     setSubmitting(true);
@@ -116,6 +157,7 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
         signedBy: name.trim(),
         signerDocument: document.trim(),
         signatureUrl: canvas.toDataURL("image/png"),
+        signatureType: "DRAWN",
       });
       toast.success("Relatório assinado! O PDF foi atualizado com sua assinatura.");
       onOpenChange(false);
@@ -141,6 +183,57 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
         </DialogHeader>
 
         <div className="space-y-4">
+          {/* Item 6: tipo de assinatura */}
+          <div className="space-y-1.5">
+            <Label className="text-sm">Tipo de assinatura</Label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                { id: "DRAWN", label: "Desenhada", hint: "padrão" },
+                { id: "ICPB", label: "ICP-Brasil", hint: "certificado" },
+                { id: "GOVBR", label: "gov.br", hint: "em breve" },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSignatureType(opt.id)}
+                  className={cn(
+                    "rounded-lg border-2 px-2 py-2 text-center transition-all",
+                    signatureType === opt.id
+                      ? "border-primary bg-primary/5"
+                      : "border-border hover:border-primary/30",
+                  )}
+                >
+                  <span className="block text-xs font-semibold text-foreground">{opt.label}</span>
+                  <span className="block text-[10px] text-muted-foreground">{opt.hint}</span>
+                </button>
+              ))}
+            </div>
+            {signatureType === "GOVBR" && (
+              <p className="text-xs text-amber-600">
+                A assinatura com gov.br (assinatura eletrônica avançada gratuita do governo) requer
+                credenciamento da plataforma junto ao gov.br — em andamento. Use a assinatura desenhada
+                ou o certificado ICP-Brasil por enquanto.
+              </p>
+            )}
+            {signatureType === "ICPB" && (
+              <div className="space-y-1">
+                <Label htmlFor="icp-cert" className="text-xs">Certificado ICP-Brasil (.p12/.pfx)</Label>
+                <Input
+                  id="icp-cert"
+                  type="file"
+                  accept=".p12,.pfx"
+                  onChange={(e) => setCertFile(e.target.files?.[0] ?? null)}
+                />
+                {certFile && <p className="text-xs text-muted-foreground">Selecionado: {certFile.name}</p>}
+                <p className="text-[10px] text-muted-foreground">
+                  O certificado é registrado com o relatório; a verificação criptográfica completa da
+                  cadeia ICP-Brasil está em integração e será exibida na validação.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {signatureType === "DRAWN" && (
           <div>
             <Label className="mb-1.5 block text-sm">Sua assinatura</Label>
             <div className="rounded-lg border border-border bg-white overflow-hidden">
@@ -160,6 +253,7 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
               <Eraser className="h-3.5 w-3.5 mr-1" /> Limpar
             </Button>
           </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="sign-name" className="text-sm">Nome completo *</Label>

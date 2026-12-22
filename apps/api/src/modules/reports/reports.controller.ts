@@ -82,9 +82,18 @@ export class ReportsController {
   async sign(
     @Param('id') id: string,
     @CurrentCompanyId() companyId: string,
-    @Body() body: { signatureUrl: string; signedBy: string; signerDocument?: string },
+    @Body() body: {
+      signatureUrl: string;
+      signedBy: string;
+      signerDocument?: string;
+      signatureType?: string;
+      signatureMeta?: Record<string, any>;
+    },
   ) {
-    return this.reportsService.sign(id, companyId, body.signatureUrl, body.signedBy, body.signerDocument);
+    return this.reportsService.sign(
+      id, companyId, body.signatureUrl, body.signedBy,
+      body.signerDocument, body.signatureType, body.signatureMeta,
+    );
   }
 
   @Post(':id/share')

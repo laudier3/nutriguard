@@ -937,6 +937,12 @@ model Report {
   signerDocument String? // CPF/CRN informado na assinatura digital
   signedAt       DateTime?
   signatureUrl   String?
+  /// Tipo de assinatura (item 6 dos diferenciais):
+  /// DRAWN (desenhada — padrão), ICPB (certificado ICP-Brasil via upload),
+  /// GOVBR (gov.br — requer credenciamento; ainda não disponível)
+  signatureType  String   @default("DRAWN")
+  /// Metadados da assinatura (ex.: certificado ICP-Brasil carregado)
+  signatureMeta  Json?
 
   status ReportStatus @default(DRAFT)
 

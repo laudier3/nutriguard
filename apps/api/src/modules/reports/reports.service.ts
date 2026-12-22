@@ -585,6 +585,8 @@ export class ReportsService {
     signatureUrl: string,
     signedBy: string,
     signerDocument?: string,
+    signatureType?: string,
+    signatureMeta?: Record<string, any>,
   ) {
     await this.findById(id, companyId);
 
@@ -599,6 +601,10 @@ export class ReportsService {
         signedBy,
         signerDocument: signerDocument || null,
         signatureUrl,
+        signatureType: signatureType && ['DRAWN', 'ICPB', 'GOVBR'].includes(signatureType)
+          ? signatureType
+          : 'DRAWN',
+        signatureMeta: signatureMeta ?? undefined,
         signedAt: new Date(),
         status: 'SIGNED',
       },
@@ -652,6 +658,8 @@ export class ReportsService {
         status: true,
         signedBy: true,
         signerDocument: true,
+        signatureType: true,
+        signatureMeta: true,
         signedAt: true,
         qrCodeUrl: true,
         createdAt: true,
@@ -689,6 +697,8 @@ export class ReportsService {
         date: report.inspection?.completedAt || report.createdAt,
         signedBy: report.signedBy,
         signerDocument: report.signerDocument,
+        signatureType: report.signatureType,
+        signatureMeta: report.signatureMeta,
         signedAt: report.signedAt,
         status: report.status,
       },
