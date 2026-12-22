@@ -22,7 +22,7 @@ export class CompaniesService {
 
   /**
    * Cria uma nova empresa sob a conta do usuário.
-   * Trial de 7 dias SEM cartão ativado automaticamente (todas as abas).
+   * Trial de 14 dias SEM cartão ativado automaticamente (todas as abas).
    */
   async createCompany(userId: string, dto: CreateCompanyDto) {
     const company = await this.prisma.company.create({
@@ -30,7 +30,7 @@ export class CompaniesService {
         name: dto.name,
         slug: generateSlug(dto.name),
         status: 'TRIALING',
-        trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+        trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14 days
         ownerId: userId,
       },
     });

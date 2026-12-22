@@ -102,7 +102,7 @@ export class JwtAuthGuard {
 
       // Refresh plan info from DB (plan may have changed since token was issued).
       // Sem assinatura com plano NÃO há modo de teste — fallback Free abaixo
-      // (o teste de 7 dias da empresa sem assinatura não libera abas).
+      // (o teste de 14 dias da empresa sem assinatura não libera abas).
       if (user.isPlayReviewer) {
         // Conta de revisão do Google Play Console: acesso completo SEM
         // assinatura/pagamento (exceção exclusiva desta conta).

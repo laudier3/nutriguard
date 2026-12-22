@@ -1557,10 +1557,13 @@ model Subscription {
   currentPeriodEnd   DateTime?
   trialEndsAt        DateTime?
 
-  // Trial sem cartão (7 dias liberados no cadastro): lembretes por e-mail
-  // disparados uma única vez por assinatura (dia 3 e dia 6).
+  // Trial sem cartão (14 dias liberados no cadastro): lembretes por e-mail
+  // disparados uma única vez por assinatura (dia 7, 3 dias antes e último
+  // dia). Os campos dia3/dia6 são legados do trial de 7 dias.
   trialDay3EmailAt DateTime?
   trialDay6EmailAt DateTime?
+  trialDay7EmailAt DateTime?
+  trialLastDayEmailAt DateTime?
 
   // Cancellation
   cancelAtPeriodEnd  Boolean   @default(false)

@@ -158,7 +158,7 @@ function RegisterForm() {
             <ChefHat className="w-8 h-8 text-white" />
           </motion.div>
           <h1 className="text-2xl font-bold text-white">Criar Conta</h1>
-          <p className="text-sm text-white/60 mt-1">Comece seu teste gratuito de 7 dias</p>
+          <p className="text-sm text-white/60 mt-1">Comece seu teste gratuito de 14 dias</p>
         </div>
 
         <Card className="glass-strong border-white/10 shadow-2xl">

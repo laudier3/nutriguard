@@ -13,7 +13,7 @@ import {
   Building2, Store, UtensilsCrossed, Hammer,
   Truck, BadgeCheck,
   CalendarCheck, Download, QrCode, Wifi,
-  HelpCircle, ChevronDown, ChevronUp,
+  HelpCircle, ChevronDown, ChevronUp, AlertTriangle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -175,7 +175,7 @@ const plans: LandingPlan[] = [
       { text: 'Contratos digitais', included: false },
     ],
     highlighted: true,
-    cta: 'Testar 7 Dias Grátis',
+    cta: 'Testar 14 Dias Grátis',
     slug: 'pro',
   },
   {
@@ -196,7 +196,7 @@ const plans: LandingPlan[] = [
       { text: 'Treinamentos e cursos', included: true },
     ],
     highlighted: false,
-    cta: 'Testar 7 Dias Grátis',
+    cta: 'Testar 14 Dias Grátis',
     slug: 'business',
   },
   {
@@ -226,7 +226,7 @@ const plans: LandingPlan[] = [
 const faqs = [
   {
     q: 'Preciso de cartão de crédito para testar?',
-    a: 'Não! O teste grátis de 7 dias não requer cartão de crédito. Você se cadastra, explora todos os recursos do plano PRO e só decide depois se quer continuar.',
+    a: 'Não! O teste grátis de 14 dias não requer cartão de crédito. Você se cadastra, explora todos os recursos do plano PRO e só decide depois se quer continuar.',
   },
   {
     q: 'Como funciona o plano anual?',
@@ -290,6 +290,7 @@ export default function LandingPage() {
             <div className="hidden md:flex items-center gap-6">
               <a href="#features" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Funcionalidades</a>
               <a href="#segments" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Segmentos</a>
+              <a href="#diferenciais" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Diferenciais</a>
               <a href="#plans" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Planos</a>
               <a href="#faq" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Dúvidas</a>
               {isAuthenticated && user ? (
@@ -333,6 +334,7 @@ export default function LandingPage() {
             >
               <a href="#features" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Funcionalidades</a>
               <a href="#segments" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Segmentos</a>
+              <a href="#diferenciais" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Diferenciais</a>
               <a href="#plans" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Planos</a>
               <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-muted-foreground hover:text-foreground py-2">Dúvidas</a>
               <div className="flex items-center gap-3 pt-2">
@@ -409,7 +411,7 @@ export default function LandingPage() {
           >
             <Link href="/register">
               <Button variant="gradient" size="xl" className="text-base px-8 py-6 rounded-xl shadow-xl shadow-primary/25">
-                Começar Teste Grátis — 7 Dias
+                Começar Teste Grátis — 14 Dias
                 <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </Link>
@@ -606,6 +608,198 @@ export default function LandingPage() {
               </motion.div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* ════════════════════════════════════════════════════════════════════
+          DIFERENCIAIS (item 7: os 4 diferenciais com demonstração visual)
+          ════════════════════════════════════════════════════════════════════ */}
+      <section id="diferenciais" className="py-24">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-border bg-card text-sm text-muted-foreground mb-4">
+              <Sparkles className="h-4 w-4 text-primary" />
+              Por que o NutriGuards é diferente
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
+              4 diferenciais que nenhuma planilha entrega
+            </h2>
+            <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
+              A partir de R$ 59/mês, com 14 dias grátis — sem cartão de crédito.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto">
+            {/* 1. Relatório assinado com QR */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="rounded-2xl border border-border bg-card p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center justify-center w-11 h-11 rounded-xl gradient-brand text-white">
+                  <QrCode className="h-5 w-5" />
+                </div>
+                <h3 className="text-lg font-bold text-foreground">Relatório assinado com QR de validação pública</h3>
+              </div>
+              <p className="text-sm text-muted-foreground mb-5">
+                Assine desenhando na tela (nome + CPF/CRN + carimbo de data e hora). O PDF sai com um QR Code:
+                qualquer pessoa escaneia com o celular e confirma a autenticidade na página pública, sem instalar nada.
+              </p>
+              <div className="rounded-xl border border-border bg-muted/40 p-4 flex items-center gap-4">
+                <div className="w-24 h-24 rounded-lg bg-white border border-border p-2 flex-shrink-0">
+                  {/* Demonstração visual do QR — não é escaneável, é ilustrativo */}
+                  <div className="w-full h-full grid grid-cols-6 grid-rows-6 gap-[2px]">
+                    {Array.from({ length: 36 }).map((_, i) => {
+                      const dark = [0, 1, 2, 3, 4, 5, 6, 12, 18, 24, 30, 31, 32, 33, 34, 35, 11, 23, 14, 21].includes(i);
+                      return <div key={i} className={dark ? 'bg-slate-800 rounded-[1px]' : 'bg-transparent'} />;
+                    })}
+                  </div>
+                </div>
+                <div className="text-xs text-muted-foreground space-y-1">
+                  <p className="text-emerald-700 font-semibold flex items-center gap-1">
+                    <BadgeCheck className="h-4 w-4" /> Documento válido
+                  </p>
+                  <p>Estabelecimento, data, inspetor</p>
+                  <p>e código de verificação — em segundos.</p>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* 2. Alerta de mudança de legislação */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: 0.1 }}
+              className="rounded-2xl border border-border bg-card p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-amber-500/10 text-amber-600">
+                  <Bell className="h-5 w-5" />
+                </div>
+                <h3 className="text-lg font-bold text-foreground">Alerta de mudança de legislação com clientes afetados</h3>
+              </div>
+              <p className="text-sm text-muted-foreground mb-5">
+                Quando uma norma muda ou é revogada, o NutriGuards avisa e mostra <strong>quais dos seus clientes
+                são afetados</strong> — pelo segmento, pelo estado e pelos checklists que você usa. Em 2 cliques,
+                vira uma tarefa de adequação com prazo na data de vigência.
+              </p>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs space-y-2">
+                <p className="font-semibold text-amber-800 flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5" /> Exemplo real: Portaria CVS 3/2026 (SP)
+                </p>
+                <p className="text-amber-800">Substitui a CVS 5/2013 a partir de <strong>01/02/2027</strong>.</p>
+                <p className="text-amber-700">Clientes afetados: 3 · <span className="underline">Ver clientes</span> · <span className="underline">Criar tarefa de adequação</span></p>
+              </div>
+            </motion.div>
+
+            {/* 3. Inspeção offline */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: 0.2 }}
+              className="rounded-2xl border border-border bg-card p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600">
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <h3 className="text-lg font-bold text-foreground">Inspeção offline no celular</h3>
+              </div>
+              <p className="text-sm text-muted-foreground mb-5">
+                Instale o NutriGuards como app (PWA) e trabalhe dentro da cozinha ou da câmara fria, sem internet.
+                Responda os itens, escreva observações e tire fotos — ao voltar o sinal, tudo sincroniza sozinho,
+                sem perder nenhuma resposta.
+              </p>
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs space-y-2">
+                <p className="font-semibold text-blue-800 flex items-center gap-1.5">
+                  <Wifi className="h-3.5 w-3.5" /> Modo avião ativado
+                </p>
+                <p className="text-blue-800">"Você está offline — as respostas estão salvas neste aparelho"</p>
+                <p className="text-blue-700">Ao reconectar: <strong>Tudo sincronizado ✓</strong></p>
+              </div>
+            </motion.div>
+
+            {/* 4. Preço + teste */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: 0.3 }}
+              className="rounded-2xl border border-border bg-card p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600">
+                  <CreditCard className="h-5 w-5" />
+                </div>
+                <h3 className="text-lg font-bold text-foreground">Tudo isso a partir de R$ 59/mês</h3>
+              </div>
+              <p className="text-sm text-muted-foreground mb-5">
+                Checklists RDC 216/275/429 prontos, 28 modelos de planilhas, biblioteca de legislação, rotulagem,
+                CRM e muito mais — com <strong>14 dias grátis, sem cartão</strong>, e todas as abas liberadas
+                desde o primeiro dia.
+              </p>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs space-y-2">
+                <p className="font-semibold text-emerald-800">14 dias grátis · sem cartão de crédito</p>
+                <p className="text-emerald-700">START R$ 59 · PRO R$ 129 · BUSINESS R$ 249 · ENTERPRISE a partir de R$ 499</p>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </section>
+
+      {/* ════════════════════════════════════════════════════════════════════
+          COMPARE (item 7: comparativo honesto, sem citar concorrentes)
+          ════════════════════════════════════════════════════════════════════ */}
+      <section id="compare" className="py-24 bg-muted/30">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-12">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground">Compare com o que você usa hoje</h2>
+            <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
+              Comparação honesta entre as ferramentas comuns do dia a dia e o NutriGuards.
+            </p>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="text-left p-4 font-semibold text-foreground w-1/4">Recurso</th>
+                  <th className="text-left p-4 font-medium text-muted-foreground">Planilha / papel</th>
+                  <th className="text-left p-4 font-medium text-muted-foreground">Sistema genérico de checklist</th>
+                  <th className="text-left p-4 font-semibold text-primary bg-primary/5">NutriGuards</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border text-muted-foreground">
+                {[
+                  ['Checklists RDC 216/275/429 prontos', 'Você monta à mão', 'Modelos genéricos', 'Prontos na sua conta, com base legal por item'],
+                  ['Relatório assinado com QR', '—', 'PDF simples', 'Assinatura digital + QR de validação pública'],
+                  ['Alerta de mudança de legislação', '—', '—', 'Avisa você e mostra os clientes afetados'],
+                  ['Inspeção offline', '—', 'Às vezes', 'App (PWA) com sincronização automática'],
+                  ['Plano de ação automático', 'Você escreve tudo', 'Preenchimento manual', 'Sugerido por não conformidade, aceite em 1 clique'],
+                  ['Portal do cliente', '—', '—', 'Seu cliente acompanha relatórios, score e tarefas'],
+                  ['Preço de entrada', 'Grátis (mas é você quem faz tudo)', 'R$ 29,90–149/mês', 'R$ 59/mês · 14 dias grátis sem cartão'],
+                ].map(([label, papel, generico, nutri]) => (
+                  <tr key={label}>
+                    <td className="p-4 font-medium text-foreground">{label}</td>
+                    <td className="p-4">{papel}</td>
+                    <td className="p-4">{generico}</td>
+                    <td className="p-4 text-primary font-medium bg-primary/5">
+                      <span className="flex items-start gap-1.5">
+                        <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" /> {nutri}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted-foreground text-center mt-4">
+            Comparação conceitual entre categorias de ferramentas — sem citar concorrentes pelo nome e sem dados de terceiros.
+          </p>
         </div>
       </section>
 

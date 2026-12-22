@@ -1,13 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
-export const TRIAL_DAYS = 7;
+export const TRIAL_DAYS = 14;
 
 /**
- * Trial de 7 dias SEM cartão, ativado automaticamente na criação da conta
+ * Trial de 14 dias SEM cartão, ativado automaticamente na criação da conta
  * (ou da empresa): uma Subscription TRIALING aponta para o plano PRO e os
  * guards interpretam TRIALING como TRIAL_PLAN (todas as abas liberadas).
- * Ao fim dos 7 dias o TrialScheduler expira a assinatura → fallback Free.
+ * Ao fim dos 14 dias o TrialScheduler expira a assinatura → fallback Free.
  */
 @Injectable()
 export class TrialService {

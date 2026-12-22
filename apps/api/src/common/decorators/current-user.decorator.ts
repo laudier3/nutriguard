@@ -7,7 +7,7 @@ export interface PlanPayload {
   plan: string;
   features?: any;
   order?: number;
-  /** Trial sem cartão: fim do teste de 7 dias (alimenta o banner do front). */
+  /** Trial sem cartão: fim do teste de 14 dias (alimenta o banner do front). */
   trialEndsAt?: Date | null;
 }
 

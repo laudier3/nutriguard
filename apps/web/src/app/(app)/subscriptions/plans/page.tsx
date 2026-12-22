@@ -340,7 +340,7 @@ export default function PlansPage() {
 
       <div className="text-center">
         <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
-          <Shield className="h-4 w-4" /> Os planos incluem teste grátis de 7 dias. Cancele quando quiser.
+          <Shield className="h-4 w-4" /> Os planos incluem teste grátis de 14 dias. Cancele quando quiser.
         </p>
       </div>
 

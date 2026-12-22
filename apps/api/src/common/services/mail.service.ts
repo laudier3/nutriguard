@@ -112,7 +112,72 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
-  // Trial sem cartão — dia 3 ("já fez sua primeira inspeção?")
+  // Trial de 14 dias — dia 7 (metade do teste)
+  // ---------------------------------------------------------------
+  async sendTrialDay7(params: BaseParams & { dashboardUrl: string; daysLeft: number }): Promise<{ sent: boolean }> {
+    const { to, name, dashboardUrl, daysLeft } = params;
+    const safeName = this.escapeHtml(name || 'usuária');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Você está na <strong>metade do seu teste grátis de 14 dias</strong> da NutriGuards — faltam ${daysLeft} dias. 🚀</p>
+      <p style="margin:0 0 16px"><strong>Já fez sua primeira inspeção?</strong> Em poucos minutos você consegue:</p>
+      <ol style="margin:0 0 16px;padding-left:20px;color:${BRAND.text}">
+        <li style="margin-bottom:8px">cadastrar um cliente (ou usar o cliente de exemplo);</li>
+        <li style="margin-bottom:8px">aplicar o checklist <strong>RDC 216 já pronto</strong> (incluído na sua conta);</li>
+        <li style="margin-bottom:8px">baixar o <strong>relatório em PDF com assinatura e QR Code</strong> de validação.</li>
+      </ol>
+      ${this.button(dashboardUrl, 'Fazer minha primeira inspeção')}
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Se tiver qualquer dúvida, é só responder este e-mail.</p>`;
+    return this.send(
+      to,
+      'Teste grátis NutriGuards: já fez sua primeira inspeção?',
+      this.layout('Sua primeira inspeção', content),
+      `Trial dia 7 para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Trial de 14 dias — 3 dias antes do fim
+  // ---------------------------------------------------------------
+  async sendTrialThreeDaysLeft(params: BaseParams & { plansUrl: string; daysLeft: number }): Promise<{ sent: boolean }> {
+    const { to, name, plansUrl, daysLeft } = params;
+    const safeName = this.escapeHtml(name || 'usuária');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Seu <strong>teste grátis da NutriGuards termina em ${daysLeft} dia${daysLeft === 1 ? '' : 's'}</strong>. 🔔</p>
+      <p style="margin:0 0 16px">Você continuará com acesso de leitura aos seus dados, mas para continuar criando inspeções e relatórios, escolha um plano:</p>
+      ${this.button(plansUrl, 'Ver planos e assinar')}
+      <p style="margin:0 0 16px;font-size:13px;color:${BRAND.muted}">Não haverá cobrança automática — você só paga se assinar.</p>`;
+    return this.send(
+      to,
+      `Seu teste grátis NutriGuards termina em ${daysLeft} dia${daysLeft === 1 ? '' : 's'}`,
+      this.layout('Seu teste está acabando', content),
+      `Trial ${daysLeft} dias restantes para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Trial de 14 dias — último dia ("seu teste termina hoje")
+  // ---------------------------------------------------------------
+  async sendTrialLastDay(params: BaseParams & { plansUrl: string }): Promise<{ sent: boolean }> {
+    const { to, name, plansUrl } = params;
+    const safeName = this.escapeHtml(name || 'usuária');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Hoje é o <strong>último dia do seu teste grátis da NutriGuards</strong>. ⏳</p>
+      <p style="margin:0 0 16px">Seus dados continuam disponíveis para leitura e exportação. Para continuar criando inspeções e relatórios, escolha um plano:</p>
+      ${this.button(plansUrl, 'Assinar agora')}
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Não haverá cobrança automática — você só paga se assinar.</p>`;
+    return this.send(
+      to,
+      'Último dia do seu teste grátis NutriGuards',
+      this.layout('Último dia do teste', content),
+      `Último dia de trial para ${to}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Trial sem cartão — dia 3 ("já fez sua primeira inspeção?") [legado 7 dias]
   // ---------------------------------------------------------------
   async sendTrialDay3(params: BaseParams & { dashboardUrl: string; daysLeft: number }): Promise<{ sent: boolean }> {
     const { to, name, dashboardUrl, daysLeft } = params;

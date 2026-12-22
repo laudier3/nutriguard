@@ -122,7 +122,7 @@ export default function ContactPage() {
           </div>
           <h2 className="text-2xl font-bold text-foreground">Ainda não é cliente?</h2>
           <p className="text-muted-foreground mt-2 mb-6">
-            Teste o NutriGuards grátis por 7 dias — sem cartão de crédito. Cancele quando quiser.
+            Teste o NutriGuards grátis por 14 dias — sem cartão de crédito. Cancele quando quiser.
           </p>
           <Link href="/register" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-primary-foreground font-medium hover:opacity-90 transition-opacity">
             Começar Teste Grátis <ArrowRight className="h-4 w-4" />

@@ -11,7 +11,7 @@ export interface UserPlan {
   slug: string;
   plan: string;
   features: PlanFeatures;
-  /** Trial sem cartão: fim do teste de 7 dias (banner "faltam X dias"). */
+  /** Trial sem cartão: fim do teste de 14 dias (banner "faltam X dias"). */
   trialEndsAt?: string | null;
 }
 

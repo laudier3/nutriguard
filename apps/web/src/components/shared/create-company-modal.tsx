@@ -113,7 +113,7 @@ export function CreateCompanyModal({
           <DialogTitle>Nova empresa</DialogTitle>
           <DialogDescription>
             Crie uma nova empresa na sua conta. Ela começa no período de teste
-            de 7 dias e depois assina o próprio plano.
+            de 14 dias e depois assina o próprio plano.
           </DialogDescription>
         </DialogHeader>
 

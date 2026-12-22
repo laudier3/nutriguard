@@ -96,7 +96,7 @@ export class AuthService {
           name: companyName,
           slug,
           status: 'TRIALING',
-          trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+          trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14 days
         },
       });
       companyId = company.id;
@@ -134,7 +134,7 @@ export class AuthService {
         data: { ownerId: user.id },
       });
 
-      // Trial de 7 dias SEM cartão: todas as abas liberadas desde o 1º dia
+      // Trial de 14 dias SEM cartão: todas as abas liberadas desde o 1º dia
       await this.trial.activateForCompany(companyId);
 
       // Onboarding: checklists RDC prontos, POPs, cliente e inspeção de exemplo
@@ -390,7 +390,7 @@ export class AuthService {
   // ===================================================================
 
   // Limite de sessões simultâneas por plano (sem plano = FREE).
-  // TRIAL (7 dias sem cartão): 3 sessões — celular, computador e um reserva
+  // TRIAL (14 dias sem cartão): 3 sessões — celular, computador e um reserva
   // (item 4 do prompt: limite justo no teste grátis).
   private static readonly SESSION_LIMITS: Record<string, number> = {
     FREE: 2,

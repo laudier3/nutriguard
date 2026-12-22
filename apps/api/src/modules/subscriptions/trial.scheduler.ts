@@ -8,7 +8,7 @@ import { ConfigService } from '../../config/config.service';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Trial de 7 dias SEM cartão (assinaturas TRIALING sem vínculo Stripe):
+ * Trial de 14 dias SEM cartão (assinaturas TRIALING sem vínculo Stripe):
  *  - backfill: empresas antigas ainda em janela de teste (TRIALING, sem
  *    assinatura) recebem o trial automaticamente (item 1 do reteste);
  *  - envia lembretes por e-mail no dia 3 e no dia 6 (uma única vez cada);
@@ -71,7 +71,7 @@ export class TrialScheduler {
             data: {
               status: 'EXPIRED',
               cancelledAt: new Date(),
-              cancellationReason: 'Trial de 7 dias encerrado sem assinatura',
+              cancellationReason: 'Trial de 14 dias encerrado sem assinatura',
             },
           });
           this.logger.log(`Trial expirado para a empresa ${sub.companyId} (${sub.company.name})`);
@@ -85,10 +85,10 @@ export class TrialScheduler {
           continue;
         }
 
-        // ── Lembrete dia 6 (termina amanhã) ────────────────────────
-        if (daysLeft <= 1 && !sub.trialDay6EmailAt) {
+        // ── Último dia ("seu teste termina hoje") ──────────────────
+        if (daysLeft <= 0 && !sub.trialLastDayEmailAt) {
           if (owner?.email) {
-            await this.mail.sendTrialDay6({
+            await this.mail.sendTrialLastDay({
               to: owner.email,
               name: owner.name,
               plansUrl: `${appUrl}/subscriptions/plans`,
@@ -96,16 +96,34 @@ export class TrialScheduler {
           }
           await this.prisma.subscription.update({
             where: { id: sub.id },
-            data: { trialDay6EmailAt: new Date() },
+            data: { trialLastDayEmailAt: new Date() },
           });
-          this.logger.log(`Lembrete dia 6 enviado para ${owner?.email ?? 'sem owner'}`);
+          this.logger.log(`E-mail de último dia enviado para ${owner?.email ?? 'sem owner'}`);
           continue;
         }
 
-        // ── Lembrete dia 3 (já fez sua primeira inspeção?) ─────────
-        if (daysLeft <= 4 && !sub.trialDay3EmailAt) {
+        // ── Aviso 3 dias antes do fim ───────────────────────────────
+        if (daysLeft <= 3 && !sub.trialDay6EmailAt) {
           if (owner?.email) {
-            await this.mail.sendTrialDay3({
+            await this.mail.sendTrialThreeDaysLeft({
+              to: owner.email,
+              name: owner.name,
+              plansUrl: `${appUrl}/subscriptions/plans`,
+              daysLeft,
+            });
+          }
+          await this.prisma.subscription.update({
+            where: { id: sub.id },
+            data: { trialDay6EmailAt: new Date() },
+          });
+          this.logger.log(`Aviso de 3 dias enviado para ${owner?.email ?? 'sem owner'}`);
+          continue;
+        }
+
+        // ── Lembrete do dia 7 (metade do teste) ─────────────────────
+        if (daysLeft <= 7 && !sub.trialDay7EmailAt) {
+          if (owner?.email) {
+            await this.mail.sendTrialDay7({
               to: owner.email,
               name: owner.name,
               dashboardUrl: `${appUrl}/dashboard`,
@@ -114,9 +132,9 @@ export class TrialScheduler {
           }
           await this.prisma.subscription.update({
             where: { id: sub.id },
-            data: { trialDay3EmailAt: new Date() },
+            data: { trialDay7EmailAt: new Date() },
           });
-          this.logger.log(`Lembrete dia 3 enviado para ${owner?.email ?? 'sem owner'}`);
+          this.logger.log(`Lembrete do dia 7 enviado para ${owner?.email ?? 'sem owner'}`);
         }
       } catch (error) {
         this.logger.error(`Falha no processamento do trial ${sub.id}:`, error);

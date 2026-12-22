@@ -6,7 +6,7 @@ import { Sparkles, AlertTriangle } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 /**
- * Banner permanente do trial de 7 dias:
+ * Banner permanente do trial de 14 dias:
  *  - trial ativo: "Teste grátis: faltam X dias" + botão "Assinar agora";
  *  - trial encerrado: aviso com CTA de assinatura (sem cobrança automática).
  * Escondido para SUPER_ADMIN (que não participa de trial) e contas de revisão.

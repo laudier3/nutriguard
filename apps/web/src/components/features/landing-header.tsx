@@ -45,7 +45,7 @@ export function LandingHeader() {
         <div className="flex items-center gap-3">
           <Link href="/register" className="hidden sm:block">
             <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl gradient-brand text-white text-sm font-medium shadow-md shadow-primary/25 hover:opacity-95 transition-opacity">
-              Teste grátis de 7 dias <ArrowRight className="h-3.5 w-3.5" />
+              Teste grátis de 14 dias <ArrowRight className="h-3.5 w-3.5" />
             </span>
           </Link>
           <button
@@ -75,7 +75,7 @@ export function LandingHeader() {
             onClick={() => setOpen(false)}
             className="block text-sm font-medium text-primary py-2"
           >
-            Teste grátis de 7 dias →
+            Teste grátis de 14 dias →
           </Link>
         </nav>
       )}
@@ -95,7 +95,7 @@ export function LandingCtaSection({ title, subtitle }: { title?: string; subtitl
         </h2>
         <p className="text-muted-foreground mt-2 mb-6">
           {subtitle ||
-            'Cadastre-se grátis: checklists RDC 216/275/429 prontos, relatório em PDF assinado com QR Code e 7 dias com todas as abas liberadas — sem cartão de crédito.'}
+            'Cadastre-se grátis: checklists RDC 216/275/429 prontos, relatório em PDF assinado com QR Code e 14 dias com todas as abas liberadas — sem cartão de crédito.'}
         </p>
         <Link
           href="/register"
