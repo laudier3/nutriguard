@@ -718,7 +718,7 @@ export default function LandingPage() {
                 <p className="font-semibold text-blue-800 flex items-center gap-1.5">
                   <Wifi className="h-3.5 w-3.5" /> Modo avião ativado
                 </p>
-                <p className="text-blue-800">"Você está offline — as respostas estão salvas neste aparelho"</p>
+                <p className="text-blue-800">&ldquo;Você está offline — as respostas estão salvas neste aparelho&rdquo;</p>
                 <p className="text-blue-700">Ao reconectar: <strong>Tudo sincronizado ✓</strong></p>
               </div>
             </motion.div>
