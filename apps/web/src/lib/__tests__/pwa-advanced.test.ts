@@ -109,8 +109,12 @@ describe('sw.js — sync e periodic sync (Missão C)', () => {
     expect(sw).toContain("fetch(path, { cache: 'no-store' })");
     // Nada de tokens/Authorization/credenciais no SW
     expect(sw).not.toMatch(/localStorage|sessionStorage|Authorization|Bearer/i);
-    // Nada de chamadas à API de dados do usuário
-    expect(sw).not.toMatch(/api\/v1|\/api\//);
+    // A seção de Background/Periodic Sync revalida SOMENTE recursos
+    // públicos (a lista fechada) — nada de chamadas à API de dados do
+    // usuário. (O cache de GETs da API é outra seção, network-first,
+    // do item 2 dos diferenciais — fora do escopo dos syncs.)
+    const syncSection = sw.slice(sw.indexOf('const REVALIDATE_URLS'));
+    expect(syncSection).not.toMatch(/api\/v1|\/api\//);
   });
 
   it('avisou as abas ao concluir a sincronização (feedback real)', () => {

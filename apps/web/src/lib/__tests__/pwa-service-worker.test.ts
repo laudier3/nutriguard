@@ -25,10 +25,29 @@ describe('sw.js — cache e offline', () => {
     expect(sw).toContain("cache.addAll([OFFLINE_URL, '/icons/icon-192.png'])");
   });
 
+  it('pré-cacheia o shell de login/registro com seus assets no install', () => {
+    expect(sw).toContain("cachePageWithAssets(cache, '/login')");
+    expect(sw).toContain("cachePageWithAssets(cache, '/register')");
+    // Extrai os chunks versionados do HTML pré-cacheado
+    expect(sw).toContain('/_next/static/');
+  });
+
+  it('faz write-through das páginas visitadas e purga tudo no logout', () => {
+    // Online: guarda a última versão visitada de cada página (cache PAGES)
+    expect(sw).toContain("const PAGES = 'nutriguards-pages-v1'");
+    expect(sw).toContain('sanitizeForCache(response.clone())');
+    // Logout: a página envia CLEAR_USER_CACHE e o worker apaga PAGES e
+    // o cache de GETs da API (nada da conta anterior fica legível offline)
+    expect(sw).toContain("data.type === 'CLEAR_USER_CACHE'");
+    expect(sw).toContain('caches.delete(PAGES)');
+    expect(sw).toContain('caches.delete(DATA_CACHE)');
+  });
+
   it('navegações são network-first com fallback offline', () => {
     expect(sw).toContain("request.mode === 'navigate'");
-    expect(sw).toContain('fetch(request).catch');
-    expect(sw).toContain('caches.match(OFFLINE_URL)');
+    expect(sw).toContain('fetch(request)');
+    // Fallback em cascata: página visitada → shell → /offline
+    expect(sw).toContain('shell.match(OFFLINE_URL)');
   });
 
   it('assets versionados do Next são cache-first com atualização em background', () => {
@@ -37,7 +56,7 @@ describe('sw.js — cache e offline', () => {
   });
 
   it('suporta o fluxo de atualização (SKIP_WAITING) controlado pela página', () => {
-    expect(sw).toContain("event.data.type === 'SKIP_WAITING'");
+    expect(sw).toContain("data.type === 'SKIP_WAITING'");
     expect(sw).toContain('self.skipWaiting()');
   });
 });
@@ -51,8 +70,12 @@ describe('sw.js — segurança (nada de dados privados)', () => {
     expect(sw).toContain('url.origin !== self.location.origin');
   });
 
-  it('nunca cacheia chamadas de API privada (/api)', () => {
-    expect(sw).not.toContain('/api');
+  it('nunca cacheia chamadas de autenticação (/auth/)', () => {
+    // O cache de dados de campo (GETs da API) exclui explicitamente as
+    // rotas de autenticação — tokens/sessões nunca tocam o cache.
+    expect(sw).toContain("url.pathname.includes('/auth/')");
+    // E apenas GETs são interceptados para cache de API
+    expect(sw).toContain("request.method === 'GET'");
   });
 
   it('não armazena cookies, tokens ou credenciais', () => {

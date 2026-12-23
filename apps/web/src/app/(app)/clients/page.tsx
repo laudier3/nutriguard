@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
@@ -60,6 +60,14 @@ export default function ClientsPage() {
     search: search || undefined,
     segment: segmentFilter || undefined,
   });
+
+  // Offline: após a fila sincronizar (ex.: cliente criado sem conexão),
+  // recarrega a lista para o novo cliente aparecer.
+  useEffect(() => {
+    const onSynced = () => refetch();
+    window.addEventListener('ng:offline-synced', onSynced);
+    return () => window.removeEventListener('ng:offline-synced', onSynced);
+  }, [refetch]);
 
   const clients = clientsData?.data || clientsData || [];
 

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/stores/auth-store";
 import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
+import { useNetworkStatus } from "@/hooks/use-network-status";
 import { GlobalSearch } from "@/components/shared/global-search";
 import { InstallAppButton } from "@/components/shared/install-app-button";
 import { cn, getInitials } from "@/lib/utils";
@@ -36,6 +37,7 @@ const ROLE_LABELS: Record<string, string> = {
 export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const isOnline = useNetworkStatus();
   const { user, logout } = useAuth();
   const avatarUrl = useFileViewUrl(user?.avatar);
   const { theme, setTheme } = useTheme();
@@ -106,6 +108,15 @@ export function Header() {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
+        {!isOnline && (
+          <span
+            title="Sem conexão — os dados são sincronizados quando o sinal voltar"
+            className="hidden sm:flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+            Offline
+          </span>
+        )}
         {/* Theme toggle */}
         <button
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}

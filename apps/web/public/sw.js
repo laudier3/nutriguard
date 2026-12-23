@@ -1,33 +1,105 @@
 // Service Worker NutriGuards — PWA + Web Push (VAPID)
 //
 // - Push: exibe notificação com título/corpo/url vindos do backend
-// - Navegações: network-first (nunca serve HTML velho de cache)
+// - Navegações: network-first (nunca serve HTML velho de cache), com
+//   write-through das páginas visitadas — sem internet, o app reabre com a
+//   última versão visitada em vez de cair direto na tela /offline
+// - Shell offline: /offline, /login e /register pré-cacheados no install
+//   (com seus assets versionados) — a tela de login abre sem conexão
 // - Assets versionados do Next (_next/static): cache-first (imutáveis)
-// - Offline: página /offline pré-cacheada no install
+// - Dados de campo: GETs da API em network-first com fallback para o cache
+//   local DO APARELHO (clientes, checklists e inspeções continuam visíveis
+//   sem internet dentro da cozinha)
+// - Logout: a página envia CLEAR_USER_CACHE e o worker apaga as páginas
+//   autenticadas e os GETs de API deste aparelho (nada de dados do usuário
+//   anterior fica legível offline para a próxima pessoa)
 // - Background Sync / Periodic Background Sync: apenas revalidam recursos
 //   estáticos NÃO sensíveis da própria origem (offline, ícones). Nunca
 //   armazenam nem reenviam tokens/senhas/dados privados do usuário.
 
-const CACHE = 'nutriguards-v4';
+const CACHE = 'nutriguards-v5';
+const PAGES = 'nutriguards-pages-v1';
 const DATA_CACHE = 'nutriguards-data-v1';
 const OFFLINE_URL = '/offline';
+const SHELL_URLS = ['/login', '/register'];
+
+// ── Utilidades ──────────────────────────────────────────────────────────
+
+/** Remove Set-Cookie antes de guardar no cache (header proibido na Cache API
+ *  e nunca deve ser reaplicado ao reabrir uma página do cache). */
+function sanitizeForCache(response) {
+  const headers = new Headers();
+  response.headers.forEach((value, key) => {
+    if (key.toLowerCase() !== 'set-cookie') headers.set(key, value);
+  });
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+/** Cacheia uma página HTML e os assets versionados que ela referencia
+ *  (chunks do Next com hash do build atual). Falhas individuais não
+ *  derrubam o install. */
+async function cachePageWithAssets(cache, pagePath) {
+  try {
+    const response = await fetch(pagePath, { cache: 'no-store' });
+    if (!response.ok || response.type !== 'basic') return;
+    const html = await response.text();
+    await cache.put(pagePath, response);
+
+    const assetUrls = new Set();
+    const patterns = [
+      /src="(\/_next\/static\/[^"]+)"/g,
+      /href="(\/_next\/static\/[^"]+)"/g,
+      /src="(\/icons\/[^"]+)"/g,
+      /href="(\/icons\/[^"]+)"/g,
+    ];
+    for (const pattern of patterns) {
+      let match;
+      while ((match = pattern.exec(html)) !== null) assetUrls.add(match[1]);
+    }
+
+    await Promise.allSettled(
+      [...assetUrls].map((url) =>
+        cache.add(new Request(new URL(url, self.location.origin))),
+      ),
+    );
+  } catch {
+    // página indisponível no install: segue sem ela
+  }
+}
 
 // ── Mensagens da página ────────────────────────────────────────────────
-// O registro envia { type: 'SKIP_WAITING' } quando o usuário aceita
-// atualizar para a nova versão (fluxo "nova versão disponível").
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  const data = event.data || {};
+
+  // Fluxo "nova versão disponível" (service-worker-register.tsx)
+  if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+
+  // Logout: apaga páginas autenticadas e GETs de API deste aparelho
+  if (data.type === 'CLEAR_USER_CACHE') {
+    event.waitUntil(
+      Promise.all([caches.delete(PAGES), caches.delete(DATA_CACHE)]).catch(
+        () => {},
+      ),
+    );
   }
 });
 
-// ── Install: pré-cache da página offline ────────────────────────────────
+// ── Install: pré-cache do shell (offline, login, registro) ──────────────
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll([OFFLINE_URL, '/icons/icon-192.png']))
-      .then(() => self.skipWaiting()),
+    caches.open(CACHE).then(async (cache) => {
+      await Promise.allSettled([cache.addAll([OFFLINE_URL, '/icons/icon-192.png'])]);
+      await cachePageWithAssets(cache, '/login');
+      await cachePageWithAssets(cache, '/register');
+      await self.skipWaiting();
+    }),
   );
 });
 
@@ -126,21 +198,40 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navegações: network-first; offline → página de fallback
+  // Navegações: network-first com write-through; offline → última versão
+  // visitada da página (cache PAGES) → shell (/login, /register) → /offline
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match(request);
-        return cached || caches.match(OFFLINE_URL);
-      }),
+      fetch(request)
+        .then(async (response) => {
+          if (response.ok && response.type === 'basic') {
+            const pages = await caches.open(PAGES);
+            pages.put(request, sanitizeForCache(response.clone())).catch(() => {});
+          }
+          return response;
+        })
+        .catch(async () => {
+          const pages = await caches.open(PAGES);
+          const fromPages = await pages.match(request);
+          if (fromPages) return fromPages;
+
+          const shell = await caches.open(CACHE);
+          const fromShell = await shell.match(request);
+          if (fromShell) return fromShell;
+
+          return (await shell.match(OFFLINE_URL)) || new Response('Offline', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          });
+        }),
     );
     return;
   }
 
   // ── Dados de campo (item 2 dos diferenciais) ──────────────────────────
   // GETs da API: network-first com fallback para o cache local DO APARELHO.
-  // Os dados ficam guardados somente neste dispositivo (IndexedDB/Cache API
-  // locais) — clientes, checklists e inspeções continuam disponíveis sem
+  // Os dados ficam guardados somente neste dispositivo (Cache API local do
+  // navegador) — clientes, checklists e inspeções continuam disponíveis sem
   // internet dentro da cozinha. Nada é armazenado em servidor alheio.
   if (url.pathname.startsWith('/api/') && request.method === 'GET') {
     // Exclui rotas de autenticação (nunca cacheia tokens/sessões)
@@ -192,7 +283,8 @@ function revalidateShell() {
 // ou 'nutriguards-sync' (fila de respostas offline).
 self.addEventListener('sync', (event) => {
   if (event.tag === 'nutriguards-sync') {
-    // Avisa a página aberta para esvaziar a fila offline (IndexedDB)
+    // Avisa a página aberta para esvaziar a fila offline (armazenamento
+    // local do navegador, gerenciado pela página — nunca pelo SW)
     event.waitUntil(
       self.clients
         .matchAll({ type: 'window' })

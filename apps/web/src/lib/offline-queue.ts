@@ -17,12 +17,23 @@
 const DB_NAME = "nutriguards-offline";
 const STORE = "queue";
 
+export interface ContactPayload {
+  name: string;
+  role?: string;
+  email?: string;
+  phone?: string;
+  isPrimary?: boolean;
+}
+
 export interface QueuedItem {
   id: string;
   method: string;
   path: string;
   body: any;
   capturedAt: number;
+  /** Criação de cliente offline: contatos para cadastrar após o sync do
+   *  cliente (precisam do id retornado pela API). */
+  contacts?: ContactPayload[];
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -54,17 +65,39 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore
   });
 }
 
-export function enqueueOffline(method: string, path: string, body: any): Promise<void> {
+export function enqueueOffline(method: string, path: string, body: any, contacts?: ContactPayload[]): Promise<void> {
   const item: QueuedItem = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     method,
     path,
     body,
     capturedAt: Date.now(),
+    ...(contacts && contacts.length > 0 ? { contacts } : {}),
   };
   return withStore("readwrite", (store) => {
     store.put(item);
   });
+}
+
+/** Criação de cliente offline: o cliente + contatos entram na fila juntos. */
+export function enqueueOfflineClient(clientBody: any, contacts: ContactPayload[] = []): Promise<void> {
+  return enqueueOffline("POST", "/api/v1/clients", clientBody, contacts);
+}
+
+/** Limpa a fila inteira (chamado no logout — itens pendentes pertencem à
+ *  sessão anterior e nunca devem sincronizar com outra conta). */
+export async function clearOfflineQueue(): Promise<void> {
+  try {
+    await withStore("readwrite", (store) => {
+      return new Promise<void>((resolve, reject) => {
+        const req = store.clear();
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    });
+  } catch {
+    // fila vazia ou IndexedDB indisponível: nada a fazer
+  }
 }
 
 export async function queueLength(): Promise<number> {
@@ -145,6 +178,13 @@ export async function flushOfflineQueue(token: string | null): Promise<SyncResul
       if (res.ok || res.status === 409) {
         await removeItem(item.id);
         result.sent++;
+        // Criação de cliente com contatos: cadastra os contatos usando o id
+        // retornado. Se o sinal cair no meio, cada contato pendente vira um
+        // item próprio da fila (o cliente em si já foi enviado — nunca
+        // reenvia o cliente, senão duplicaria).
+        if (item.path === "/api/v1/clients" && item.method === "POST" && item.contacts?.length) {
+          await syncClientContacts(item.contacts, res, token);
+        }
       } else if (res.status >= 400 && res.status < 500) {
         // Requisição inválida (não faz sentido reenviar) — descarta
         await removeItem(item.id);
@@ -163,6 +203,48 @@ export async function flushOfflineQueue(token: string | null): Promise<SyncResul
 
   result.remaining = await queueLength();
   return result;
+}
+
+/** Cadastra os contatos de um cliente recém-sincronizado. Falhas de rede
+ *  viram itens individuais na fila (com o id definitivo do cliente). */
+async function syncClientContacts(
+  contacts: ContactPayload[],
+  clientResponse: Response,
+  token: string | null,
+): Promise<void> {
+  let clientId: string | null = null;
+  try {
+    const data = await clientResponse.clone().json();
+    clientId = data?.id ?? null;
+  } catch {
+    clientId = null;
+  }
+  if (!clientId) return; // resposta sem id: contatos ficam de fora (raro)
+
+  for (const contact of contacts) {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/clients/${clientId}/contacts`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(contact),
+        credentials: "include",
+      });
+      if (!res.ok && res.status < 500) {
+        // 4xx: contato inválido — descarta (não reenvia para sempre)
+        continue;
+      }
+      if (!res.ok) {
+        // 5xx: reenvia o contato sozinho na próxima rodada
+        await enqueueOffline("POST", `/api/v1/clients/${clientId}/contacts`, contact);
+      }
+    } catch {
+      // Sem rede: o contato entra na fila com o id definitivo
+      await enqueueOffline("POST", `/api/v1/clients/${clientId}/contacts`, contact);
+    }
+  }
 }
 
 /** true quando o servidor tem uma resposta mais recente que a fila local. */

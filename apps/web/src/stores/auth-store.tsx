@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { api, authApi } from '@/lib/api';
 import { companiesApi } from '@/lib/api-services';
+import { clearOfflineQueue } from '@/lib/offline-queue';
 import type { PlanFeatures } from '@/lib/access-control';
 
 export interface UserPlan {
@@ -272,6 +273,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
       localStorage.removeItem('user_data');
+      // Offline: apaga do aparelho as páginas autenticadas e os GETs de API
+      // em cache do service worker + a fila de itens pendentes (pertencem à
+      // sessão anterior e nunca devem sincronizar com a próxima conta).
+      if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_USER_CACHE' });
+        navigator.serviceWorker.ready
+          .then((reg) => reg.active?.postMessage({ type: 'CLEAR_USER_CACHE' }))
+          .catch(() => {});
+      }
+      void clearOfflineQueue();
       setState({
         user: null,
         isLoading: false,

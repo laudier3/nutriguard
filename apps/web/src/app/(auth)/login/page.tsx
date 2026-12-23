@@ -7,7 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, Shield, ArrowRight, ChefHat, Sparkles, Smartphone } from 'lucide-react';
+import { Mail, Lock, Shield, ArrowRight, ChefHat, Sparkles, Smartphone, WifiOff } from 'lucide-react';
 import { useAuth, type LoginResult } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,6 +49,28 @@ function LoginForm() {
   const { login, completeTwoFactor, resolveSessionLogin } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  // Offline: permite continuar com a sessão salva neste aparelho
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator === 'undefined' ? false : !navigator.onLine,
+  );
+  const [hasStoredSession, setHasStoredSession] = useState(false);
+
+  useEffect(() => {
+    const update = () => {
+      setIsOffline(!navigator.onLine);
+      setHasStoredSession(
+        !!localStorage.getItem('access_token') && !!localStorage.getItem('user_data'),
+      );
+    };
+    update();
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   const {
     register,
@@ -234,6 +256,32 @@ function LoginForm() {
                 : 'Entre na sua conta para continuar'}
             </CardDescription>
           </CardHeader>
+
+          {isOffline && (
+            <div className="mx-6 -mt-2 mb-2 rounded-lg bg-amber-500/10 border border-amber-400/30 px-4 py-3 text-sm">
+              <p className="flex items-center gap-2 font-medium text-amber-200">
+                <WifiOff className="h-4 w-4" /> Você está sem conexão
+              </p>
+              {hasStoredSession ? (
+                <div className="mt-2 space-y-2">
+                  <p className="text-white/70">
+                    Este aparelho já tem uma sessão salva — você pode continuar usando o app offline.
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={() => router.push('/dashboard')}
+                    className="w-full"
+                  >
+                    Entrar sem conexão
+                  </Button>
+                </div>
+              ) : (
+                <p className="mt-1 text-white/70">
+                  Para entrar pela primeira vez neste aparelho, conecte-se à internet.
+                </p>
+              )}
+            </div>
+          )}
 
           <CardContent>
             <AnimatePresence mode="wait">

@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { useCreateClient } from '@/hooks/use-clients';
 import { validateCnpj, validateCpf, formatCnpjInput, formatCpfInput } from '@/lib/utils';
 import { api } from '@/lib/api';
+import { enqueueOfflineClient, type ContactPayload } from '@/lib/offline-queue';
 
 interface ContactEntry {
   id: string;
@@ -89,7 +90,7 @@ export default function NewClientPage() {
     name: '', role: '', email: '', phone: '', isPrimary: false,
   });
   const router = useRouter();
-  const createClient = useCreateClient();
+  const createClient = useCreateClient({ suppressErrorToast: true });
 
   const {
     register,
@@ -174,7 +175,7 @@ export default function NewClientPage() {
   const onSubmit = async (data: ClientForm) => {
     setIsLoading(true);
     try {
-      const client = await createClient.mutateAsync({
+      const payload = {
         ...data,
         email: data.email || undefined,
         zipCode: data.zipCode?.replace(/\D/g, ''),
@@ -182,7 +183,9 @@ export default function NewClientPage() {
         cpf: data.cpf?.replace(/\D/g, ''),
         phone: data.phone?.replace(/\D/g, ''),
         whatsapp: data.whatsapp?.replace(/\D/g, ''),
-      });
+      };
+
+      const client = await createClient.mutateAsync(payload);
 
       // Create contacts for the new client
       if (contacts.length > 0) {
@@ -200,8 +203,36 @@ export default function NewClientPage() {
       }
 
       router.push('/clients');
-    } catch {
-      // Toast is handled by useCreateClient's onError
+    } catch (err: any) {
+      const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK' || err?.message?.includes('Network');
+      if (isNetworkError) {
+        // Item 2 dos diferenciais: sem conexão → cliente entra na fila do
+        // aparelho (com os contatos) e o OfflineSync reenvia quando o sinal
+        // voltar. O cliente só aparece na lista depois da sincronização.
+        const payload = {
+          ...data,
+          email: data.email || undefined,
+          zipCode: data.zipCode?.replace(/\D/g, ''),
+          cnpj: data.cnpj?.replace(/\D/g, ''),
+          cpf: data.cpf?.replace(/\D/g, ''),
+          phone: data.phone?.replace(/\D/g, ''),
+          whatsapp: data.whatsapp?.replace(/\D/g, ''),
+        };
+        const contactPayloads: ContactPayload[] = contacts
+          .filter((c) => c.name.trim())
+          .map((c) => ({
+            name: c.name,
+            role: c.role || undefined,
+            email: c.email || undefined,
+            phone: c.phone || undefined,
+            isPrimary: c.isPrimary,
+          }));
+        await enqueueOfflineClient(payload, contactPayloads);
+        toast.info('Sem conexão — cliente salvo neste aparelho e será sincronizado automaticamente.', { id: 'offline-client' });
+        router.push('/clients');
+      } else {
+        toast.error(err?.response?.data?.message || 'Erro ao criar cliente');
+      }
     } finally {
       setIsLoading(false);
     }

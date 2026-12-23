@@ -55,3 +55,6 @@ tmp/
 
 # Build caches (TypeScript)
 *.tsbuildinfo
+
+# Dumps locais da VPS (dados de usuários — nunca no GitHub)
+backups/
