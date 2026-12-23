@@ -841,7 +841,10 @@ export default function InspectionConductPage() {
       </AnimatePresence>
 
       {/* Navigation */}
-      <div className="fixed bottom-0 left-0 right-0 bg-background/80 backdrop-blur-xl border-t border-border p-4">
+      {/* Reteste 23/12: z-50 + folga para o BottomNav do mobile — antes a
+          barra ficava ATRÁS da navegação inferior e "Próxima"/"Finalizar"
+          não recebiam toque no celular */}
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-xl border-t border-border p-4 pb-[max(1rem,calc(env(safe-area-inset-bottom)+4.5rem))] lg:pb-4">
         <div className="max-w-lg mx-auto flex items-center gap-3">
           <Button
             variant="outline"
