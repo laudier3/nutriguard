@@ -133,7 +133,7 @@ export function Header() {
         {!net.online ? (
           <span
             title="Sem conexão — os dados são salvos neste aparelho e sincronizados quando o sinal voltar"
-            className="hidden sm:flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300"
+            className="flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
             Offline
@@ -141,7 +141,7 @@ export function Header() {
         ) : net.flushing || net.pending > 0 ? (
           <span
             title={`${net.pending} item(ns) aguardando sincronização`}
-            className="hidden sm:flex items-center gap-1.5 rounded-full bg-blue-100 dark:bg-blue-950/70 border border-blue-300 dark:border-blue-800 px-2.5 py-1 text-xs font-medium text-blue-800 dark:text-blue-300"
+            className="flex items-center gap-1.5 rounded-full bg-blue-100 dark:bg-blue-950/70 border border-blue-300 dark:border-blue-800 px-2.5 py-1 text-xs font-medium text-blue-800 dark:text-blue-300"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" />
             Sincronizando {net.pending}
@@ -149,7 +149,7 @@ export function Header() {
         ) : (
           <span
             title="Conectado — alterações são sincronizadas na hora"
-            className="hidden sm:flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+            className="flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             Online
