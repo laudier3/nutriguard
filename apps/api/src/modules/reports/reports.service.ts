@@ -713,6 +713,18 @@ export class ReportsService {
             completedAt: true,
             client: { select: { name: true } },
             inspector: { select: { name: true } },
+            // Reteste 23/12 (item 5): a página pública mostra as MESMAS
+            // não conformidades do relatório — nada de divergência.
+            nonConformities: {
+              select: {
+                description: true,
+                severity: true,
+                notes: true,
+                photos: true,
+                status: true,
+              },
+              orderBy: { createdAt: 'asc' },
+            },
           },
         },
       },
@@ -738,6 +750,7 @@ export class ReportsService {
         inspector: report.inspection?.inspector?.name,
         score: report.inspection?.score,
         date: report.inspection?.completedAt || report.createdAt,
+        nonConformities: report.inspection?.nonConformities ?? [],
         signedBy: report.signedBy,
         signerDocument: report.signerDocument,
         signatureType: report.signatureType,

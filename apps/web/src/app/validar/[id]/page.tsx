@@ -22,6 +22,13 @@ interface ValidationData {
     signatureMeta?: Record<string, any> | null;
     signedAt?: string;
     status: string;
+    nonConformities?: Array<{
+      description: string;
+      severity: string;
+      notes?: string | null;
+      photos?: string[];
+      status: string;
+    }>;
   };
 }
 
@@ -156,6 +163,33 @@ export default function ValidarRelatorioPage() {
                       <dt className="text-xs text-slate-500">Score de conformidade</dt>
                       <dd className="text-slate-800 font-bold text-emerald-700">{Math.round(report.score)}%</dd>
                     </div>
+                  </div>
+                )}
+                {/* Reteste 23/12 (item 5): a página pública lista as MESMAS
+                    não conformidades do relatório — bate com o score */}
+                {report && (report.nonConformities?.length ?? 0) > 0 && (
+                  <div className="pt-2 border-t border-slate-100">
+                    <dt className="text-xs text-slate-500 mb-2">Não conformidades ({report.nonConformities?.length})</dt>
+                    <dd className="space-y-2">
+                      {report.nonConformities?.map((nc: any, i: number) => (
+                        <div key={i} className="rounded-lg bg-red-50 border border-red-100 px-3 py-2">
+                          <p className="text-slate-800 text-sm font-medium">
+                            {i + 1}. {nc.description}
+                          </p>
+                          {nc.notes?.trim() && (
+                            <p className="text-xs text-slate-600 mt-0.5">Observação: {nc.notes}</p>
+                          )}
+                          {(nc.photos?.length ?? 0) > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              {nc.photos.map((photo: string, pi: number) => (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img key={pi} src={photo} alt={`Foto ${pi + 1} da não conformidade`} className="h-14 w-14 rounded border border-red-200 object-cover" />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </dd>
                   </div>
                 )}
                 {report?.signedBy && (
