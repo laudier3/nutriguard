@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { BellRing, BellOff, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { api } from '@/lib/api';
 import {
   isPushSupported,
   getCurrentPushSubscription,
@@ -55,6 +56,26 @@ export function PushToggle() {
     }
   };
 
+  // Reteste 23/12 (item 4): o usuário comprova a entrega no próprio
+  // aparelho com uma notificação de teste real (endpoint /push/test).
+  const [sendingTest, setSendingTest] = useState(false);
+  const sendTest = async () => {
+    setSendingTest(true);
+    try {
+      const { data } = await api.post('/push/test');
+      const sent = data?.sent ?? 0;
+      if (sent > 0) {
+        toast.success('Notificação de teste enviada — confira no seu aparelho (com o app fechado ela aparece como notificação do sistema).');
+      } else {
+        toast.error('Nenhum dispositivo inscrito recebeu o teste. Tente ativar novamente.');
+      }
+    } catch {
+      toast.error('Não foi possível enviar o teste. Tente novamente.');
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
   if (status === 'unsupported') {
     return (
       <p className="text-xs text-muted-foreground">
@@ -83,15 +104,27 @@ export function PushToggle() {
         )}
         <p className="text-xs text-muted-foreground truncate">{labels[status]}</p>
       </div>
-      <Button
-        variant={status === 'subscribed' ? 'outline' : 'default'}
-        size="sm"
-        className="shrink-0"
-        onClick={toggle}
-        disabled={status === 'loading'}
-      >
-        {status === 'loading' ? '…' : status === 'subscribed' ? 'Desativar' : 'Ativar'}
-      </Button>
+      <div className="flex items-center gap-2 shrink-0">
+        {status === 'subscribed' && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={sendTest}
+            disabled={sendingTest}
+          >
+            {sendingTest ? 'Enviando…' : 'Enviar teste'}
+          </Button>
+        )}
+        <Button
+          variant={status === 'subscribed' ? 'outline' : 'default'}
+          size="sm"
+          className="shrink-0"
+          onClick={toggle}
+          disabled={status === 'loading'}
+        >
+          {status === 'loading' ? '…' : status === 'subscribed' ? 'Desativar' : 'Ativar'}
+        </Button>
+      </div>
     </div>
   );
 }

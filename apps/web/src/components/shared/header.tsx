@@ -36,10 +36,15 @@ const ROLE_LABELS: Record<string, string> = {
 export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  // Reteste 23/12: estado de rede + fila SEMPRE visível (não só offline).
+  // Reteste 23/12 (item 3): estado de rede + fila SEMPRE visível.
   // O OfflineSync publica via evento 'ng:offline-state' (Online/Offline/
-  // Sincronizando N pendências).
-  const [net, setNet] = useState<{ online: boolean; pending: number; flushing: boolean }>({
+  // Sincronizando/Tudo sincronizado/Erro com retry).
+  const [net, setNet] = useState<{
+    online: boolean;
+    pending: number;
+    flushing: boolean;
+    status?: 'synced' | 'error';
+  }>({
     online: typeof navigator === "undefined" ? true : navigator.onLine,
     pending: 0,
     flushing: false,
@@ -52,6 +57,7 @@ export function Header() {
           online: detail.online,
           pending: detail.pending ?? 0,
           flushing: !!detail.flushing,
+          status: detail.status,
         });
       }
     };
@@ -129,7 +135,7 @@ export function Header() {
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
         <InstallAppButton compact />
-        {/* Reteste 23/12: indicador de estado sempre visível */}
+        {/* Reteste 23/12 (item 3): indicador de estado sempre visível */}
         {!net.online ? (
           <span
             title="Sem conexão — os dados são salvos neste aparelho e sincronizados quando o sinal voltar"
@@ -137,6 +143,24 @@ export function Header() {
           >
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
             Offline
+          </span>
+        ) : net.status === 'error' ? (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('ng:retry-sync'))}
+            title="A sincronização falhou — clique para tentar de novo (a fila continua salva neste aparelho)"
+            className="flex items-center gap-1.5 rounded-full bg-red-100 dark:bg-red-950/70 border border-red-300 dark:border-red-800 px-2.5 py-1 text-xs font-medium text-red-800 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/70 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
+            Erro ao sincronizar · Tentar de novo
+          </button>
+        ) : net.status === 'synced' ? (
+          <span
+            title="Todos os itens pendentes foram sincronizados"
+            className="flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Tudo sincronizado
           </span>
         ) : net.flushing || net.pending > 0 ? (
           <span

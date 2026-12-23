@@ -781,6 +781,12 @@ model NonConformity {
   responsibleName String?
   status          ActionPlanStatus      @default(PENDING)
 
+  // Reteste 23/12 (item 5): vínculo com a resposta que originou a NC —
+  // o relatório mostra a observação do item junto da não conformidade
+  // e reconcilia NCs ausentes de forma idempotente por pergunta.
+  questionId String? // Question id de origem (item 5)
+  notes      String? // Observação do item (item 1)
+
   // Relations
   photos      String[]     @default([])
   actionPlans ActionPlan[]

@@ -19,6 +19,8 @@ import { normalizeContentBlocks } from '@/lib/report-images';
 import { ReportImagesView } from '@/components/reports/report-images-view';
 import { ReportImageMeta } from '@/components/reports/report-images-editor';
 import { SignatureModal } from '@/components/reports/signature-modal';
+import { loadInspectionDraft } from '@/lib/inspection-draft';
+import { listQueue } from '@/lib/offline-queue';
 
 // ── Answer rendering per question type ─────────────────────────────────────
 interface ReportQuestion {
@@ -158,6 +160,40 @@ export default function InspectionReportPage() {
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
+
+  // Reteste 23/12 (item 1): fotos que existem SÓ no aparelho (rascunho/fila
+  // ainda não sincronizados) ganham o aviso "foto pendente de sincronização"
+  const [pendingPhotos, setPendingPhotos] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!id) return;
+    const compute = async () => {
+      const pend = new Set<string>();
+      try {
+        const draft = await loadInspectionDraft(id);
+        for (const d of Object.values(draft?.answers ?? {})) {
+          if ((d.photos?.length ?? 0) > 0) pend.add(d.questionId);
+        }
+        const queue = await listQueue();
+        for (const item of queue) {
+          const m = item.path.match(/\/inspections\/[^/]+\/answers$/);
+          if (!m) continue;
+          const photos = item.body?.answers?.flatMap((a: any) => a.photos ?? []) ?? [];
+          if (photos.length > 0) {
+            for (const a of item.body.answers) {
+              if ((a.photos?.length ?? 0) > 0) pend.add(a.questionId);
+            }
+          }
+        }
+      } catch { /* segue sem avisos */ }
+      setPendingPhotos(pend);
+    };
+    void compute();
+    const onSynced = () => { setPendingPhotos(new Set()); void fetchData(); };
+    window.addEventListener('ng:offline-synced', onSynced);
+    return () => window.removeEventListener('ng:offline-synced', onSynced);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -532,6 +568,32 @@ export default function InspectionReportPage() {
                             <p className="text-xs text-muted-foreground">
                               {formatAnswerResult(question, answer)}
                             </p>
+                            {/* Reteste 23/12 (item 1): observação do item no relatório */}
+                            {answer.notes?.trim() && (
+                              <p className="text-xs text-foreground/80 mt-1">
+                                <span className="font-medium text-muted-foreground">Observação: </span>
+                                {answer.notes}
+                              </p>
+                            )}
+                            {/* Fotos anexadas ao item */}
+                            {(answer.photos?.length ?? 0) > 0 && (
+                              <div className="flex flex-wrap gap-2 mt-1.5">
+                                {answer.photos.map((photo: string, i: number) => (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    key={i}
+                                    src={photo}
+                                    alt={`Foto ${i + 1} do item`}
+                                    className="h-20 w-20 rounded-lg border border-border object-cover"
+                                  />
+                                ))}
+                              </div>
+                            )}
+                            {pendingPhotos.has(answer.questionId) && (
+                              <p className="text-xs text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
+                                <Clock className="h-3 w-3" /> foto pendente de sincronização
+                              </p>
+                            )}
                           </div>
                         </div>
                       );
@@ -554,6 +616,26 @@ export default function InspectionReportPage() {
                           Gravidade: {nc.severity === 'HIGH' ? 'Alta' : nc.severity === 'MEDIUM' ? 'Média' : nc.severity === 'LOW' ? 'Baixa' : nc.severity === 'CRITICAL' ? 'Crítica' : nc.severity}
                           {nc.deadline && ` · Prazo: ${new Date(nc.deadline).toLocaleDateString('pt-BR')}`}
                         </p>
+                        {/* Reteste 23/12 (item 1): observação e fotos do item na NC */}
+                        {nc.notes?.trim() && (
+                          <p className="text-xs text-foreground/80 mt-1">
+                            <span className="font-medium text-muted-foreground">Observação: </span>
+                            {nc.notes}
+                          </p>
+                        )}
+                        {(nc.photos?.length ?? 0) > 0 && (
+                          <div className="flex flex-wrap gap-2 mt-1.5">
+                            {nc.photos.map((photo: string, pi: number) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={pi}
+                                src={photo}
+                                alt={`Foto ${pi + 1} da não conformidade`}
+                                className="h-20 w-20 rounded-lg border border-border object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

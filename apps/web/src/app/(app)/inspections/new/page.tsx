@@ -17,6 +17,7 @@ import { useClients } from '@/hooks/use-clients';
 import { useChecklists } from '@/hooks/use-checklists';
 import { api } from '@/lib/api';
 import { clientsApi } from '@/lib/api-services';
+import { enqueueOffline } from '@/lib/offline-queue';
 
 export default function NewInspectionPage() {
   const [isLoading, setIsLoading] = useState(false);
@@ -30,7 +31,7 @@ export default function NewInspectionPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const createInspection = useCreateInspection();
+  const createInspection = useCreateInspection({ suppressErrorToast: true });
   const { data: clientsData, isLoading: loadingClients } = useClients({ limit: 100 });
   const { data: checklistsData, isLoading: loadingChecklists } = useChecklists({ limit: 50 });
 
@@ -86,24 +87,35 @@ export default function NewInspectionPage() {
       .catch(() => setLinkedChecklists([]));
   }, [clientId]);
 
+  const buildPayload = () => ({
+    title,
+    clientId: clientId || undefined,
+    checklistId: checklistId || undefined,
+    scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
+    locationAddress: locationAddress || undefined,
+    description: description || undefined,
+  });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) { toast.error('Título da inspeção é obrigatório'); return; }
     if (!clientId) { toast.error('Selecione um cliente'); return; }
     setIsLoading(true);
     try {
-      const inspection = await createInspection.mutateAsync({
-        title,
-        clientId: clientId || undefined,
-        checklistId: checklistId || undefined,
-        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
-        locationAddress: locationAddress || undefined,
-        description: description || undefined,
-      });
+      const inspection = await createInspection.mutateAsync(buildPayload());
       toast.success('Inspeção criada com sucesso!');
       router.push(`/inspections/${inspection.id}`);
-    } catch {
-      // Toast handled by useCreateInspection
+    } catch (err: any) {
+      // Reteste 23/12 (item 6): sem conexão → a inspeção entra na fila do
+      // aparelho e sincroniza quando o sinal voltar (aparece na lista).
+      const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK' || err?.message?.includes('Network');
+      if (isNetworkError) {
+        await enqueueOffline('POST', '/api/v1/inspections', buildPayload());
+        toast.info('Sem conexão — inspeção salva neste aparelho e será sincronizada automaticamente.', { id: 'offline-inspection' });
+        router.push('/inspections');
+      } else {
+        toast.error(err?.response?.data?.message || 'Erro ao criar inspeção');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -115,18 +127,25 @@ export default function NewInspectionPage() {
     setIsLoading(true);
     try {
       const inspection = await createInspection.mutateAsync({
-        title,
-        clientId: clientId || undefined,
-        checklistId: checklistId || undefined,
+        ...buildPayload(),
         scheduledAt: new Date().toISOString(),
-        locationAddress: locationAddress || undefined,
-        description: description || undefined,
         status: 'IN_PROGRESS',
       });
       toast.success('Inspeção iniciada!');
       router.push(`/inspections/${inspection.id}/conduct`);
-    } catch {
-      // Toast handled by useCreateInspection
+    } catch (err: any) {
+      const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK' || err?.message?.includes('Network');
+      if (isNetworkError) {
+        await enqueueOffline('POST', '/api/v1/inspections', {
+          ...buildPayload(),
+          scheduledAt: new Date().toISOString(),
+          status: 'IN_PROGRESS',
+        });
+        toast.info('Sem conexão — inspeção salva neste aparelho e será sincronizada automaticamente.', { id: 'offline-inspection' });
+        router.push('/inspections');
+      } else {
+        toast.error(err?.response?.data?.message || 'Erro ao criar inspeção');
+      }
     } finally {
       setIsLoading(false);
     }

@@ -369,6 +369,48 @@ export class ReportsService {
       // @ts-ignore
       y = (doc.lastAutoTable?.finalY || y) + 8;
 
+      // ── Reteste 23/12 (item 1): fotos anexadas aos itens ───────────────
+      const photoAnswers = inspection.answers.filter(
+        (a: any) => (a.photos?.length ?? 0) > 0,
+      );
+      if (photoAnswers.length > 0) {
+        if (y > pageHeight - 60) {
+          doc.addPage();
+          y = 20;
+        }
+        doc.setFontSize(13);
+        doc.setTextColor(30, 30, 30);
+        doc.text('Fotos dos Itens Avaliados', margin, y);
+        y += 6;
+
+        for (const answer of photoAnswers) {
+          const question = questionMap[answer.questionId];
+          for (const photo of answer.photos ?? []) {
+            try {
+              if (y > pageHeight - 70) {
+                doc.addPage();
+                y = 20;
+              }
+              // data URL JPEG (800px, redimensionado no aparelho)
+              const imgW = 52;
+              const imgH = 39;
+              doc.addImage(photo, 'JPEG', margin, y, imgW, imgH);
+              doc.setFontSize(8);
+              doc.setTextColor(80, 80, 80);
+              const caption = doc.splitTextToSize(
+                `${question?.text || 'Item'}${answer.notes ? ` — Obs.: ${answer.notes}` : ''}`,
+                pageWidth - margin * 2 - imgW - 4,
+              );
+              doc.text(caption, margin + imgW + 4, y + 6);
+              y += imgH + 4;
+            } catch {
+              // foto inválida no PDF: pula sem derrubar a geração
+            }
+          }
+        }
+        y += 6;
+      }
+
       // Check if we need a new page for NCs
       if (y > pageHeight - 60) {
         doc.addPage();
@@ -386,12 +428,13 @@ export class ReportsService {
       const ncData = inspection.nonConformities.map((nc: any) => [
         nc.description || '—',
         this.translateSeverity(nc.severity),
+        nc.notes || '',
         nc.deadline ? `Prazo: ${this.formatDate(nc.deadline)}` : '',
       ]);
 
       at(doc, {
         startY: y,
-        head: [['Descrição', 'Severidade', 'Prazo']],
+        head: [['Descrição', 'Severidade', 'Observação', 'Prazo']],
         body: ncData,
         headStyles: {
           fillColor: [180, 30, 30],

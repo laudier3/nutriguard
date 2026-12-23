@@ -20,11 +20,15 @@ export function OfflineSync() {
   const [pending, setPending] = useState(0);
   const flushingRef = useRef(false);
 
-  // Reteste 23/12: publica o estado para outros componentes (pill do header)
-  // — Online/Offline/Sincronizando sempre visíveis, não só quando offline.
-  const publishState = (online: boolean, pendingCount: number, flushing = false) => {
+  // Reteste 23/12 (item 3): publica o estado COMPLETO para o header —
+  // Online / Offline / Sincronizando / Tudo sincronizado / Erro + retry.
+  const publishState = (
+    online: boolean,
+    pendingCount: number,
+    extra: { flushing?: boolean; status?: 'synced' | 'error' } = {},
+  ) => {
     window.dispatchEvent(new CustomEvent("ng:offline-state", {
-      detail: { online, pending: pendingCount, flushing },
+      detail: { online, pending: pendingCount, ...extra },
     }));
   };
 
@@ -43,7 +47,7 @@ export function OfflineSync() {
   const flush = async () => {
     if (flushingRef.current) return;
     flushingRef.current = true;
-    publishState(true, pending, true);
+    publishState(true, pending, { flushing: true });
     try {
       const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
       const result: SyncResult = await flushOfflineQueue(token);
@@ -56,11 +60,24 @@ export function OfflineSync() {
           { id: "offline-sync" },
         );
         window.dispatchEvent(new CustomEvent("ng:offline-synced"));
+        // estado "Tudo sincronizado" visível por alguns segundos no header
+        publishState(true, count, { status: 'synced' });
+        setTimeout(() => publishState(true, count), 5000);
+      } else if (result.failed > 0 && navigator.onLine) {
+        // Reteste 23/12 (item 3): falha de sincronização — erro em linguagem
+        // simples com "Tentar de novo", sem perder a fila (ela permanece).
+        publishState(true, count, { status: 'error' });
+        toast.error('Não foi possível sincronizar agora. Suas respostas continuam salvas neste aparelho.', {
+          id: 'offline-sync-error',
+          duration: 10000,
+          action: {
+            label: 'Tentar de novo',
+            onClick: () => { void flush(); },
+          },
+        });
       }
-      void count;
     } finally {
       flushingRef.current = false;
-      publishState(true, pending);
     }
   };
 
@@ -72,12 +89,15 @@ export function OfflineSync() {
 
     const onOnline = () => {
       setIsOnline(true);
-      publishState(true, pending, true);
+      publishState(true, pending, { flushing: true });
       flush();
     };
     const onOffline = () => {
       setIsOnline(false);
       publishState(false, pending);
+    };
+    const onRetry = () => {
+      if (navigator.onLine) flush();
     };
 
     // SW: Background Sync pediu o flush (conectividade voltou)
@@ -90,12 +110,14 @@ export function OfflineSync() {
 
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("ng:retry-sync", onRetry);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", onSwMessage);
     }
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("ng:retry-sync", onRetry);
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", onSwMessage);
       }

@@ -35,6 +35,19 @@ export class PushController {
     return this.pushService.subscribe(user.sub, { ...dto, userAgent: dto.userAgent ?? userAgent });
   }
 
+  // Reteste 23/12 (item 4): botão "Enviar teste" na tela de notificações —
+  // o usuário comprova a entrega no próprio aparelho.
+  @Post('test')
+  @ApiOperation({ summary: 'Enviar notificação de teste para os dispositivos do usuário' })
+  async sendTest(@CurrentUser() user: JwtPayload) {
+    return this.pushService.sendToUser(user.sub, {
+      title: 'Teste NutriGuards',
+      body: 'Notificação de teste recebida com sucesso!',
+      url: '/notifications',
+      tag: `test-${Date.now()}`,
+    });
+  }
+
   @Delete('subscriptions')
   @ApiOperation({ summary: 'Remover inscrição de dispositivo (por endpoint)' })
   unsubscribe(@CurrentUser() user: JwtPayload, @Query('endpoint') endpoint: string) {

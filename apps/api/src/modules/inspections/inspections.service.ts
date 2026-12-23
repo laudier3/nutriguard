@@ -101,6 +101,18 @@ export class InspectionsService {
       throw new NotFoundException('Inspeção não encontrada');
     }
 
+    // Reteste 23/12 (item 5): auto-cura — inspeções CONCLUÍDAS cujas NCs
+    // não batem com as respostas (ex.: concluídas antes desta correção)
+    // têm as NCs ausentes criadas aqui, de forma idempotente por pergunta.
+    if (inspection.status === 'COMPLETED') {
+      await this.reconcileNonConformities(inspection);
+      // recarrega as NCs para a resposta já refletir a reconciliação
+      inspection.nonConformities = await this.prisma.nonConformity.findMany({
+        where: { inspectionId: id },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
+
     // Build answer map for frontend
     const answerMap: Record<string, any> = {};
     for (const answer of inspection.answers) {
@@ -209,6 +221,75 @@ export class InspectionsService {
     });
   }
 
+  /**
+   * Reteste 23/12 (item 5): reconcilia as NCs de uma inspeção CONCLUÍDA
+   * com as respostas — cria as ausentes (idempotente por pergunta) para o
+   * relatório, o PDF e a página pública listarem TODAS as não
+   * conformidades marcadas, batendo com o score.
+   */
+  private async reconcileNonConformities(inspection: {
+    id: string;
+    status: string;
+    answers?: any[];
+    checklist?: { sections?: { title: string; questions?: any[] }[] } | null;
+  }) {
+    if (inspection.status !== 'COMPLETED') return;
+    try {
+      const answers = inspection.answers ?? [];
+      if (answers.length === 0) return;
+
+      const isNotApplicable = (answer?: { value?: string | null }) => {
+        const v = String(answer?.value ?? '').trim().toLowerCase();
+        return ['na', 'n/a', 'não se aplica', 'nao se aplica', 'n.a.'].includes(v);
+      };
+      const isNegative = (answer: any) => {
+        return (
+          answer.booleanValue === false ||
+          ['no', 'nao', 'não', 'false', '0', 'não conforme', 'nao conforme', 'nc']
+            .includes(String(answer.value ?? '').trim().toLowerCase())
+        );
+      };
+
+      const toCreate: any[] = [];
+      for (const section of inspection.checklist?.sections ?? []) {
+        for (const question of section.questions ?? []) {
+          if (question.type !== 'YES_NO') continue;
+          const answer = answers.find((a) => a.questionId === question.id);
+          if (!answer || isNotApplicable(answer) || !isNegative(answer)) continue;
+          toCreate.push({
+            questionId: question.id,
+            description: question.text,
+            reference: question.reference || null,
+            category: section.title || null,
+            severity: (question.critical ? 'HIGH' : 'MEDIUM') as any,
+            status: 'PENDING',
+            notes: answer.notes || null,
+            photos: answer.photos || [],
+          });
+        }
+      }
+      if (toCreate.length === 0) return;
+
+      const existing = await this.prisma.nonConformity.findMany({
+        where: { inspectionId: inspection.id, questionId: { not: null } },
+        select: { questionId: true },
+      });
+      const existingQids = new Set(existing.map((nc) => nc.questionId));
+      const missing = toCreate.filter((nc) => !existingQids.has(nc.questionId));
+      if (missing.length > 0) {
+        await this.prisma.nonConformity.createMany({
+          data: missing.map((nc) => ({ ...nc, inspectionId: inspection.id })),
+        });
+        this.logger.log(
+          `Reconciliação: ${missing.length} NC(s) criada(s) para a inspeção ${inspection.id}`,
+        );
+      }
+    } catch (err: any) {
+      // nunca derruba a leitura do relatório
+      this.logger.warn(`Reconciliação de NCs falhou (${inspection.id}): ${err?.message}`);
+    }
+  }
+
   async complete(id: string, companyId: string) {
     const inspection = await this.findById(id, companyId);
     if (inspection.status !== 'IN_PROGRESS') {
@@ -237,6 +318,8 @@ export class InspectionsService {
       category: string | null;
       severity: 'MEDIUM' | 'HIGH' | 'LOW';
       questionId: string;
+      notes: string | null;
+      photos: string[];
     }> = [];
 
     if (inspection.checklist) {
@@ -271,6 +354,11 @@ export class InspectionsService {
                   category: section.title || null,
                   severity: question.critical ? 'HIGH' : 'MEDIUM',
                   questionId: question.id,
+                  // Reteste 23/12 (itens 1 e 5): a observação e as fotos do
+                  // item viajam junto da NC — o relatório (tela, PDF e
+                  // página pública) mostra tudo junto da não conformidade.
+                  notes: answer.notes || null,
+                  photos: answer.photos || [],
                 });
               }
             }
@@ -301,21 +389,29 @@ export class InspectionsService {
     const score = totalWeight > 0 ? (totalScore / totalWeight) * 100 : null;
 
     // Grava as não conformidades derivadas das respostas (idempotente por
-    // inspeção: só existe um complete, mas se já houver NCs registradas —
-    // ex.: inspeção de demonstração — não duplica).
+    // PERGUNTA — se a inspeção já tem NCs (demonstração, reconciliação),
+    // cria apenas as que faltam; nunca duplica).
     if (nonConformitiesFromAnswers.length > 0) {
-      const existingCount = await this.prisma.nonConformity.count({
-        where: { inspectionId: id },
+      const existing = await this.prisma.nonConformity.findMany({
+        where: { inspectionId: id, questionId: { not: null } },
+        select: { questionId: true },
       });
-      if (existingCount === 0) {
+      const existingQids = new Set(existing.map((nc) => nc.questionId));
+      const missing = nonConformitiesFromAnswers.filter(
+        (nc) => !existingQids.has(nc.questionId),
+      );
+      if (missing.length > 0) {
         await this.prisma.nonConformity.createMany({
-          data: nonConformitiesFromAnswers.map((nc) => ({
+          data: missing.map((nc) => ({
             inspectionId: id,
             description: nc.description,
             reference: nc.reference,
             category: nc.category,
             severity: nc.severity as any,
             status: 'PENDING',
+            questionId: nc.questionId,
+            notes: nc.notes,
+            photos: nc.photos,
           })),
         });
       }

@@ -18,6 +18,7 @@ import { SkeletonCard, Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
+import { InstallAppButton } from '@/components/shared/install-app-button';
 import { useAuth } from '@/stores/auth-store';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { usePlanUsage } from '@/hooks/use-plan-usage';
@@ -119,6 +120,8 @@ export default function DashboardPage() {
           title="Dashboard"
           description="Bem-vindo de volta! Aqui está o resumo do seu dia."
         >
+          {/* Reteste 23/12 (item 2): botão de instalação visível no dashboard */}
+          <InstallAppButton compact />
           <Button variant="outline" size="sm">
             <CalendarDays className="h-4 w-4 mr-2" />
             Hoje

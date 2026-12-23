@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
 import { DeleteAccountDialog } from '@/components/delete-account-dialog';
+import { InstallAppButton } from '@/components/shared/install-app-button';
 import { toast } from 'sonner';
 import { getInitials } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
@@ -96,8 +97,14 @@ export default function ProfileSettingsPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-foreground">Perfil</h2>
-        <p className="text-muted-foreground mt-1">Gerencie suas informações pessoais</p>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="text-2xl font-bold text-foreground">Perfil</h2>
+            <p className="text-muted-foreground mt-1">Gerencie suas informações pessoais</p>
+          </div>
+          {/* Reteste 23/12 (item 2): botão de instalação nas configurações */}
+          <InstallAppButton compact />
+        </div>
       </div>
 
       {/* Avatar */}

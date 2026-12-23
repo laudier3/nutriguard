@@ -25,7 +25,7 @@ export function useInspection(id: string) {
   });
 }
 
-export function useCreateInspection() {
+export function useCreateInspection(options?: { suppressErrorToast?: boolean }) {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -43,7 +43,11 @@ export function useCreateInspection() {
       toast.success('Inspeção criada com sucesso!');
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || 'Erro ao criar inspeção');
+      // Página /inspections/new trata o erro (inclusive o fluxo offline
+      // com toast próprio) quando suppressErrorToast está ativo.
+      if (!options?.suppressErrorToast) {
+        toast.error(error?.response?.data?.message || 'Erro ao criar inspeção');
+      }
     },
   });
 }
