@@ -169,6 +169,32 @@ export default function InspectionConductPage() {
     return () => clearTimeout(timer);
   }, [answers, answersInitialized, id, showSaveBadge]);
 
+  // ── Sincronização automática ao voltar o sinal ──────────────────────────
+  // (1) Evento online: envia a seção atual ao servidor assim que a conexão
+  //     volta — sem esperar o usuário clicar em "Próxima";
+  // (2) Fila do aparelho esvaziada (ng:offline-synced): tudo confirmado no
+  //     servidor, o rascunho local pode ser limpo.
+  const submitRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    submitRef.current = submitAnswers;
+  });
+  useEffect(() => {
+    if (!answersInitialized) return;
+    const onOnline = () => {
+      if (navigator.onLine) void submitRef.current();
+    };
+    const onSynced = () => {
+      void clearInspectionDraft(id);
+      showSaveBadge('synced', 3000);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('ng:offline-synced', onSynced);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('ng:offline-synced', onSynced);
+    };
+  }, [answersInitialized, id, showSaveBadge]);
+
   /** Anexa uma foto a QUALQUER item (Sim/Não, múltipla, texto etc.). */
   const addPhoto = (questionId: string, sectionId: string, file: File) => {
     const reader = new FileReader();
