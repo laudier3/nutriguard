@@ -17,11 +17,12 @@
 //   estáticos NÃO sensíveis da própria origem (offline, ícones). Nunca
 //   armazenam nem reenviam tokens/senhas/dados privados do usuário.
 
-const CACHE = 'nutriguards-v5';
+const CACHE = 'nutriguards-v6';
 const PAGES = 'nutriguards-pages-v1';
 const DATA_CACHE = 'nutriguards-data-v1';
 const OFFLINE_URL = '/offline';
 const SHELL_URLS = ['/login', '/register'];
+const PRECACHE_MANIFEST = '/precache-manifest.json';
 
 // ── Utilidades ──────────────────────────────────────────────────────────
 
@@ -91,13 +92,32 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// ── Install: pré-cache do shell (offline, login, registro) ──────────────
+// ── Install: pré-cache do shell + estrutura do app ────────────────────────
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then(async (cache) => {
       await Promise.allSettled([cache.addAll([OFFLINE_URL, '/icons/icon-192.png'])]);
       await cachePageWithAssets(cache, '/login');
       await cachePageWithAssets(cache, '/register');
+
+      // Reteste 23/12: pré-cache da ESTRUTURA DO APP (manifest gerado no
+      // build com todos os chunks JS/CSS). Cada asset é tentado à parte —
+      // uma falha nunca derruba o install do worker.
+      try {
+        const res = await fetch(PRECACHE_MANIFEST, { cache: 'no-store' });
+        if (res.ok) {
+          const manifest = await res.json();
+          const urls = (manifest?.urls || []).slice(0, 400);
+          await Promise.allSettled(
+            urls.map((u) =>
+              cache.add(new Request(new URL(u, self.location.origin))),
+            ),
+          );
+        }
+      } catch {
+        // manifest indisponível: segue só com o shell
+      }
+
       await self.skipWaiting();
     }),
   );

@@ -15,7 +15,14 @@ import {
   type InstallResult,
 } from '@/lib/pwa-install';
 
-export function InstallAppButton({ onAction }: { onAction?: () => void }) {
+export function InstallAppButton({
+  onAction,
+  compact = false,
+}: {
+  onAction?: () => void;
+  /** Variante para o header (pill) em vez do item de menu. */
+  compact?: boolean;
+}) {
   const [available, setAvailable] = useState(false);
   const [iosHelp, setIosHelp] = useState(false);
 
@@ -49,11 +56,15 @@ export function InstallAppButton({ onAction }: { onAction?: () => void }) {
     <>
       <button
         onClick={handleInstall}
-        className="flex items-center gap-2 w-full rounded-lg px-3 py-2 text-sm text-foreground hover:bg-accent transition-colors"
+        className={
+          compact
+            ? "flex items-center gap-1.5 rounded-full border border-border bg-background hover:bg-accent px-3 py-1.5 text-xs font-medium text-foreground transition-colors"
+            : "flex items-center gap-2 w-full rounded-lg px-3 py-2 text-sm text-foreground hover:bg-accent transition-colors"
+        }
       >
-        <Download className="h-4 w-4" /> Instalar aplicativo
+        <Download className="h-3.5 w-3.5" /> Instalar aplicativo
       </button>
-      <div className="my-1 border-t border-border" />
+      {!compact && <div className="my-1 border-t border-border" />}
 
       {/* Instruções para iOS — Safari não tem beforeinstallprompt */}
       {iosHelp && (

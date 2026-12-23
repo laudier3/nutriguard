@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/stores/auth-store";
 import { useMobileSidebar } from "@/stores/mobile-sidebar-store";
-import { useNetworkStatus } from "@/hooks/use-network-status";
 import { GlobalSearch } from "@/components/shared/global-search";
 import { InstallAppButton } from "@/components/shared/install-app-button";
 import { cn, getInitials } from "@/lib/utils";
@@ -37,7 +36,28 @@ const ROLE_LABELS: Record<string, string> = {
 export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const isOnline = useNetworkStatus();
+  // Reteste 23/12: estado de rede + fila SEMPRE visível (não só offline).
+  // O OfflineSync publica via evento 'ng:offline-state' (Online/Offline/
+  // Sincronizando N pendências).
+  const [net, setNet] = useState<{ online: boolean; pending: number; flushing: boolean }>({
+    online: typeof navigator === "undefined" ? true : navigator.onLine,
+    pending: 0,
+    flushing: false,
+  });
+  useEffect(() => {
+    const onState = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail && typeof detail.online === "boolean") {
+        setNet({
+          online: detail.online,
+          pending: detail.pending ?? 0,
+          flushing: !!detail.flushing,
+        });
+      }
+    };
+    window.addEventListener("ng:offline-state", onState);
+    return () => window.removeEventListener("ng:offline-state", onState);
+  }, []);
   const { user, logout } = useAuth();
   const avatarUrl = useFileViewUrl(user?.avatar);
   const { theme, setTheme } = useTheme();
@@ -108,13 +128,31 @@ export function Header() {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
-        {!isOnline && (
+        <InstallAppButton compact />
+        {/* Reteste 23/12: indicador de estado sempre visível */}
+        {!net.online ? (
           <span
-            title="Sem conexão — os dados são sincronizados quando o sinal voltar"
+            title="Sem conexão — os dados são salvos neste aparelho e sincronizados quando o sinal voltar"
             className="hidden sm:flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
             Offline
+          </span>
+        ) : net.flushing || net.pending > 0 ? (
+          <span
+            title={`${net.pending} item(ns) aguardando sincronização`}
+            className="hidden sm:flex items-center gap-1.5 rounded-full bg-blue-100 dark:bg-blue-950/70 border border-blue-300 dark:border-blue-800 px-2.5 py-1 text-xs font-medium text-blue-800 dark:text-blue-300"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" />
+            Sincronizando {net.pending}
+          </span>
+        ) : (
+          <span
+            title="Conectado — alterações são sincronizadas na hora"
+            className="hidden sm:flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Online
           </span>
         )}
         {/* Theme toggle */}

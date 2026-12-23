@@ -50,8 +50,15 @@ export async function enablePushNotifications(): Promise<PushEnableResult> {
     if (permission !== 'granted') return 'denied';
 
     const registration = await navigator.serviceWorker.ready;
+    // Garante que o worker MAIS NOVO está ativo antes de inscrever (evita
+    // inscrições presas em versão antiga do SW após um deploy)
+    try {
+      await registration.update();
+    } catch {
+      // segue com o worker atual
+    }
 
-    const { data } = await api.get('/push/vapid-public-key');
+    const { data } = await api.get('/push/vapid-public-key', { timeout: 10000 });
     if (!data?.publicKey) return 'error';
 
     const subscription = await registration.pushManager.subscribe({
@@ -63,7 +70,7 @@ export async function enablePushNotifications(): Promise<PushEnableResult> {
     await api.post('/push/subscriptions', {
       endpoint: json.endpoint,
       keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth },
-    });
+    }, { timeout: 15000 });
 
     return 'enabled';
   } catch {

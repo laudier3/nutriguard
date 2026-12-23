@@ -32,6 +32,12 @@ describe('sw.js — cache e offline', () => {
     expect(sw).toContain('/_next/static/');
   });
 
+  it('pré-cacheia a estrutura do app via manifest gerado no build', () => {
+    expect(sw).toContain("const PRECACHE_MANIFEST = '/precache-manifest.json'");
+    expect(sw).toContain("fetch(PRECACHE_MANIFEST, { cache: 'no-store' })");
+    expect(sw).toContain('manifest?.urls');
+  });
+
   it('faz write-through das páginas visitadas e purga tudo no logout', () => {
     // Online: guarda a última versão visitada de cada página (cache PAGES)
     expect(sw).toContain("const PAGES = 'nutriguards-pages-v1'");

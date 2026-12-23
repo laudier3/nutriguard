@@ -8,6 +8,7 @@ config({ path: resolve(__dirname, '..', '.env') });
 config({ path: resolve(__dirname, '..', '..', '.env') });
 
 import { NestFactory } from '@nestjs/core';
+import { NestApplication } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
@@ -30,6 +31,11 @@ async function bootstrap() {
   // Security
   app.use(helmet());
   app.use(cookieParser());
+
+  // Fotos por item da inspeção viajam como data URLs (redimensionadas para
+  // 800px) dentro do JSON das respostas — o limite padrão de 100kb estouraria
+  // com 1 foto. 25mb comporta uma seção inteira com fotos, com folga.
+  (app as NestApplication).useBodyParser('json', { limit: '25mb' });
 
   // CORS
   app.enableCors({

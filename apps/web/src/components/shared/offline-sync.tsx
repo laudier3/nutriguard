@@ -20,21 +20,34 @@ export function OfflineSync() {
   const [pending, setPending] = useState(0);
   const flushingRef = useRef(false);
 
-  const refreshPending = async () => {
+  // Reteste 23/12: publica o estado para outros componentes (pill do header)
+  // — Online/Offline/Sincronizando sempre visíveis, não só quando offline.
+  const publishState = (online: boolean, pendingCount: number, flushing = false) => {
+    window.dispatchEvent(new CustomEvent("ng:offline-state", {
+      detail: { online, pending: pendingCount, flushing },
+    }));
+  };
+
+  const refreshPending = async (online = true) => {
+    let count = 0;
     try {
-      setPending(await queueLength());
+      count = await queueLength();
     } catch {
-      setPending(0);
+      count = 0;
     }
+    setPending(count);
+    publishState(online, count);
+    return count;
   };
 
   const flush = async () => {
     if (flushingRef.current) return;
     flushingRef.current = true;
+    publishState(true, pending, true);
     try {
       const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
       const result: SyncResult = await flushOfflineQueue(token);
-      await refreshPending();
+      const count = await refreshPending(true);
       if (result.sent > 0) {
         toast.success(
           result.skippedConflicts > 0
@@ -44,19 +57,28 @@ export function OfflineSync() {
         );
         window.dispatchEvent(new CustomEvent("ng:offline-synced"));
       }
+      void count;
     } finally {
       flushingRef.current = false;
+      publishState(true, pending);
     }
   };
 
   useEffect(() => {
-    refreshPending();
+    const boot = async () => {
+      await refreshPending(navigator.onLine);
+    };
+    void boot();
 
     const onOnline = () => {
       setIsOnline(true);
+      publishState(true, pending, true);
       flush();
     };
-    const onOffline = () => setIsOnline(false);
+    const onOffline = () => {
+      setIsOnline(false);
+      publishState(false, pending);
+    };
 
     // SW: Background Sync pediu o flush (conectividade voltou)
     const onSwMessage = (event: MessageEvent) => {
@@ -78,6 +100,7 @@ export function OfflineSync() {
         navigator.serviceWorker.removeEventListener("message", onSwMessage);
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (isOnline && pending === 0) return null;

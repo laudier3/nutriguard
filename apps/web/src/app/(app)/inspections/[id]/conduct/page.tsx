@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft, Camera, MapPin, CheckCircle2, XCircle,
   AlertTriangle, ChevronRight, ChevronLeft, Clock,
-  Star, Loader2, Ban,
+  Star, Loader2, Ban, CloudUpload, HardDrive,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -17,6 +17,13 @@ import { toast } from 'sonner';
 import { useInspection, useCompleteInspection } from '@/hooks/use-inspections';
 import { inspectionsApi } from '@/lib/api-services';
 import { enqueueOffline } from '@/lib/offline-queue';
+import {
+  saveInspectionDraft,
+  loadInspectionDraft,
+  removeInspectionDraftQuestions,
+  clearInspectionDraft,
+  type DraftAnswer,
+} from '@/lib/inspection-draft';
 
 interface QuestionState {
   questionId: string;
@@ -24,6 +31,8 @@ interface QuestionState {
   value: any;
   answered: boolean;
   notes?: string;
+  /** Fotos anexadas a QUALQUER item (reteste 23/12) — data URLs locais */
+  photos?: string[];
 }
 
 /** Valor conta como respondido se não for vazio, lista vazia ou '[]'. */
@@ -48,8 +57,17 @@ export default function InspectionConductPage() {
   const [submitting, setSubmitting] = useState(false);
   const [answersInitialized, setAnswersInitialized] = useState(false);
   const [offlinePending, setOfflinePending] = useState(false);
+  // Reteste 23/12: selo de estado do salvamento local (sempre visível)
+  const [saveBadge, setSaveBadge] = useState<'idle' | 'saved-local' | 'synced'>('idle');
+  const saveBadgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Init answers from loaded inspection data
+  const showSaveBadge = useCallback((badge: 'saved-local' | 'synced', ms = 4000) => {
+    setSaveBadge(badge);
+    if (saveBadgeTimer.current) clearTimeout(saveBadgeTimer.current);
+    saveBadgeTimer.current = setTimeout(() => setSaveBadge('idle'), ms);
+  }, []);
+
+  // Init answers from loaded inspection data + restauração do rascunho local
   useEffect(() => {
     if (!insp || answersInitialized) return;
     const map: Record<string, QuestionState> = {};
@@ -71,12 +89,45 @@ export default function InspectionConductPage() {
           value,
           answered: !!existing,
           notes: existing?.notes ?? '',
+          photos: existing?.photos ?? [],
         };
       }
     }
-    setAnswers(map);
-    setAnswersInitialized(true);
-  }, [insp, answersInitialized]);
+
+    // Restaura o rascunho local (reteste 23/12): respostas/observações/fotos
+    // salvas neste aparelho e ainda não confirmadas pelo servidor vencem o
+    // estado vindo da API — recarregar/fechar nunca zera o que foi marcado.
+    // Se o servidor tiver uma edição MAIS RECENTE (outro aparelho), ele vence.
+    loadInspectionDraft(id).then((draft) => {
+      if (!draft) { setAnswers(map); setAnswersInitialized(true); return; }
+      let restored = 0;
+      for (const [qid, d] of Object.entries(draft.answers)) {
+        if (!map[qid]) continue; // pergunta removida do checklist
+        const serverTs = (answerMap[qid]?.updatedAt || answerMap[qid]?.answeredAt)
+          ? new Date(answerMap[qid].updatedAt || answerMap[qid].answeredAt).getTime()
+          : 0;
+        if (answerMap[qid] && serverTs > (d.savedAt ?? 0)) continue; // servidor mais novo
+        map[qid] = {
+          questionId: d.questionId,
+          sectionId: d.sectionId,
+          value: d.value,
+          answered: d.answered,
+          notes: d.notes ?? '',
+          photos: d.photos ?? [],
+        };
+        restored++;
+      }
+      if (restored > 0) {
+        toast.info(`Respostas restauradas deste aparelho (${restored} item(ns)).`, { id: 'draft-restored' });
+        showSaveBadge('saved-local', 5000);
+      }
+      setAnswers(map);
+      setAnswersInitialized(true);
+    }).catch(() => {
+      setAnswers(map);
+      setAnswersInitialized(true);
+    });
+  }, [insp, answersInitialized, id, showSaveBadge]);
 
   const sections = insp?.checklist?.sections || [];
   const section = sections[currentSection];
@@ -89,6 +140,65 @@ export default function InspectionConductPage() {
       if (!current) return prev;
       return { ...prev, [questionId]: { ...current, notes } };
     });
+  };
+
+  // ── Reteste 23/12: autosave NA HORA em IndexedDB (debounce 700ms) ────────
+  // Toda resposta/observação/foto é persistida neste aparelho segundos após
+  // a mudança — recarregar a página ou fechar o app nunca zera o progresso,
+  // com ou sem internet.
+  useEffect(() => {
+    if (!answersInitialized) return;
+    const timer = setTimeout(() => {
+      const draftAnswers: Record<string, DraftAnswer> = {};
+      for (const a of Object.values(answers)) {
+        if (!a.answered && !(a.notes ?? '').trim() && !(a.photos?.length)) continue;
+        draftAnswers[a.questionId] = {
+          questionId: a.questionId,
+          sectionId: a.sectionId,
+          value: a.value,
+          answered: a.answered,
+          notes: a.notes ?? '',
+          photos: a.photos ?? [],
+          savedAt: Date.now(),
+        };
+      }
+      void saveInspectionDraft(id, draftAnswers).then(() => {
+        if (Object.keys(draftAnswers).length > 0) showSaveBadge('saved-local');
+      });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [answers, answersInitialized, id, showSaveBadge]);
+
+  /** Anexa uma foto a QUALQUER item (Sim/Não, múltipla, texto etc.). */
+  const addPhoto = (questionId: string, sectionId: string, file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 800;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+        setAnswers((prev) => {
+          const current = prev[questionId];
+          if (!current) return prev;
+          return {
+            ...prev,
+            [questionId]: {
+              ...current,
+              photos: [...(current.photos ?? []), dataUrl],
+            },
+          };
+        });
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   const answerQuestion = (sectionId: string, question: any, value: any) => {
@@ -122,6 +232,8 @@ export default function InspectionConductPage() {
           sectionId: a.sectionId,
           value: a.value,
           notes: a.notes || undefined,
+          // Fotos anexadas ao item (reteste 23/12) — vão junto da resposta
+          photos: a.photos?.length ? a.photos : undefined,
           // Sim/Não também grava o booleano — score e relatório dependem dele
           ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
           // Numérica grava numericValue — o score pondera (numericValue / maxValue)
@@ -135,6 +247,9 @@ export default function InspectionConductPage() {
     try {
       await inspectionsApi.submitAnswers(id, { answers: sectionAnswers });
       setOfflinePending(false);
+      showSaveBadge('synced', 3000);
+      // Confirmado pelo servidor: remove essas perguntas do rascunho local
+      await removeInspectionDraftQuestions(id, sectionAnswers.map((a: { questionId: string }) => a.questionId));
     } catch (err: any) {
       // Item 2 dos diferenciais: sem conexão → salva na fila do aparelho.
       // O OfflineSync reenvia automaticamente quando o sinal voltar.
@@ -143,6 +258,7 @@ export default function InspectionConductPage() {
         await enqueueOffline("POST", `/api/v1/inspections/${id}/answers`, { answers: sectionAnswers });
         setOfflinePending(true);
         toast.info("Sem conexão — respostas salvas neste aparelho e serão sincronizadas automaticamente.", { id: "offline-answers" });
+        showSaveBadge('saved-local', 5000);
       }
       // outros erros: silencioso (retry na próxima seção)
     }
@@ -184,6 +300,7 @@ export default function InspectionConductPage() {
             sectionId: a.sectionId,
             value: a.value,
             notes: a.notes || undefined,
+            photos: a.photos?.length ? a.photos : undefined,
             ...(question?.type === 'YES_NO' ? { booleanValue: a.value === 'yes' } : {}),
           };
         });
@@ -203,12 +320,15 @@ export default function InspectionConductPage() {
       try {
         await completeInspection.mutateAsync(id);
         toast.success('Inspeção concluída!');
+        // Tudo confirmado no servidor: o rascunho local pode ir embora
+        await clearInspectionDraft(id);
         router.push(`/inspections/${id}/report`);
       } catch (err: any) {
         const isNetworkError = !err?.response || err?.code === "ERR_NETWORK" || err?.message?.includes("Network");
         if (isNetworkError) {
           // Item 2: finalização offline — o relatório fica pendente de
-          // sincronização e é gerado quando o sinal voltar
+          // sincronização e é gerado quando o sinal voltar. O rascunho
+          // local é mantido até a sincronização concluir.
           await enqueueOffline("POST", `/api/v1/inspections/${id}/complete`, {});
           toast.success("Inspeção finalizada offline — o relatório será gerado quando o aparelho sincronizar.");
           router.push(`/inspections/${id}/report`);
@@ -561,9 +681,27 @@ export default function InspectionConductPage() {
       {section && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <h2 className="text-lg font-bold text-foreground min-w-0 break-words">{section.title}</h2>
-          <span className="text-sm text-muted-foreground flex-shrink-0">
-            Seção {currentSection + 1} de {sections.length}
-          </span>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Reteste 23/12: selo de salvamento SEMPRE visível durante a inspeção */}
+            {saveBadge === 'saved-local' && (
+              <span className="flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+                <HardDrive className="h-3 w-3" /> Salvo neste aparelho
+              </span>
+            )}
+            {saveBadge === 'synced' && (
+              <span className="flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                <CloudUpload className="h-3 w-3" /> Sincronizado
+              </span>
+            )}
+            {offlinePending && (
+              <span className="flex items-center gap-1.5 rounded-full bg-blue-100 dark:bg-blue-950/70 border border-blue-300 dark:border-blue-800 px-2.5 py-1 text-xs font-medium text-blue-800 dark:text-blue-300">
+                <CloudUpload className="h-3 w-3 animate-pulse" /> Sincroniza quando houver conexão
+              </span>
+            )}
+            <span className="text-sm text-muted-foreground">
+              Seção {currentSection + 1} de {sections.length}
+            </span>
+          </div>
         </div>
       )}
 
@@ -621,6 +759,49 @@ export default function InspectionConductPage() {
                     placeholder="Observação deste item (opcional) — aparece no relatório"
                     className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 resize-y"
                   />
+
+                  {/* Reteste 23/12: foto por item — qualquer pergunta aceita
+                      anexo; redimensionada para 800px e salva neste aparelho
+                      (funciona offline, sincroniza junto da resposta) */}
+                  {(state?.photos?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {state!.photos!.map((photo: string, i: number) => (
+                        <div key={i} className="relative h-16 w-16 rounded-lg overflow-hidden border border-border">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={photo} alt={`Foto ${i + 1} do item`} className="h-full w-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => setAnswers((prev) => ({
+                              ...prev,
+                              [question.id]: {
+                                ...prev[question.id],
+                                photos: prev[question.id]?.photos?.filter((_, idx) => idx !== i) ?? [],
+                              },
+                            }))}
+                            aria-label={`Remover foto ${i + 1}`}
+                            className="absolute top-0 right-0 bg-black/60 text-white rounded-bl p-0.5"
+                          >
+                            <XCircle className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-border hover:border-primary px-3 py-1.5 text-xs text-muted-foreground cursor-pointer transition-colors">
+                    <Camera className="h-3.5 w-3.5" />
+                    Anexar foto deste item
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) addPhoto(question.id, section!.id, file);
+                      }}
+                    />
+                  </label>
 
                   {/* Help text */}
                   {question.helpText && (
