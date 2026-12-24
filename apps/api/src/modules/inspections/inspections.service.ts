@@ -7,12 +7,16 @@ import {
   CreateNonConformityDto, UpdateNonConformityDto,
   CreateActionPlanDto, UpdateActionPlanDto,
 } from './dto/inspection.dto';
+import { ReportsService } from '../reports/reports.service';
 
 @Injectable()
 export class InspectionsService {
   private readonly logger = new Logger(InspectionsService.name);
 
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly reportsService: ReportsService,
+  ) {}
 
   // Helper: only include companyId filter if it's not null (SUPER_ADMIN sees all)
   private cw(companyId: string | null): { companyId?: string } {
@@ -415,6 +419,32 @@ export class InspectionsService {
           })),
         });
       }
+    }
+
+    // Reteste 23/12 (item 4): o relatório nasce JUNTO com a conclusão —
+    // o QR valida na primeira leitura, sem depender de o usuário abrir a
+    // página do relatório para o registro ser criado.
+    try {
+      const existingReport = await this.prisma.report.findFirst({
+        where: { inspectionId: id },
+        select: { id: true },
+      });
+      if (!existingReport) {
+        const inspection = await this.prisma.inspection.findUniqueOrThrow({
+          where: { id },
+          select: { title: true },
+        });
+        const report = await this.reportsService.create(companyId, {
+          type: 'INSPECTION',
+          title: inspection.title || 'Relatório de Inspeção',
+          inspectionId: id,
+        });
+        await this.reportsService.generatePdf(report.id, companyId);
+        this.logger.log(`Relatório ${report.id} criado automaticamente na conclusão da inspeção ${id}`);
+      }
+    } catch (err: any) {
+      // nunca derruba a conclusão — a página do relatório cria depois como fallback
+      this.logger.warn(`Criação automática do relatório falhou (${id}): ${err?.message}`);
     }
 
     return this.prisma.inspection.update({

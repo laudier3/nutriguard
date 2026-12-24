@@ -305,10 +305,33 @@ export class PlanLimitsService {
           _sum: { size: true },
         }),
       ]);
+
+      // Reteste 23/12 (item 5): fotos/vídeos/arquivos anexados às RESPOSTAS
+      // da inspeção vivem como data URLs dentro do banco — antes ficavam
+      // fora do medidor ("0/25600 MB" mesmo com fotos no relatório).
+      const answerMedia = await this.prisma.inspectionAnswer.findMany({
+        where: { inspection: { companyId } },
+        select: { photos: true, videos: true, files: true },
+      });
+      let mediaBytes = 0;
+      const dataUrlBytes = (entry: string): number => {
+        if (entry.startsWith('data:')) {
+          const base64 = entry.split(',')[1] || '';
+          return Math.floor((base64.length * 3) / 4);
+        }
+        return entry.length; // URL/texto — estimativa mínima
+      };
+      for (const a of answerMedia) {
+        for (const arr of [a.photos, a.videos, a.files]) {
+          for (const entry of arr || []) mediaBytes += dataUrlBytes(entry);
+        }
+      }
+
       return (
         (clientFiles._sum.size || 0) +
         (attachments._sum.size || 0) +
-        (reportImages._sum.size || 0)
+        (reportImages._sum.size || 0) +
+        mediaBytes
       );
     } catch {
       return 0;

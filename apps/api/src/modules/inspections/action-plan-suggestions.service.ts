@@ -106,6 +106,10 @@ function findTemplate(description: string, reference: string | null): ActionTemp
       best = template;
     }
   }
+  // Reteste 23/12 (item 6): 1 palavra solta NÃO caracteriza o tema —
+  // ex.: "teor de óleo no rótulo" batia em "óleo" e sugeria trocar o óleo
+  // da fritadeira. Com menos de 2 palavras do tema, usa o texto genérico.
+  if (bestScore < 2) return DEFAULT_ACTION;
   return best ?? DEFAULT_ACTION;
 }
 
@@ -134,10 +138,16 @@ export class ActionPlanSuggestionsService {
       if (hasPlan) continue;
 
       const template = findTemplate(nc.description, nc.reference);
+      // Reteste 23/12 (item 6): sem tema confiável → texto genérico CORRETO
+      // citando o item e a norma — nunca uma ação de outro tema.
+      const action =
+        template === DEFAULT_ACTION
+          ? `Corrigir a não conformidade do item "${nc.description}" conforme a norma ${nc.reference || 'aplicável'}, registrando a ação, o responsável e o prazo.`
+          : template.action;
       suggestions.push({
         nonConformityId: nc.id,
         description: nc.description,
-        action: template.action,
+        action,
         responsibleName: nc.responsibleName || inspection.inspector?.name || null,
         deadline: suggestedDeadline(nc.severity),
         severity: nc.severity,

@@ -6,9 +6,10 @@
 // - App já instalado (standalone): não aparece.
 
 import { useEffect, useState } from 'react';
-import { Download, Share, PlusSquare } from 'lucide-react';
+import { Download, Share, PlusSquare, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
+  isStandalone,
   canInstall,
   promptInstall,
   subscribePwaInstall,
@@ -25,11 +26,17 @@ export function InstallAppButton({
 }) {
   const [available, setAvailable] = useState(false);
   const [iosHelp, setIosHelp] = useState(false);
+  // Reteste 23/12 (item 1): instalado → mostra "App instalado" e não pede
+  // de novo (em vez de simplesmente sumir).
+  const [installed, setInstalled] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     const check = () => {
-      if (mounted) setAvailable(canInstall());
+      if (mounted) {
+        setInstalled(isStandalone());
+        setAvailable(canInstall());
+      }
     };
     check();
     const unsubscribe = subscribePwaInstall(check);
@@ -49,6 +56,17 @@ export function InstallAppButton({
     }
     if (result === 'ios') setIosHelp(true);
   };
+
+  if (installed) {
+    return (
+      <span
+        title="O NutriGuards está instalado neste aparelho"
+        className="flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 px-3 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+      >
+        <CheckCircle2 className="h-3.5 w-3.5" /> App instalado
+      </span>
+    );
+  }
 
   if (!available) return null;
 
