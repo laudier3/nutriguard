@@ -19,7 +19,10 @@ export interface ActionPlanSuggestion {
 }
 
 interface ActionTemplate {
+  /** Palavras de APOIO (peso 1) — sozinhas não caracterizam o tema */
   keywords: string[];
+  /** Palavras DISTINTIVAS do tema (peso 2) — definem a correspondência */
+  strong?: string[];
   action: string;
   verification: string;
 }
@@ -47,7 +50,8 @@ const ACTION_LIBRARY: ActionTemplate[] = [
     verification: 'Apresentar o comprovante de execução do serviço da empresa especializada e o registro de monitoramento.',
   },
   {
-    keywords: ['óleo', 'gordura', 'fritura', '180°c'],
+    keywords: ['óleo'],
+    strong: ['fritura', 'fritadeira', 'fritar', '180°c', 'troca do óleo', 'óleo da fritadeira', 'óleo de fritura'],
     action: 'Trocar o óleo das fritadeiras, instalar/calibrar termômetro de imersão e treinar a equipe no limite de 180°C e nos sinais de alteração do óleo.',
     verification: 'Registrar a troca do óleo e a temperatura de fritura por 7 dias consecutivos.',
   },
@@ -100,15 +104,18 @@ function findTemplate(description: string, reference: string | null): ActionTemp
   let best: ActionTemplate | null = null;
   let bestScore = 0;
   for (const template of ACTION_LIBRARY) {
-    const score = template.keywords.reduce((acc, k) => (text.includes(k) ? acc + 1 : acc), 0);
+    const weak = template.keywords.reduce((acc, k) => (text.includes(k) ? acc + 1 : acc), 0);
+    const strong = (template.strong ?? []).reduce((acc, k) => (text.includes(k) ? acc + 2 : acc), 0);
+    const score = weak + strong;
     if (score > bestScore) {
       bestScore = score;
       best = template;
     }
   }
-  // Reteste 23/12 (item 6): 1 palavra solta NÃO caracteriza o tema —
-  // ex.: "teor de óleo no rótulo" batia em "óleo" e sugeria trocar o óleo
-  // da fritadeira. Com menos de 2 palavras do tema, usa o texto genérico.
+  // Reteste 23/12 (item 6): palavras soltas NÃO caracterizam o tema —
+  // ex.: "óleos e gorduras na tabela nutricional" batia em "óleo" e sugeria
+  // trocar o óleo da fritadeira. Só as palavras DISTINTIVAS (peso 2) ou
+  // 2+ de apoio fecham o tema; senão, texto genérico com item e norma.
   if (bestScore < 2) return DEFAULT_ACTION;
   return best ?? DEFAULT_ACTION;
 }
