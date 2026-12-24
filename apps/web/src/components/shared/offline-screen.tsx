@@ -29,6 +29,10 @@ export function OfflineScreen() {
   const [offline, setOffline] = useState(false);
   const [checking, setChecking] = useState(false);
   const [stillOffline, setStillOffline] = useState(false);
+  // Reteste 23/12 (item 7): o app FUNCIONA offline (inspeções, respostas,
+  // fotos — tudo salvo neste aparelho e sincronizado depois). A tela não
+  // pode bloquear o uso: ganha "Continuar offline" que a dispensa.
+  const [dismissed, setDismissed] = useState(false);
   const probeRef = useRef<() => Promise<boolean>>(async () => true);
 
   useEffect(() => {
@@ -53,6 +57,7 @@ export function OfflineScreen() {
         failures = 0;
         setOffline(false);
         setStillOffline(false);
+        setDismissed(false);
         return true;
       } catch {
         failures += 1;
@@ -108,7 +113,7 @@ export function OfflineScreen() {
     setChecking(false);
   };
 
-  if (!offline) return null;
+  if (!offline || dismissed) return null;
 
   return (
     <div
@@ -128,11 +133,9 @@ export function OfflineScreen() {
         </h1>
 
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Não se preocupe — seus dados continuam seguros no servidor. Para
-          consultar ou salvar informações é preciso conexão: nada aqui é
-          exibido a partir de dados antigos do dispositivo. Assim que a
-          internet voltar, esta tela some sozinha e você continua de onde
-          parou. ☁️
+          Suas inspeções continuam funcionando sem internet: respostas,
+          observações e fotos ficam salvas neste aparelho e sincronizam
+          sozinhas quando a conexão voltar. ☁️
         </p>
 
         {stillOffline && (
@@ -141,10 +144,15 @@ export function OfflineScreen() {
           </p>
         )}
 
-        <Button onClick={retry} disabled={checking} className="mt-6">
-          {checking && <RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
-          {checking ? 'Verificando...' : 'Tentar novamente'}
-        </Button>
+        <div className="mt-6 flex items-center justify-center gap-3">
+          <Button variant="outline" onClick={() => setDismissed(true)}>
+            Continuar offline
+          </Button>
+          <Button onClick={retry} disabled={checking}>
+            {checking && <RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+            {checking ? 'Verificando...' : 'Tentar novamente'}
+          </Button>
+        </div>
       </div>
     </div>
   );
