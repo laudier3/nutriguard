@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from '@/components/ui/card';
 import { toast } from 'sonner';
+import { fireSignupConversion } from '@/lib/ga';
 
 const registerSchema = z.object({
   name: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
@@ -85,7 +86,7 @@ function RegisterForm() {
     setIsLoading(true);
     try {
       const ref = searchParams.get('ref') || localStorage.getItem('affiliate_ref') || undefined;
-      await registerUser({
+      const created = await registerUser({
         email: data.email,
         name: data.name,
         password: data.password,
@@ -94,6 +95,11 @@ function RegisterForm() {
         acceptTerms: data.acceptTerms,
       });
       localStorage.removeItem('affiliate_ref');
+      // Conversão Google Ads (24/12/2026): conta CRIADA de verdade no
+      // servidor (o await acima só resolve com sucesso) — nunca em login,
+      // erro de validação, reload ou volta à tela. fireSignupConversion tem
+      // trava por conta (sessionStorage) contra duplicidade.
+      fireSignupConversion((created as any)?.id || data.email);
       setRegistered(true);
       toast.success('Conta criada com sucesso!');
     } catch (error: any) {

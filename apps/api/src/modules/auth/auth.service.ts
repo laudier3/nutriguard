@@ -341,6 +341,7 @@ export class AuthService {
           referredByClickId: validReferral?.clickId,
         },
       });
+      (user as any).__createdNow = true; // conversão Google Ads (24/12/2026)
     } else if (
       user.googleId !== payload.sub ||
       (payload.picture && user.avatar !== payload.picture) ||
@@ -382,7 +383,12 @@ export class AuthService {
       };
     }
 
-    return this.generateTokens(user, ip, userAgent);
+    // Conversão Google Ads (24/12/2026): o front dispara o evento só quando
+    // a conta foi CRIADA neste fluxo (nunca em login de conta existente).
+    return {
+      ...(await this.generateTokens(user, ip, userAgent)),
+      created: (user as any).__createdNow === true,
+    };
   }
 
   // ===================================================================

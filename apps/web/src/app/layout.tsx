@@ -9,7 +9,7 @@ import { ServiceWorkerRegister } from '@/components/shared/service-worker-regist
 import { PwaInstallRegister } from '@/components/shared/pwa-install-register';
 import { AdvancedPwaSetup } from '@/components/shared/advanced-pwa-setup';
 import { GoogleAnalytics } from '@/components/shared/google-analytics';
-import { GA_MEASUREMENT_ID } from '@/lib/ga';
+import { GA_MEASUREMENT_ID, ADS_ACCOUNT_ID } from '@/lib/ga';
 import { Toaster } from 'sonner';
 import './globals.css';
 
@@ -106,6 +106,7 @@ export default function RootLayout({
               function gtag(){dataLayer.push(arguments);}
               gtag('js', new Date());
               gtag('config', '${GA_MEASUREMENT_ID}');
+              gtag('config', '${ADS_ACCOUNT_ID}');
             `,
           }}
         />
