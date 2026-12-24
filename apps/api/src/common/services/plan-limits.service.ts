@@ -182,7 +182,9 @@ export class PlanLimitsService {
    * Retorna uso atual para indicadores no frontend.
    */
   async getUsage(companyId: string | null, user: JwtPayload) {
-    if (!companyId || user.role === 'SUPER_ADMIN') return {};
+    // Reteste 23/12 (item 5): SUPER_ADMIN com plano também vê o medidor —
+    // antes retornava {} e o dashboard não mostrava o armazenamento real.
+    if (!companyId) return {};
 
     const features = user.plan?.features;
     if (!features) return {};
