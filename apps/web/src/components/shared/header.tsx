@@ -134,7 +134,12 @@ export function Header() {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
-        <InstallAppButton compact />
+        {/* Reteste 24/12: no mobile o selo "Instalar/App instalado" estourava
+            o header e cobria o menu de 3 barras — fica só em telas ≥sm no
+            header (no dashboard e nas configurações continua sempre) */}
+        <div className="hidden sm:block">
+          <InstallAppButton compact />
+        </div>
         {/* Reteste 23/12 (item 3): indicador de estado sempre visível */}
         {!net.online ? (
           <span

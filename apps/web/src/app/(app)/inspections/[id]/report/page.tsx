@@ -367,7 +367,7 @@ export default function InspectionReportPage() {
           </Button>
           <div className="flex items-center gap-2 flex-wrap">
             {report?.id && report.status !== 'SIGNED' && (
-              <Button variant="gradient" size="sm" onClick={() => setSignOpen(true)}>
+              <Button type="button" variant="gradient" size="sm" className="relative z-50" onClick={() => setSignOpen(true)}>
                 <PenLine className="h-4 w-4 mr-1.5" /> Assinar digitalmente
               </Button>
             )}
@@ -704,9 +704,10 @@ export default function InspectionReportPage() {
                       <p className="text-sm text-muted-foreground border-t border-border pt-2">Assinatura do Responsável Técnico</p>
                       {report?.id && (
                         <Button
+                          type="button"
                           variant="gradient"
                           size="sm"
-                          className="mt-3 h-8 no-print"
+                          className="mt-3 h-8 no-print relative z-50"
                           onClick={() => setSignOpen(true)}
                         >
                           <PenLine className="h-4 w-4 mr-1.5" /> Assinar digitalmente
