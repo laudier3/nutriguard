@@ -421,6 +421,19 @@ export class InspectionsService {
       }
     }
 
+    // Grava o status/score PRIMEIRO — o PDF gerado abaixo precisa do score
+    // final (reteste 23/12 item 4: antes o PDF nascia sem pontuação).
+    const completed = await this.prisma.inspection.update({
+      where: { id },
+      data: {
+        status: 'COMPLETED',
+        completedAt: new Date(),
+        score,
+        totalWeight,
+        maxScore: totalWeight,
+      },
+    });
+
     // Reteste 23/12 (item 4): o relatório nasce JUNTO com a conclusão —
     // o QR valida na primeira leitura, sem depender de o usuário abrir a
     // página do relatório para o registro ser criado.
@@ -430,13 +443,9 @@ export class InspectionsService {
         select: { id: true },
       });
       if (!existingReport) {
-        const inspection = await this.prisma.inspection.findUniqueOrThrow({
-          where: { id },
-          select: { title: true },
-        });
         const report = await this.reportsService.create(companyId, {
           type: 'INSPECTION',
-          title: inspection.title || 'Relatório de Inspeção',
+          title: completed.title || 'Relatório de Inspeção',
           inspectionId: id,
         });
         await this.reportsService.generatePdf(report.id, companyId);
@@ -447,16 +456,7 @@ export class InspectionsService {
       this.logger.warn(`Criação automática do relatório falhou (${id}): ${err?.message}`);
     }
 
-    return this.prisma.inspection.update({
-      where: { id },
-      data: {
-        status: 'COMPLETED',
-        completedAt: new Date(),
-        score,
-        totalWeight,
-        maxScore: totalWeight,
-      },
-    });
+    return completed;
   }
 
   async cancel(id: string, companyId: string) {

@@ -518,9 +518,12 @@ export class ReportsService {
       doc.text('Assinatura', margin, y);
       y += 8;
       if (report.signatureUrl) {
-        // Assinatura desenhada (data URL PNG) ou URL de imagem
+        // Assinatura desenhada (data URL PNG/JPEG) ou URL de imagem —
+        // convertida para JPEG (o jsPDF embute PNG vazio)
         try {
-          const imgData = await this.resolveImageData(report.signatureUrl);
+          const imgData = await this.toJpegDataUrl(
+            await this.resolveImageData(report.signatureUrl),
+          );
           const sigW = 60;
           const sigH = 20;
           doc.addImage(imgData, 'JPEG', margin, y, sigW, sigH);
@@ -553,7 +556,8 @@ export class ReportsService {
 
     // --- QR Code ---
     const qrSize = 30;
-    doc.addImage(qrCodeDataUrl, 'JPEG', pageWidth - margin - qrSize, y - 5, qrSize, qrSize);
+    const qrJpeg = await this.toJpegDataUrl(qrCodeDataUrl);
+    doc.addImage(qrJpeg, 'JPEG', pageWidth - margin - qrSize, y - 5, qrSize, qrSize);
     doc.setFontSize(7);
     doc.setTextColor(120, 120, 120);
     doc.text('Valide este relatório', pageWidth - margin - qrSize - 2, y + qrSize - 5, { align: 'right' });
@@ -923,6 +927,31 @@ export class ReportsService {
     if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     return `data:image/png;base64,${buf.toString('base64')}`;
+  }
+
+  /**
+   * Converte um data URL de imagem para JPEG — o jsPDF embute PNG de forma
+   * SILENCIOSAMENTE VAZIA (nenhum erro, nenhuma imagem no PDF). PNG (QR e
+   * assinaturas antigas) passa por pngjs → jpeg-js. Reteste 23/12 (item 4).
+   */
+  private async toJpegDataUrl(dataUrl: string): Promise<string> {
+    if (dataUrl.startsWith('data:image/jpeg')) return dataUrl;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { PNG } = require('pngjs');
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const jpeg = require('jpeg-js');
+
+      const base64 = dataUrl.split(',')[1] || '';
+      const png = PNG.sync.read(Buffer.from(base64, 'base64'));
+      const frame = jpeg.encode(
+        { data: Buffer.from(png.data), width: png.width, height: png.height },
+        88,
+      );
+      return `data:image/jpeg;base64,${Buffer.from(frame.data).toString('base64')}`;
+    } catch {
+      return dataUrl; // conversão falhou: segue com o original
+    }
   }
 
   /**
