@@ -178,12 +178,14 @@ export class ReportsService {
       }
     }
 
-    // Generate QR Code for validation
+    // Generate QR Code for validation (JPEG — o jsPDF embute PNG de forma
+    // silenciosamente vazia; reteste 23/12 item 4)
     const appUrl = this.config.get('appUrl');
     const validationUrl = `${appUrl}/validar/${report.id}`;
     const qrCodeDataUrl = await QRCode.toDataURL(validationUrl, {
       width: 180,
       margin: 2,
+      type: 'image/jpeg',
       color: { dark: '#059669', light: '#ffffff' },
     });
 
@@ -521,7 +523,7 @@ export class ReportsService {
           const imgData = await this.resolveImageData(report.signatureUrl);
           const sigW = 60;
           const sigH = 20;
-          doc.addImage(imgData, 'PNG', margin, y, sigW, sigH);
+          doc.addImage(imgData, 'JPEG', margin, y, sigW, sigH);
           y += sigH + 4;
         } catch {
           y += 4;
@@ -551,7 +553,7 @@ export class ReportsService {
 
     // --- QR Code ---
     const qrSize = 30;
-    doc.addImage(qrCodeDataUrl, 'PNG', pageWidth - margin - qrSize, y - 5, qrSize, qrSize);
+    doc.addImage(qrCodeDataUrl, 'JPEG', pageWidth - margin - qrSize, y - 5, qrSize, qrSize);
     doc.setFontSize(7);
     doc.setTextColor(120, 120, 120);
     doc.text('Valide este relatório', pageWidth - margin - qrSize - 2, y + qrSize - 5, { align: 'right' });

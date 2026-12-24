@@ -47,11 +47,17 @@ export function OfflineSync() {
   const flush = async () => {
     if (flushingRef.current) return;
     flushingRef.current = true;
+    // Reteste 23/12 (item 2): o estado "Sincronizando…" fica visível por
+    // pelo menos 800ms — antes, filas pequenas sincronizavam tão rápido
+    // que o React nem chegava a renderizar o estado intermediário.
+    const startedAt = Date.now();
     publishState(true, pending, { flushing: true });
     try {
       const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
       const result: SyncResult = await flushOfflineQueue(token);
       const count = await refreshPending(true);
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 800) await new Promise((r) => setTimeout(r, 800 - elapsed));
       if (result.sent > 0) {
         toast.success(
           result.skippedConflicts > 0

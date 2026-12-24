@@ -126,7 +126,7 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
         await reportsApi.sign(reportId, {
           signedBy: name.trim(),
           signerDocument: document.trim(),
-          signatureUrl: canvas && hasInkRef.current ? canvas.toDataURL("image/png") : "",
+          signatureUrl: canvas && hasInkRef.current ? canvas.toDataURL("image/jpeg", 0.92) : "",
           signatureType: "ICPB",
           signatureMeta: {
             certFileName: certFile.name,
@@ -156,7 +156,7 @@ export function SignatureModal({ open, onOpenChange, reportId, onSigned }: Signa
       await reportsApi.sign(reportId, {
         signedBy: name.trim(),
         signerDocument: document.trim(),
-        signatureUrl: canvas.toDataURL("image/png"),
+        signatureUrl: canvas.toDataURL("image/jpeg", 0.92),
         signatureType: "DRAWN",
       });
       toast.success("Relatório assinado! O PDF foi atualizado com sua assinatura.");
