@@ -18,6 +18,7 @@ import {
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import Footer from '@/components/features/footer';
+import { fireCtaClick } from '@/lib/ga';
 import { cn, getInitials } from '@/lib/utils';
 import { useFileViewUrl } from '@/hooks/use-file-view-url';
 import { useAuth } from '@/stores/auth-store';
@@ -409,7 +410,7 @@ export default function LandingPage() {
             transition={{ duration: 0.6, delay: 0.3 }}
             className="mt-10 flex items-center justify-center gap-4 flex-wrap"
           >
-            <Link href="/register">
+            <Link href="/register" onClick={() => fireCtaClick('teste_gratis_hero')}>
               <Button variant="gradient" size="xl" className="text-base px-8 py-6 rounded-xl shadow-xl shadow-primary/25">
                 Começar Teste Grátis — 14 Dias
                 <ArrowRight className="ml-2 h-5 w-5" />

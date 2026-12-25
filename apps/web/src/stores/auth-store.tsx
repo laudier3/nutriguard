@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback, type React
 import { api, authApi } from '@/lib/api';
 import { companiesApi } from '@/lib/api-services';
 import { clearOfflineQueue } from '@/lib/offline-queue';
-import { fireSignupConversion } from '@/lib/ga';
+import { fireSignupEvents } from '@/lib/ga';
 import type { PlanFeatures } from '@/lib/access-control';
 
 export interface UserPlan {
@@ -239,10 +239,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('access_token', data.accessToken);
     localStorage.setItem('user_data', JSON.stringify(data.user));
 
-    // Conversão Google Ads (24/12/2026): cadastro SOCIAL que criou a conta
-    // agora (o backend marca created:true) — dispara uma única vez por conta.
+    // Conversão de cadastro (24/12/2026): cadastro SOCIAL que criou a conta
+    // agora (o backend marca created:true) — dispara uma única vez por conta
+    // (sign_up no GA4 + conversão do Google Ads).
     if (data.created === true) {
-      fireSignupConversion(data.user?.id || data.user?.email);
+      fireSignupEvents(data.user?.id || data.user?.email);
     }
 
     setState({

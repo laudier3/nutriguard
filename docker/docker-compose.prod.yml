@@ -123,12 +123,16 @@ services:
         NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
         NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
         NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
+        # Propriedade GA4 EXCLUSIVA do NutriGuards (24/12/2026) — nunca o
+        # G- da propriedade antiga "appmassage-7baca" (VoltaraBR/outros).
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-G-Y793Q3HQMT}
     container_name: nutriguard-web
     restart: always
     environment:
       NEXT_PUBLIC_API_URL: ${API_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_APP_URL: ${APP_URL:-https://nutriguards.com.br}
       NEXT_PUBLIC_MERCADO_PAGO_PUBLIC_KEY: ${MERCADO_PAGO_PUBLIC_KEY}
+      NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-G-Y793Q3HQMT}
       # Server-side: a rota /api/excel verifica o JWT de acesso da API
       JWT_SECRET: ${JWT_SECRET}
       # MinIO interno (rede do compose) — planilhas salvas do /api/excel
