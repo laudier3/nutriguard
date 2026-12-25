@@ -72,7 +72,8 @@ export function Header() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   // Bolinha do sino: só aparece quando há notificações não lidas.
-  // Atualiza ao navegar e a cada 60s (ex.: depois de marcar tudo como lido).
+  // Atualiza ao navegar, a cada 30s e quando a janela volta ao foco
+  // (progresso do paciente chega rápido para a nutricionista).
   useEffect(() => {
     const refresh = () => {
       notificationsApi
@@ -81,8 +82,12 @@ export function Header() {
         .catch(() => {});
     };
     refresh();
-    const timer = setInterval(refresh, 60000);
-    return () => clearInterval(timer);
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
   }, [pathname]);
 
   const handleLogout = async () => {

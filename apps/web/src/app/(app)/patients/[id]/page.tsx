@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft, Plus, Trash2, Pencil, KeyRound, ShieldOff,
+  ArrowLeft, Plus, Trash2, Pencil, KeyRound, ShieldOff, MailPlus, AlertTriangle,
   Utensils, Droplets, Loader2, Scale, CalendarDays,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,10 +36,29 @@ const inputCls =
 // ===================================================================
 // Página de detalhe do paciente (nutricionista)
 // ===================================================================
+
+const VALID_TABS = ['profile', 'meal-plan', 'water', 'evolution'] as const;
+
 export default function PatientDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <PatientDetailContent />
+    </Suspense>
+  );
+}
+
+function PatientDetailContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params.id;
+
+  // Aba endereçável pela URL (?tab=evolution|water|...) — as notificações
+  // de progresso do paciente apontam direto para a aba certa.
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<string>(
+    tabParam && (VALID_TABS as readonly string[]).includes(tabParam) ? tabParam : 'profile',
+  );
 
   const [patient, setPatient] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -200,14 +219,18 @@ export default function PatientDetailPage() {
             <div>
               <p className="text-xs text-muted-foreground">Portal do paciente</p>
               <p className="text-lg font-semibold text-foreground">
-                {patient.hasPortalAccess ? 'Ativo' : 'Desativado'}
+                {patient.portalAccess?.hasPendingInvite
+                  ? 'Convite enviado'
+                  : patient.hasPortalAccess
+                    ? 'Ativo'
+                    : 'Desativado'}
               </p>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      <Tabs defaultValue="profile">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="w-full sm:w-auto flex-wrap h-auto">
           <TabsTrigger value="profile">Perfil</TabsTrigger>
           <TabsTrigger value="meal-plan">Plano Alimentar</TabsTrigger>
@@ -237,15 +260,45 @@ export default function PatientDetailPage() {
 // ===================================================================
 function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void }) {
   const [portalDialogOpen, setPortalDialogOpen] = useState(false);
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
   const [portalEmail, setPortalEmail] = useState(patient.email || '');
+  const [inviteEmail, setInviteEmail] = useState(patient.email || '');
   const [portalPassword, setPortalPassword] = useState('');
-  const [portalSaving, setPortalSaving] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [portalError, setPortalError] = useState<string | null>(null);
   const [portalMessage, setPortalMessage] = useState<string | null>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  // Confirmação de divergência: o email informado difere do cadastrado
+  const [pendingDivergence, setPendingDivergence] = useState<'grant' | 'invite' | null>(null);
 
-  const grant = async () => {
+  const emailDiverges = (email: string) => {
+    const normalized = email.trim().toLowerCase();
+    const registered = (patient.email || '').trim().toLowerCase();
+    return !!registered && normalized !== registered;
+  };
+
+  const doGrant = async () => {
+    setSaving(true);
+    setPortalError(null);
+    try {
+      await patientsApi.grantPortalAccess(patient.id, {
+        email: portalEmail,
+        password: portalPassword,
+      });
+      setPortalMessage(`Acesso criado para ${portalEmail.trim().toLowerCase()}.`);
+      setPortalDialogOpen(false);
+      setPendingDivergence(null);
+      setPortalPassword('');
+      onReload();
+    } catch (err: any) {
+      setPortalError(err?.response?.data?.message || 'Não foi possível conceder o acesso.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const grant = () => {
     if (!portalEmail.trim()) {
       setPortalError('Informe o email de acesso.');
       return;
@@ -254,22 +307,41 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
       setPortalError('A senha deve ter pelo menos 8 caracteres.');
       return;
     }
-    setPortalSaving(true);
+    if (emailDiverges(portalEmail)) {
+      setPendingDivergence('grant');
+      return;
+    }
+    doGrant();
+  };
+
+  const doInvite = async () => {
+    setSaving(true);
     setPortalError(null);
     try {
-      const { data }: any = await patientsApi.grantPortalAccess(patient.id, {
-        email: portalEmail,
-        password: portalPassword,
-      });
-      setPortalMessage(data?.message || 'Acesso concedido.');
-      setPortalDialogOpen(false);
-      setPortalPassword('');
+      await patientsApi.invitePortalAccess(patient.id, { email: inviteEmail });
+      setPortalMessage(
+        `Convite enviado para ${inviteEmail.trim().toLowerCase()} (válido por 7 dias).`,
+      );
+      setInviteDialogOpen(false);
+      setPendingDivergence(null);
       onReload();
     } catch (err: any) {
-      setPortalError(err?.response?.data?.message || 'Não foi possível conceder o acesso.');
+      setPortalError(err?.response?.data?.message || 'Não foi possível enviar o convite.');
     } finally {
-      setPortalSaving(false);
+      setSaving(false);
     }
+  };
+
+  const invite = () => {
+    if (!inviteEmail.trim()) {
+      setPortalError('Informe o email que receberá o convite.');
+      return;
+    }
+    if (emailDiverges(inviteEmail)) {
+      setPendingDivergence('invite');
+      return;
+    }
+    doInvite();
   };
 
   const revoke = async () => {
@@ -284,6 +356,18 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
       setRevoking(false);
     }
   };
+
+  const access = patient.portalAccess;
+  const divergenceWarning = (email: string) =>
+    emailDiverges(email) && (
+      <p className="flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 rounded-lg p-2">
+        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+        <span>
+          Este email é <strong>diferente do cadastrado</strong> ({patient.email}). Ao salvar, você
+          confirmará que o acesso deve ser criado para <strong>{email.trim().toLowerCase()}</strong>.
+        </span>
+      </p>
+    );
 
   return (
     <div className="space-y-4">
@@ -330,19 +414,63 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {patient.hasPortalAccess ? (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="flex items-center gap-2 text-sm text-foreground">
+          {access?.hasPendingInvite ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-sm">
+                <Badge variant="secondary" className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30">
+                  <MailPlus className="h-3 w-3 mr-1" />
+                  Convite enviado
+                </Badge>
+                <span className="text-muted-foreground">
+                  para <strong className="text-foreground">{access.email}</strong>
+                </span>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {access.inviteExpiresAt
+                  ? `O paciente cria a própria senha pelo link do email (válido até ${formatDate(access.inviteExpiresAt)}).`
+                  : 'O paciente cria a própria senha pelo link do email.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => { setInviteEmail(access.email); setInviteDialogOpen(true); }}>
+                  <MailPlus className="h-4 w-4 mr-2" />
+                  Reenviar convite
+                </Button>
+                <Button variant="destructive" size="sm" onClick={() => setRevokeOpen(true)}>
+                  <ShieldOff className="h-4 w-4 mr-2" />
+                  Revogar acesso
+                </Button>
+              </div>
+            </div>
+          ) : access && access.status === 'ACTIVE' ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant="success">
                   <KeyRound className="h-3 w-3 mr-1" />
                   Acesso ativo
                 </Badge>
-                <span className="text-muted-foreground">{patient.email || 'Email vinculado'}</span>
+                <span className="text-muted-foreground">
+                  para <strong className="text-foreground">{access.email}</strong>
+                </span>
+                {access.grantedBy?.name && (
+                  <span className="text-xs text-muted-foreground">
+                    · concedido por {access.grantedBy.name}
+                  </span>
+                )}
               </div>
-              <div className="sm:ml-auto flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => setPortalDialogOpen(true)}>
+              {access.email !== (patient.email || '').trim().toLowerCase() && patient.email && (
+                <p className="flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 rounded-lg p-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Atenção: o acesso está no email <strong>{access.email}</strong>, diferente do
+                    email cadastrado do paciente ({patient.email}). O paciente deve entrar com{' '}
+                    <strong>{access.email}</strong>.
+                  </span>
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => { setPortalEmail(access.email); setPortalDialogOpen(true); }}>
                   <Pencil className="h-4 w-4 mr-2" />
-                  Reenviar / alterar
+                  Alterar acesso
                 </Button>
                 <Button variant="destructive" size="sm" onClick={() => setRevokeOpen(true)}>
                   <ShieldOff className="h-4 w-4 mr-2" />
@@ -355,10 +483,16 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
               <p className="text-sm text-muted-foreground">
                 Este paciente ainda não acessa o portal.
               </p>
-              <Button variant="gradient" size="sm" className="sm:ml-auto" onClick={() => setPortalDialogOpen(true)}>
-                <KeyRound className="h-4 w-4 mr-2" />
-                Conceder acesso
-              </Button>
+              <div className="flex flex-wrap gap-2 sm:ml-auto">
+                <Button variant="outline" size="sm" onClick={() => { setInviteEmail(patient.email || ''); setInviteDialogOpen(true); }}>
+                  <MailPlus className="h-4 w-4 mr-2" />
+                  Enviar convite por e-mail
+                </Button>
+                <Button variant="gradient" size="sm" onClick={() => { setPortalEmail(patient.email || ''); setPortalDialogOpen(true); }}>
+                  <KeyRound className="h-4 w-4 mr-2" />
+                  Conceder acesso
+                </Button>
+              </div>
             </div>
           )}
           {portalMessage && (
@@ -367,7 +501,7 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
         </CardContent>
       </Card>
 
-      {/* Conceder / reenviar acesso */}
+      {/* Conceder / alterar acesso (senha inicial definida pela nutricionista) */}
       <Dialog open={portalDialogOpen} onOpenChange={setPortalDialogOpen}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
@@ -387,6 +521,7 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
                 value={portalEmail}
                 onChange={(e) => setPortalEmail(e.target.value)}
               />
+              {divergenceWarning(portalEmail)}
             </div>
             <div>
               <Label required>Senha inicial (mín. 8 caracteres)</Label>
@@ -401,16 +536,65 @@ function ProfileTab({ patient, onReload }: { patient: any; onReload: () => void 
             {portalError && <p className="text-sm text-destructive">{portalError}</p>}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setPortalDialogOpen(false)} disabled={portalSaving}>
+            <Button variant="outline" onClick={() => setPortalDialogOpen(false)} disabled={saving}>
               Cancelar
             </Button>
-            <Button variant="gradient" onClick={grant} disabled={portalSaving}>
-              {portalSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            <Button variant="gradient" onClick={grant} disabled={saving}>
+              {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Conceder acesso
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Convite por email (paciente cria a própria senha — nunca vira equipe) */}
+      <Dialog open={inviteDialogOpen} onOpenChange={setInviteDialogOpen}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Enviar convite por e-mail</DialogTitle>
+            <DialogDescription>
+              O paciente recebe um link para <strong>criar a própria senha</strong> e entra
+              somente no portal de acompanhamento (sem acesso à área da empresa).
+              O link vale por 7 dias e pode ser reenviado.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label required>Email do convite</Label>
+              <input
+                type="email"
+                className={inputCls}
+                placeholder="paciente@email.com"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+              />
+              {divergenceWarning(inviteEmail)}
+            </div>
+            {portalError && <p className="text-sm text-destructive">{portalError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInviteDialogOpen(false)} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button variant="gradient" onClick={invite} disabled={saving}>
+              {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Enviar convite
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirmação de e-mail divergente do cadastrado */}
+      <ConfirmDialog
+        open={pendingDivergence !== null}
+        onOpenChange={(open) => { if (!open) setPendingDivergence(null); }}
+        title="Confirmar email de acesso"
+        description={`O email informado (${(pendingDivergence === 'grant' ? portalEmail : inviteEmail).trim().toLowerCase()}) é diferente do email cadastrado do paciente (${patient.email || 'sem email cadastrado'}). Criar o acesso para o email informado mesmo assim?`}
+        confirmLabel="Sim, usar este email"
+        variant="default"
+        loading={saving}
+        onConfirm={() => (pendingDivergence === 'grant' ? doGrant() : doInvite())}
+      />
 
       <ConfirmDialog
         open={revokeOpen}
@@ -1277,25 +1461,44 @@ function EvolutionTab({ patientId }: { patientId: string }) {
             <p className="text-sm text-muted-foreground">Nenhum registro de peso.</p>
           ) : (
             <ul className="space-y-2 max-h-72 overflow-y-auto">
-              {weights.map((w: any) => (
-                <li
-                  key={w.id}
-                  className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2 text-sm"
-                >
-                  <div>
-                    <p className="font-semibold text-foreground">{w.weightKg} kg</p>
-                    {w.notes && <p className="text-xs text-muted-foreground">{w.notes}</p>}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-muted-foreground text-xs">
-                      {formatDate(w.measuredAt)}
-                    </span>
-                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeWeight(w.id)}>
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
+              {weights.map((w: any, i: number) => {
+                // Variação vs. registro anterior (lista em ordem decrescente):
+                // ≥2 kg em ≤24 h = destaque para a nutricionista perceber.
+                const prev = weights[i + 1];
+                const delta = prev ? Math.round((w.weightKg - prev.weightKg) * 10) / 10 : null;
+                const hours = prev
+                  ? Math.round(((new Date(w.measuredAt).getTime() - new Date(prev.measuredAt).getTime()) / 3_600_000) * 10) / 10
+                  : null;
+                const bigDelta = delta !== null && hours !== null && Math.abs(delta) >= 2 && hours <= 24;
+                return (
+                  <li
+                    key={w.id}
+                    className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm ${
+                      bigDelta ? 'bg-amber-500/10 border border-amber-500/40' : 'bg-muted/50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{w.weightKg} kg</p>
+                      {w.notes && <p className="text-xs text-muted-foreground">{w.notes}</p>}
+                      {bigDelta && (
+                        <p className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          Variação de {delta! > 0 ? '+' : '−'}{Math.abs(delta!).toLocaleString('pt-BR')} kg em {hours!.toLocaleString('pt-BR')} h
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <span className="text-muted-foreground text-xs">
+                        {formatDate(w.measuredAt)} ·{' '}
+                        {new Date(w.measuredAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeWeight(w.id)}>
+                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>

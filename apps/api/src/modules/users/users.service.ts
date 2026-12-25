@@ -287,6 +287,13 @@ export class UsersService {
     if (!user || user.status !== 'PENDING_VERIFICATION') {
       throw new BadRequestException('Convite inválido ou já utilizado.');
     }
+    // Pacientes nunca entram pelo convite de equipe — o convite do portal
+    // tem fluxo próprio (definir senha em /aceitar-convite-portal)
+    if (user.role === 'CLIENT') {
+      throw new BadRequestException(
+        'Este convite é do portal do paciente — use o link enviado por email para criar sua senha.',
+      );
+    }
     if (!name || !name.trim()) {
       throw new BadRequestException('Informe seu nome.');
     }

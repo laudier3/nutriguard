@@ -369,11 +369,14 @@ model User {
   ownedCompanies Company[] @relation("CompanyOwner")
 
   // Convite para a empresa (fluxo de assento/usuário extra): token só existe
-  // enquanto o convite não foi aceito (armazenado como SHA-256)
-  inviteToken  String?
-  invitedById  String?
-  invitedBy    User?   @relation("UserInvites", fields: [invitedById], references: [id], onDelete: SetNull)
-  invitedUsers User[]  @relation("UserInvites")
+  // enquanto o convite não foi aceito (armazenado como SHA-256).
+  // inviteExpiresAt vale para convites com validade (ex.: portal do paciente);
+  // null = convite de equipe sem expiração (comportamento atual).
+  inviteToken      String?
+  inviteExpiresAt  DateTime?
+  invitedById      String?
+  invitedBy        User?   @relation("UserInvites", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitedUsers     User[]  @relation("UserInvites")
 
   // Permissões por usuário (least privilege): sobrescrevem o mapa de
   // permissões do cargo — { allow: string[], deny: string[] } por recurso.
@@ -405,6 +408,7 @@ model User {
   affiliate           Affiliate?
   leads               Lead[]             @relation("LeadAssignee")
   patientPortal       Patient?           @relation("PatientPortal")
+  grantedPatientPortals Patient[]        @relation("PatientPortalGrantedBy")
   pushSubscriptions   PushSubscription[]
 
   // Activity
@@ -2203,6 +2207,11 @@ model Patient {
   // Acesso ao portal: User com role CLIENT (login normal via /auth/login)
   portalUserId String? @unique
   portalUser   User?   @relation("PatientPortal", fields: [portalUserId], references: [id], onDelete: SetNull)
+
+  // Quem concedeu o acesso ao portal (nutricionista/admin) — recebe as
+  // notificações de progresso do paciente junto com a equipe da empresa.
+  portalAccessGrantedById String?
+  portalAccessGrantedBy   User? @relation("PatientPortalGrantedBy", fields: [portalAccessGrantedById], references: [id], onDelete: SetNull)
 
   mealPlans        MealPlan[]
   waterGoals       WaterGoal[]

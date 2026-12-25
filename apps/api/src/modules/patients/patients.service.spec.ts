@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { PatientsService } from './patients.service';
+import { PatientProgressNotificationsService } from './patient-progress-notifications.service';
 import { MailService } from '../../common/services/mail.service';
 import { ConfigService } from '../../config/config.service';
 
@@ -89,6 +90,14 @@ describe('PatientsService', () => {
         },
         { provide: MailService, useValue: { sendPortalAccess: jest.fn().mockResolvedValue({ sent: true }) } },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('https://app.example.com') } },
+        {
+          provide: PatientProgressNotificationsService,
+          useValue: {
+            notifyWeight: jest.fn().mockResolvedValue(undefined),
+            notifyWater: jest.fn().mockResolvedValue(undefined),
+            notifyNote: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     }).compile();
 
@@ -186,7 +195,7 @@ describe('PatientsService', () => {
     await service.grantPortalAccess('company-1', 'pat-1', {
       email: 'maria@example.com',
       password: 'senha-inicial-123',
-    });
+    }, 'user-grantor-1');
 
     expect(prisma.user.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -199,7 +208,7 @@ describe('PatientsService', () => {
     });
     expect(prisma.patient.update).toHaveBeenCalledWith({
       where: { id: 'pat-1' },
-      data: { portalUserId: 'u-cli-1' },
+      data: { portalUserId: 'u-cli-1', portalAccessGrantedById: 'user-grantor-1' },
     });
     // Email não contém a senha (LGPD)
     const emailArgs = mail.sendPortalAccess.mock.calls[0][0];
@@ -213,7 +222,7 @@ describe('PatientsService', () => {
     await service.grantPortalAccess('company-1', 'pat-1', {
       email: 'maria@example.com',
       password: 'nova-senha-123',
-    });
+    }, 'user-grantor-1');
 
     expect(prisma.user.create).not.toHaveBeenCalled();
     expect(prisma.user.update).toHaveBeenCalledWith({
@@ -227,7 +236,7 @@ describe('PatientsService', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'u-outro' });
 
     await expect(
-      service.grantPortalAccess('company-1', 'pat-1', { email: 'x@example.com', password: 'senha-123456' }),
+      service.grantPortalAccess('company-1', 'pat-1', { email: 'x@example.com', password: 'senha-123456' }, 'user-grantor-1'),
     ).rejects.toThrow('já está cadastrado');
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
@@ -239,7 +248,7 @@ describe('PatientsService', () => {
 
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'u-cli-1' },
-      data: { status: 'INACTIVE' },
+      data: { status: 'INACTIVE', inviteToken: null, inviteExpiresAt: null },
     });
   });
 

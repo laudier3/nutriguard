@@ -3,14 +3,20 @@ import {
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { randomBytes } from 'crypto';
 import { MailService } from '../../common/services/mail.service';
 import { ConfigService } from '../../config/config.service';
+import { hashToken } from '../../common/utils/token-hash.util';
+import { PatientProgressNotificationsService } from './patient-progress-notifications.service';
 import {
-  CreatePatientDto, UpdatePatientDto, PortalAccessDto,
+  CreatePatientDto, UpdatePatientDto, PortalAccessDto, PortalInviteDto,
   CreateMealPlanDto, UpdateMealPlanDto,
   CreateWaterGoalDto, UpdateWaterGoalDto, CreateWaterIntakeDto,
   CreateWeightDto, CreateEvolutionDto,
 } from './dto/patient.dto';
+
+/** Validade do convite de portal do paciente (dias). */
+const PORTAL_INVITE_TTL_DAYS = 7;
 
 /**
  * Área nutricional: pacientes, planos alimentares, metas de água e evolução.
@@ -27,6 +33,7 @@ export class PatientsService {
     private readonly prisma: PrismaClient,
     private readonly mail: MailService,
     private readonly config: ConfigService,
+    private readonly progressNotifications: PatientProgressNotificationsService,
   ) {}
 
   // ===================================================================
@@ -89,6 +96,10 @@ export class PatientsService {
           orderBy: { createdAt: 'desc' },
           take: 1,
         },
+        portalUser: {
+          select: { email: true, status: true, inviteExpiresAt: true, inviteToken: true },
+        },
+        portalAccessGrantedBy: { select: { name: true, email: true } },
       },
     });
     if (!patient) throw new NotFoundException('Paciente não encontrado');
@@ -104,6 +115,24 @@ export class PatientsService {
         })
       : null;
 
+    const portalAccess = patient.portalUser
+      ? {
+          // E-mail REAL do acesso (pode ser diferente de patient.email)
+          email: patient.portalUser.email,
+          status: patient.portalUser.status,
+          hasPendingInvite:
+            patient.portalUser.status === 'PENDING_VERIFICATION' &&
+            !!patient.portalUser.inviteToken,
+          inviteExpiresAt: patient.portalUser.inviteExpiresAt,
+          grantedBy: patient.portalAccessGrantedBy
+            ? {
+                name: patient.portalAccessGrantedBy.name,
+                email: patient.portalAccessGrantedBy.email,
+              }
+            : null,
+        }
+      : null;
+
     return {
       ...patient,
       latestWeight: patient.weightEntries[0] ?? null,
@@ -112,7 +141,10 @@ export class PatientsService {
         : null,
       weightEntries: undefined,
       waterGoals: undefined,
+      portalUser: undefined,
+      portalAccessGrantedBy: undefined,
       hasPortalAccess: !!patient.portalUserId,
+      portalAccess,
     };
   }
 
@@ -153,7 +185,7 @@ export class PatientsService {
   // ACESSO AO PORTAL (User role CLIENT — reutiliza a autenticação existente)
   // ===================================================================
 
-  async grantPortalAccess(companyId: string, id: string, dto: PortalAccessDto) {
+  async grantPortalAccess(companyId: string, id: string, dto: PortalAccessDto, grantedById: string) {
     const patient = await this.getPatientOrFail(companyId, id);
     const email = dto.email.trim().toLowerCase();
 
@@ -168,7 +200,14 @@ export class PatientsService {
       // Re-concede acesso: reativa o usuário e atualiza credenciais
       await this.prisma.user.update({
         where: { id: patient.portalUserId },
-        data: { email, passwordHash, status: 'ACTIVE', emailVerified: true },
+        data: {
+          email,
+          passwordHash,
+          status: 'ACTIVE',
+          emailVerified: true,
+          inviteToken: null,
+          inviteExpiresAt: null,
+        },
       });
     } else {
       const user = await this.prisma.user.create({
@@ -182,8 +221,17 @@ export class PatientsService {
           passwordHash,
         },
       });
-      await this.prisma.patient.update({ where: { id }, data: { portalUserId: user.id } });
+      await this.prisma.patient.update({
+        where: { id },
+        data: { portalUserId: user.id, portalAccessGrantedById: grantedById },
+      });
     }
+
+    // Registra quem concedeu (recebe as notificações de progresso)
+    await this.prisma.patient.update({
+      where: { id },
+      data: { portalAccessGrantedById: grantedById },
+    });
 
     // Nunca envia senha por email — o paciente define a própria senha pelo
     // fluxo de recuperação (LGPD)
@@ -201,12 +249,119 @@ export class PatientsService {
     return { message: 'Acesso ao portal concedido', email };
   }
 
+  /**
+   * Convite do portal por e-mail: cria/reativa o usuário CLIENT SEM senha
+   * inicial — o paciente cria a própria senha pelo link com token (validade
+   * de PORTAL_INVITE_TTL_DAYS dias). Nunca usa o convite de equipe.
+   */
+  async invitePortalAccess(companyId: string, id: string, dto: PortalInviteDto, invitedById: string) {
+    const patient = await this.getPatientOrFail(companyId, id);
+    const email = dto.email.trim().toLowerCase();
+
+    const existingUser = await this.prisma.user.findUnique({ where: { email } });
+    if (existingUser && existingUser.id !== patient.portalUserId) {
+      throw new ConflictException('Este email já está cadastrado na plataforma.');
+    }
+
+    const token = randomBytes(32).toString('hex');
+    const inviteExpiresAt = new Date(Date.now() + PORTAL_INVITE_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    if (patient.portalUserId) {
+      // Reenviar convite: só vale enquanto o acesso está pendente
+      const portalUser = await this.prisma.user.findUnique({
+        where: { id: patient.portalUserId },
+      });
+      if (portalUser && portalUser.status === 'ACTIVE') {
+        throw new ConflictException(
+          'O acesso deste paciente já está ativo — use "Conceder acesso" para alterar o e-mail ou a senha.',
+        );
+      }
+      await this.prisma.user.update({
+        where: { id: patient.portalUserId },
+        data: {
+          email,
+          status: 'PENDING_VERIFICATION',
+          emailVerified: false,
+          inviteToken: hashToken(token),
+          inviteExpiresAt,
+          invitedById,
+        },
+      });
+    } else {
+      const user = await this.prisma.user.create({
+        data: {
+          email,
+          name: patient.name,
+          role: 'CLIENT',
+          companyId,
+          status: 'PENDING_VERIFICATION',
+          emailVerified: false,
+          inviteToken: hashToken(token),
+          inviteExpiresAt,
+          invitedById,
+        },
+      });
+      await this.prisma.patient.update({
+        where: { id },
+        data: { portalUserId: user.id, portalAccessGrantedById: invitedById },
+      });
+    }
+
+    const inviteLink = `${this.config.get('appUrl')}/aceitar-convite-portal?token=${token}`;
+    try {
+      await this.mail.sendPortalInvite({
+        to: email,
+        name: patient.name,
+        email,
+        inviteLink,
+        validDays: PORTAL_INVITE_TTL_DAYS,
+      });
+    } catch (err: any) {
+      this.logger.warn(`Email de convite do portal não enviado: ${err?.message}`);
+    }
+
+    return {
+      message: 'Convite do portal enviado por email',
+      email,
+      expiresAt: inviteExpiresAt,
+    };
+  }
+
+  /** Aceite do convite do portal: o paciente define a própria senha. */
+  async claimPortalInvite(token: string, password: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { inviteToken: hashToken(token), role: 'CLIENT' },
+    });
+    if (!user || user.status !== 'PENDING_VERIFICATION') {
+      throw new BadRequestException('Convite inválido ou já utilizado.');
+    }
+    if (user.inviteExpiresAt && user.inviteExpiresAt.getTime() < Date.now()) {
+      throw new BadRequestException(
+        'Este convite expirou. Peça à nutricionista para reenviar o convite pela ficha do paciente.',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        status: 'ACTIVE',
+        emailVerified: true,
+        inviteToken: null,
+        inviteExpiresAt: null,
+      },
+    });
+
+    return { message: 'Conta ativada! Você já pode entrar no portal.', email: user.email };
+  }
+
   async revokePortalAccess(companyId: string, id: string) {
     const patient = await this.getPatientOrFail(companyId, id);
     if (patient.portalUserId) {
       await this.prisma.user.update({
         where: { id: patient.portalUserId },
-        data: { status: 'INACTIVE' },
+        data: { status: 'INACTIVE', inviteToken: null, inviteExpiresAt: null },
       });
     }
     return { message: 'Acesso ao portal revogado' };
@@ -507,7 +662,7 @@ export class PatientsService {
   async portalAddEvolution(userId: string, dto: CreateEvolutionDto) {
     const patient = await this.getPortalPatient(userId);
     // O paciente registra apenas notas; medidas/consultas são do nutricionista
-    return this.prisma.evolutionEntry.create({
+    const entry = await this.prisma.evolutionEntry.create({
       data: {
         patientId: patient.id,
         type: 'note',
@@ -516,18 +671,28 @@ export class PatientsService {
         recordedAt: new Date(),
       },
     });
+
+    // Notificação interna sempre; push só complementa (nunca condiciona)
+    await this.progressNotifications.notifyNote(patient, dto.content.trim());
+
+    return entry;
   }
 
   async portalLogWater(userId: string, dto: CreateWaterIntakeDto) {
     const patient = await this.getPortalPatient(userId);
-    return this.prisma.waterIntake.create({
+    const intake = await this.prisma.waterIntake.create({
       data: { patientId: patient.id, amountMl: dto.amountMl, consumedAt: new Date() },
     });
+
+    // Agregada por dia: copos seguidos atualizam a mesma notificação
+    await this.progressNotifications.notifyWater(patient);
+
+    return intake;
   }
 
   async portalAddWeight(userId: string, dto: CreateWeightDto) {
     const patient = await this.getPortalPatient(userId);
-    return this.prisma.weightEntry.create({
+    const entry = await this.prisma.weightEntry.create({
       data: {
         patientId: patient.id,
         weightKg: dto.weightKg,
@@ -535,6 +700,10 @@ export class PatientsService {
         notes: dto.notes,
       },
     });
+
+    await this.progressNotifications.notifyWeight(patient, entry);
+
+    return entry;
   }
 
   // ===================================================================

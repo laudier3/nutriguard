@@ -3,12 +3,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Bell, CheckCheck, SearchCheck, FileText, CreditCard, Users, GraduationCap, Clock, Trash2, ExternalLink, Loader2, AlertCircle, RefreshCw, ArrowRight } from 'lucide-react';
+import { Bell, CheckCheck, SearchCheck, FileText, CreditCard, Users, GraduationCap, Clock, Trash2, ExternalLink, Loader2, AlertCircle, RefreshCw, ArrowRight, Scale, Droplets, MessageSquareText, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { PushToggle } from '@/components/shared/push-toggle';
 import { notificationsApi } from '@/lib/api-services';
+import { api } from '@/lib/api';
+import { isPushSupported, getCurrentPushSubscription } from '@/lib/push';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -18,6 +20,9 @@ const typeStyles: Record<string, { icon: any; color: string; bg: string }> = {
   payment: { icon: CreditCard, color: 'text-amber-500', bg: 'bg-amber-500/10' },
   client: { icon: Users, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
   training: { icon: GraduationCap, color: 'text-rose-500', bg: 'bg-rose-500/10' },
+  patient_weight: { icon: Scale, color: 'text-teal-500', bg: 'bg-teal-500/10' },
+  patient_water: { icon: Droplets, color: 'text-sky-500', bg: 'bg-sky-500/10' },
+  patient_note: { icon: MessageSquareText, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
 };
 
 const formatTimeAgo = (dateStr: string) => {
@@ -50,17 +55,19 @@ const LEGACY_ACTION_FIXES: Record<string, string> = {
 function resolveActionUrl(raw: string | null | undefined): string | null {
   if (!raw || typeof window === 'undefined') return null;
   let path = raw;
+  let search = '';
   try {
     const url = new URL(raw, window.location.origin);
     if (url.origin !== window.location.origin) return null; // externo — não navega
     path = url.pathname;
+    search = url.search; // preserva ?tab=... (aba certa da ficha do paciente)
   } catch {
     // já é um caminho relativo
   }
   path = LEGACY_ACTION_FIXES[path] ?? path;
   if (!path.startsWith('/')) return null;
   return ALLOWED_ACTION_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))
-    ? path
+    ? path + search
     : null;
 }
 
@@ -117,10 +124,45 @@ export default function NotificationsPage() {
   const SelectedIcon = selectedStyle?.icon;
   const selectedRoute = selected ? resolveActionUrl(selected.actionUrl) : null;
 
-  // Abre a mensagem completa no modal (e marca como lida)
+  // Abre a notificação: se tiver destino interno válido, navega direto para
+  // a página certa (ex.: ficha do paciente na aba Evolução/Água); senão,
+  // mostra a mensagem completa no modal.
   const openNotification = (notification: any) => {
     markAsRead(notification.id);
-    setSelected(notification);
+    const route = resolveActionUrl(notification.actionUrl);
+    if (route) {
+      router.push(route);
+    } else {
+      setSelected(notification);
+    }
+  };
+
+  // Botão de teste de push na tela de notificações (confirma no aparelho)
+  const [sendingTest, setSendingTest] = useState(false);
+  const sendTestNotification = async () => {
+    if (!isPushSupported()) {
+      toast.error('Seu navegador não suporta notificações push.');
+      return;
+    }
+    const sub = await getCurrentPushSubscription();
+    if (!sub) {
+      toast.error('Ative as notificações acima antes de enviar o teste.');
+      return;
+    }
+    setSendingTest(true);
+    try {
+      const { data } = await api.post('/push/test');
+      const sent = data?.sent ?? 0;
+      if (sent > 0) {
+        toast.success('Notificação de teste enviada — confira no seu aparelho.');
+      } else {
+        toast.error('Nenhum dispositivo recebeu o teste. Ative as notificações e tente de novo.');
+      }
+    } catch {
+      toast.error('Não foi possível enviar o teste. Tente novamente.');
+    } finally {
+      setSendingTest(false);
+    }
   };
 
   return (
@@ -138,8 +180,14 @@ export default function NotificationsPage() {
       {error && <Card className="border-destructive/50 bg-destructive/5"><CardContent className="p-6 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><AlertCircle className="h-5 w-5 text-destructive flex-shrink-0" /><p className="text-sm">{error}</p></div><Button variant="outline" size="sm" onClick={fetchNotifications}><RefreshCw className="h-4 w-4 mr-2" />Tentar</Button></CardContent></Card>}
 
       <Card>
-        <CardContent className="p-4">
+        <CardContent className="p-4 space-y-3">
           <PushToggle />
+          <div className="flex justify-end border-t pt-3">
+            <Button variant="outline" size="sm" onClick={sendTestNotification} disabled={sendingTest}>
+              <Send className="h-4 w-4 mr-1" />
+              {sendingTest ? 'Enviando…' : 'Enviar notificação de teste'}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

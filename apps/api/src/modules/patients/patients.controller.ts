@@ -11,7 +11,7 @@ import { PatientPortalGuard } from '../../common/guards/patient-portal.guard';
 import { CheckPlanLimit } from '../../common/decorators/plan-limit.decorator';
 import { CanRead, CanCreate, CanUpdate, CanDelete } from '../../common/decorators/permissions.decorator';
 import {
-  CreatePatientDto, UpdatePatientDto, PortalAccessDto,
+  CreatePatientDto, UpdatePatientDto, PortalAccessDto, PortalInviteDto, PortalClaimDto,
   CreateMealPlanDto, UpdateMealPlanDto,
   CreateWaterGoalDto, UpdateWaterGoalDto, CreateWaterIntakeDto,
   CreateWeightDto, CreateEvolutionDto,
@@ -97,9 +97,22 @@ export class PatientsController {
   async grantPortalAccess(
     @Param('id') id: string,
     @CurrentCompanyId() companyId: string,
+    @CurrentUser() user: JwtPayload,
     @Body() dto: PortalAccessDto,
   ) {
-    return this.patientsService.grantPortalAccess(companyId, id, dto);
+    return this.patientsService.grantPortalAccess(companyId, id, dto, user.sub);
+  }
+
+  @Post(':id/portal-invite')
+  @CanUpdate('patients')
+  @ApiOperation({ summary: 'Enviar convite do portal por email (paciente cria a própria senha)' })
+  async invitePortalAccess(
+    @Param('id') id: string,
+    @CurrentCompanyId() companyId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: PortalInviteDto,
+  ) {
+    return this.patientsService.invitePortalAccess(companyId, id, dto, user.sub);
   }
 
   @Delete(':id/portal-access')
@@ -326,5 +339,21 @@ export class PatientsPortalController {
   @ApiOperation({ summary: 'Registrar peso' })
   async addWeight(@CurrentUser() user: JwtPayload, @Body() dto: CreateWeightDto) {
     return this.patientsService.portalAddWeight(user.sub, dto);
+  }
+}
+
+// ===================================================================
+// ACEITE DO CONVITE DO PORTAL — público (o paciente define a própria senha)
+// ===================================================================
+
+@ApiTags('Patients Portal')
+@Controller('patients/portal-claim')
+export class PatientsPortalClaimController {
+  constructor(private readonly patientsService: PatientsService) {}
+
+  @Post()
+  @ApiOperation({ summary: 'Aceitar convite do portal (define a senha)' })
+  async claim(@Body() dto: PortalClaimDto) {
+    return this.patientsService.claimPortalInvite(dto.token, dto.password);
   }
 }

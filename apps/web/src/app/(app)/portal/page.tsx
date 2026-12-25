@@ -249,7 +249,10 @@ export default function PortalPage() {
               {latestWeight && (
                 <div className="flex items-end gap-2">
                   <p className="text-3xl font-bold text-foreground">{latestWeight.weightKg}</p>
-                  <p className="text-sm text-muted-foreground mb-1">kg em {formatDate(latestWeight.measuredAt)}</p>
+                  <p className="text-sm text-muted-foreground mb-1">
+                    kg em {formatDate(latestWeight.measuredAt)} às{' '}
+                    {new Date(latestWeight.measuredAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
                 </div>
               )}
 

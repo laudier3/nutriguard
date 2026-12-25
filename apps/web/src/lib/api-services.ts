@@ -895,6 +895,13 @@ export const patientsApi = {
   revokePortalAccess: (id: string) =>
     api.delete(`/patients/${id}/portal-access`),
 
+  // Convite do portal por email (paciente cria a própria senha)
+  invitePortalAccess: (id: string, data: any) =>
+    api.post(`/patients/${id}/portal-invite`, data),
+
+  claimPortalInvite: (data: any) =>
+    api.post('/patients/portal-claim', data),
+
   // Planos alimentares
   listMealPlans: (id: string) => api.get(`/patients/${id}/meal-plans`),
 

@@ -388,6 +388,36 @@ export class MailService {
   }
 
   // ---------------------------------------------------------------
+  // Convite do portal do paciente — link com token para o paciente
+  // criar a própria senha (nunca convite de equipe; validade limitada)
+  // ---------------------------------------------------------------
+  async sendPortalInvite(params: {
+    to: string;
+    name?: string | null;
+    email: string;
+    inviteLink: string;
+    validDays: number;
+  }): Promise<{ sent: boolean }> {
+    const { to, name, email, inviteLink, validDays } = params;
+    const safeName = this.escapeHtml(name || 'paciente');
+    const content = `
+      ${this.greeting(safeName)}
+      <p style="margin:0 0 16px">Sua nutricionista convidou você para acompanhar seu progresso pelo <strong>portal do paciente</strong> da NutriGuards.</p>
+      <p style="margin:0 0 16px">Clique no botão abaixo para <strong>criar sua própria senha</strong> e entrar no portal:</p>
+      ${this.button(inviteLink, 'Criar minha senha e entrar')}
+      <p style="margin:0 0 16px;font-size:13px;color:${BRAND.muted}">Este convite é pessoal e vale por <strong>${validDays} dias</strong>. Depois de criar a senha, entre com o email <strong>${this.escapeHtml(email)}</strong> no portal da NutriGuards.</p>
+      <p style="margin:0;font-size:13px;color:${BRAND.muted}">Se o botão não funcionar, copie e cole este link no navegador:<br/>
+        <a href="${inviteLink}" style="color:${BRAND.primary};word-break:break-all">${inviteLink}</a>
+      </p>`;
+    return this.send(
+      to,
+      'Convite para o portal do paciente — NutriGuards',
+      this.layout('Portal do paciente', content),
+      `Convite do portal enviado para ${to}: ${inviteLink}`,
+    );
+  }
+
+  // ---------------------------------------------------------------
   // Recuperação de senha — link único válido por 1 hora
   // ---------------------------------------------------------------
   async sendPasswordReset(params: SendPasswordResetParams): Promise<{ sent: boolean }> {

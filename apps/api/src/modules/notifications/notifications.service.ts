@@ -12,6 +12,7 @@ export interface CreateNotificationParams {
   channels?: NotificationChannel[];
   metadata?: Record<string, any>;
   actionUrl?: string;
+  dedupKey?: string;
 }
 
 @Injectable()
@@ -25,7 +26,7 @@ export class NotificationsService {
   ) {}
 
   async create(params: CreateNotificationParams) {
-    const { userId, companyId, type, title, body, channels, metadata, actionUrl } = params;
+    const { userId, companyId, type, title, body, channels, metadata, actionUrl, dedupKey } = params;
 
     // Create notification record
     const notification = await this.prisma.notification.create({
@@ -38,6 +39,7 @@ export class NotificationsService {
         channel: channels?.[0] || 'EMAIL',
         metadata: metadata || {},
         actionUrl,
+        dedupKey,
       },
     });
 
@@ -49,6 +51,48 @@ export class NotificationsService {
     }
 
     return notification;
+  }
+
+  /**
+   * Cria a notificação com dedupKey; se já existir uma com a mesma chave,
+   * ATUALIZA a existente (corpo/título novos, volta a não lida, sobe na lista)
+   * e reenvia pelos canais — usado para agregar eventos repetidos (ex.: copos
+   * de água do paciente no mesmo dia) sem encher a lista.
+   */
+  async createWithDedup(params: CreateNotificationParams) {
+    const { userId, companyId, type, title, body, channels, metadata, actionUrl, dedupKey } = params;
+
+    if (!dedupKey) {
+      return this.create(params);
+    }
+
+    try {
+      return await this.create(params);
+    } catch (error: any) {
+      // P2002 = dedupKey já existe (violação de unicidade)
+      if (error?.code !== 'P2002') throw error;
+
+      const updated = await this.prisma.notification.update({
+        where: { dedupKey },
+        data: {
+          title,
+          body,
+          metadata: metadata || {},
+          actionUrl,
+          read: false,
+          readAt: null,
+          createdAt: new Date(),
+        },
+      });
+
+      if (channels) {
+        for (const channel of channels) {
+          await this.sendViaChannel(updated, userId, channel);
+        }
+      }
+
+      return updated;
+    }
   }
 
   private async sendViaChannel(

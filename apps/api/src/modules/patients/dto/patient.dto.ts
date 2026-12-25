@@ -134,6 +134,24 @@ export class PortalAccessDto {
   password: string;
 }
 
+export class PortalInviteDto {
+  @ApiProperty({ description: 'Email que receberá o convite do portal' })
+  @IsEmail()
+  email: string;
+}
+
+export class PortalClaimDto {
+  @ApiProperty({ description: 'Token do convite (link do email)' })
+  @IsString()
+  token: string;
+
+  @ApiProperty({ description: 'Senha escolhida pelo paciente (mínimo 8 caracteres)' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(100)
+  password: string;
+}
+
 // ── Plano alimentar ────────────────────────────────────────────────
 
 export class MealItemInputDto {

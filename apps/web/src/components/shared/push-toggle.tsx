@@ -2,15 +2,21 @@
 
 // Toggle de notificações push do navegador (Web Push/VAPID).
 // Estados: sem suporte · inscrito · não inscrito · permissão negada.
+//
+// Correções (24/12): o estado nunca fica preso em "Verificando…" (timeouts
+// no lib/push); permissão BLOQUEADA é detectada já no carregamento e ganha
+// instruções de como liberar (cadeado > Notificações > Permitir); o botão
+// "Ativar" funciona depois da liberação manual.
 
 import { useEffect, useState } from 'react';
-import { BellRing, BellOff, Loader2 } from 'lucide-react';
+import { BellRing, BellOff, Loader2, LockKeyhole } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import {
   isPushSupported,
   getCurrentPushSubscription,
+  getPushPermissionState,
   enablePushNotifications,
   disablePushNotifications,
 } from '@/lib/push';
@@ -26,6 +32,12 @@ export function PushToggle() {
       setStatus('unsupported');
       return;
     }
+    // Permissão bloqueada é detectada ANTES da inscrição — o usuário vê a
+    // orientação de como liberar em vez de um "Desativadas" enganoso.
+    if (getPushPermissionState() === 'denied') {
+      setStatus('denied');
+      return;
+    }
     getCurrentPushSubscription().then((sub) => {
       if (mounted) setStatus(sub ? 'subscribed' : 'unsubscribed');
     });
@@ -39,16 +51,22 @@ export function PushToggle() {
     setStatus('loading');
     if (status === 'subscribed') {
       const ok = await disablePushNotifications();
-      setStatus(ok ? 'unsubscribed' : 'subscribed');
+      setStatus(ok ? 'subscribed' : 'unsubscribed');
       if (ok) toast.success('Notificações do navegador desativadas');
+      else toast.error('Não foi possível desativar — tente novamente');
     } else {
+      // Cobre também o estado 'denied': depois que o usuário libera no
+      // navegador (cadeado > Notificações > Permitir), o requestPermission
+      // volta 'granted' e a inscrição acontece normalmente.
       const result = await enablePushNotifications();
       if (result === 'enabled') {
         setStatus('subscribed');
-        toast.success('Notificações ativadas! Você receberá os lembretes de água.');
+        toast.success('Notificações ativadas! Você receberá os avisos neste dispositivo.');
       } else if (result === 'denied') {
-        setStatus('denied');
-        toast.error('Permissão negada — libere as notificações nas configurações do navegador');
+        setStatus(getPushPermissionState() === 'denied' ? 'denied' : 'unsubscribed');
+        toast.error(
+          'Permissão negada. Para liberar: clique no cadeado ao lado do endereço do site → Notificações → Permitir, e depois clique em "Ativar" novamente.',
+        );
       } else {
         setStatus('unsubscribed');
         toast.error('Não foi possível ativar as notificações');
@@ -56,8 +74,8 @@ export function PushToggle() {
     }
   };
 
-  // Reteste 23/12 (item 4): o usuário comprova a entrega no próprio
-  // aparelho com uma notificação de teste real (endpoint /push/test).
+  // O usuário comprova a entrega no próprio aparelho com uma notificação
+  // de teste real (endpoint /push/test).
   const [sendingTest, setSendingTest] = useState(false);
   const sendTest = async () => {
     setSendingTest(true);
@@ -86,45 +104,61 @@ export function PushToggle() {
 
   const labels: Record<Status, string> = {
     loading: 'Verificando…',
-    subscribed: 'Ativadas — você recebe lembretes neste dispositivo',
+    subscribed: 'Ativadas — você recebe os avisos neste dispositivo',
     unsubscribed: 'Desativadas',
     denied: 'Bloqueadas pelo navegador',
     unsupported: '',
   };
 
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2 min-w-0">
-        {status === 'subscribed' ? (
-          <BellRing className="h-4 w-4 shrink-0 text-emerald-500" />
-        ) : status === 'loading' ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
-        ) : (
-          <BellOff className="h-4 w-4 shrink-0 text-muted-foreground" />
-        )}
-        <p className="text-xs text-muted-foreground truncate">{labels[status]}</p>
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        {status === 'subscribed' && (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          {status === 'subscribed' ? (
+            <BellRing className="h-4 w-4 shrink-0 text-emerald-500" />
+          ) : status === 'loading' ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+          ) : status === 'denied' ? (
+            <LockKeyhole className="h-4 w-4 shrink-0 text-amber-500" />
+          ) : (
+            <BellOff className="h-4 w-4 shrink-0 text-muted-foreground" />
+          )}
+          <p className="text-xs text-muted-foreground truncate">{labels[status]}</p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {status === 'subscribed' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={sendTest}
+              disabled={sendingTest}
+            >
+              {sendingTest ? 'Enviando…' : 'Enviar teste'}
+            </Button>
+          )}
           <Button
-            variant="ghost"
+            variant={status === 'subscribed' ? 'outline' : 'default'}
             size="sm"
-            onClick={sendTest}
-            disabled={sendingTest}
+            className="shrink-0"
+            onClick={toggle}
+            disabled={status === 'loading'}
           >
-            {sendingTest ? 'Enviando…' : 'Enviar teste'}
+            {status === 'loading' ? '…' : status === 'subscribed' ? 'Desativar' : 'Ativar'}
           </Button>
-        )}
-        <Button
-          variant={status === 'subscribed' ? 'outline' : 'default'}
-          size="sm"
-          className="shrink-0"
-          onClick={toggle}
-          disabled={status === 'loading'}
-        >
-          {status === 'loading' ? '…' : status === 'subscribed' ? 'Desativar' : 'Ativar'}
-        </Button>
+        </div>
       </div>
+
+      {status === 'denied' && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs text-muted-foreground space-y-1">
+          <p className="font-medium text-foreground">Como liberar as notificações neste navegador:</p>
+          <ol className="list-decimal list-inside space-y-0.5">
+            <li>Clique no <strong>cadeado</strong> ao lado do endereço do site;</li>
+            <li>Abra <strong>Notificações</strong> e escolha <strong>Permitir</strong>;</li>
+            <li>Volte aqui e clique em <strong>Ativar</strong>.</li>
+          </ol>
+          <p className="pt-1">Mesmo bloqueadas, você continua recebendo todos os avisos aqui em <strong>Notificações</strong> — o push é só um lembrete extra.</p>
+        </div>
+      )}
     </div>
   );
 }
